@@ -162,7 +162,7 @@ class HUD:
                          (mm_x, mm_y, mm, mm), 2, border_radius=4)
 
         # Território dentro do contorno do estado
-        step = 3
+        step = 12
         cm   = session._color_map
         grid = session.world.grid
         playable = session.world.playable

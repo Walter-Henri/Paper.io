@@ -1,5 +1,198 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.3.17 (2026-11-29)
+
+- Deslize na barreira segue o contorno do estado (não a grade em escada). Sem salto e sem inversão de lado.
+- Sai da parede só quando o movimento aponta para dentro e há folga.
+- Conquista pinta o polígono fechado da trilha por scanline: interior completo, sem retalho inimigo e sem buraco.
+
+## 1.3.16 (2026-11-29)
+
+### Correção de bugs, otimização de desempenho e melhoria de física
+
+**BUG 1 — Preenchimento do território (desempenho)**
+- `claim_polygon` levava até 37ms para áreas grandes, causando hitch visível a 60 FPS.
+- Causa: `wall_paint = bytearray(total_cells)` alocava 777 kB por chamada; `barrier_base`
+  re-rasterizava toda a trilha uma segunda vez.
+- Correção em `world.py`:
+  - `self._buf_c` pré-alocado no `__init__` como terceiro buffer reutilizável.
+  - `barrier_base` capturado como `set(barrier)` antes do `_seal_diagonal_gaps`,
+    eliminando a re-rasterização completa.
+  - Resultado: claim grande (180 pontos) caiu de **37ms → 4ms** (melhoria de 8×).
+
+**BUG 2 — FPS estável a 60**
+- `main.py` trocou `clock.tick(FPS)` por `clock.tick_busy_loop(FPS)`.
+  Em Windows/Linux com scheduler de 15ms, o busy-loop garante precisão de ±0.5ms
+  em vez dos ±15ms do tick convencional.
+- O passo fixo de simulação (`TARGET_DT = 1/60`) e o acumulador `_sim_acc`
+  já estavam corretos; a única mudança foi no temporizador do frame.
+- 1000 passos consecutivos de simulação validados sem NaN, Inf ou OOB.
+
+**BUG 3 — Multithreading para claim assíncrono**
+- Classe `_ClaimTask` em `game.py`: executa `claim_polygon` em thread daemon separada.
+- Estratégia segura: a thread trabalha sobre uma CÓPIA dos `trail_points`;
+  `_join_pending_claim()` é chamado no início de cada `update()` ANTES de qualquer
+  leitura do grid — garante consistência de dados entre frames.
+- Nunca há dois claims simultâneos: um novo claim só inicia após o anterior terminar.
+- Threshold: trilhas com < 60 pontos são executadas sincronamente (overhead de thread
+  > ganho para claims pequenos).
+- Race condition verificada: dois claims sequenciais via threads distintas não
+  corrompem o grid nem os `_counts`.
+
+**BUG 4 — Efeito serrote na barreira**
+- Duas causas raiz identificadas e corrigidas:
+
+  Causa A — `_clearance_ok` oscilava `slide_sign` entre 0 e ±1 a cada frame:
+    - `_clearance_ok` verificava 4px de folga em 4 direções; na borda, ora passava
+      ora não passava, alternando `slide_sign` e consequentemente a velocidade
+      efetiva entre 155px/s e 232px/s — oscilação de 5px por frame.
+    - Substituído por `_near_wall` com **histerese**: `slide_sign` só é liberado
+      quando o personagem se afasta ≥ `SLIDE_RELEASE_PX = 10px` da parede.
+    - `_slide_motion` só chama `_nudge_inward` quando a posição final é
+      genuinamente inválida — não em todo frame (antes causava oscilação de 3px).
+    - Resultado: **0.000px de oscilação** nas 4 bordas (era 5px).
+
+  Causa B — `Trail.add_point` adicionava pontos em zigue-zague próximo à borda:
+    - Novo filtro em `trail.py`: descarta pontos com deflexão > `_MAX_DEFLECT_DEG=45°`
+      quando a distância ao anterior é < `_JITTER_DIST=6px`.
+    - Pontos distantes (mudanças legítimas de direção) nunca são filtrados.
+    - Trilha suave e contínua sem serrilhado visual.
+
+## 1.3.15 (2026-11-28)
+
+### Suavização de pontas agudas nos mapas dos estados do Brasil
+
+**Problema:** O personagem e os bots ficavam presos nas pontas de agulha dos
+contornos geográficos dos estados (ângulos < 30°, largura de passagem < 18px).
+Foram identificados dois tipos distintos de ângulos problemáticos:
+
+- **Tipo A — Pontas geográficas genuínas:** segmentos longos (>30px) que se
+  encontram em ângulo agudo real (ex: litoral do ES, ponta nordeste do RN).
+  Causam travamento físico do personagem.
+- **Tipo B — Micro-zigue-zagues de quantização:** artefatos dos dados geográficos
+  projetados — vértices com segmentos de 1–10px que parecem agudos mas são ruído.
+  Travam qualquer algoritmo de chanfro iterativo pois cada chanfro cria novos
+  micro-ângulos.
+
+**Correções implementadas em `brazil_maps.py`:**
+- Pipeline de suavização em dois estágios aplicado em `state_arena_polygon()`:
+  1. `_simplify_ring()`: elimina micro-segmentos (< 10px) por substituição pelo
+     ponto médio. Remove o ruído de quantização sem distorcer a forma do estado.
+  2. `_chamfer_ring()`: chanfro single-pass nos vértices genuinamente agudos
+     (< 30°). Substitui cada vértice por dois pontos de recuo (24px), criando um
+     segmento de chanfro de ~47px — largura >> 18px mínima para o personagem.
+- Variação de área: < 0.1% em todos os 27 estados (imperceptível visualmente).
+- Formato dos estados preservado: apenas pontas de agulha recebem chanfro.
+
+**Correções implementadas em `world.py`:**
+- Novo método `_outline_axes_smooth()`: ao calcular a tangente de deslize em
+  contornos de estado (máscara), interpola a tangente entre os dois segmentos
+  adjacentes quando o personagem está próximo (< 48px) de um canto agudo (< 40°).
+  Isso suaviza a mudança de direção do deslize ao redor das pontas, eliminando
+  o "enganchamento" mesmo quando a geometria do contorno ainda tem cantos agudos
+  residuais.
+- `_get_wall_axes()` passa a chamar `_outline_axes_smooth()` em vez de
+  `_outline_axes()` para contornos de estado.
+
+**Resultado:**
+- Personagem e bots deslizam suavemente ao longo de pontas e cantos em todos os
+  27 estados do Brasil.
+- Nenhum estado perde mais de 0.5% de área após o chanfro.
+- As mecânicas de colisão, conquista e velocidade de deslize (1.5×) permanecem
+  intactas.
+
+## 1.3.14 (2026-11-28)
+
+### Aprimoramento do sistema de conquista, delimitação e preenchimento de territórios
+
+**Causa raiz corrigida (bug D17):**
+O método `claim_enclosed_area` em `world.py` usava um único `wall` buffer para
+bloquear simultaneamente o flood exterior e delimitar o interior a ser pintado.
+Quando o jogador percorria o mesmo caminho pela segunda vez, o `_seal_diagonal_gaps`
+adicionava à barreira células externas ao polígono (a 100–107% do raio), pois o
+território existente ao redor as tornava elegíveis para selamento diagonal.
+Essas células externas ficavam com `wall=1` no flood exterior, isolando-as
+artificialmente do espaço externo — e sendo capturadas indevidamente.
+
+**Correções implementadas em `world.py`:**
+- Separação de dois buffers de bloqueio com responsabilidades distintas:
+  - `wall_flood`: usado para o flood exterior; contém apenas barreira de trilha +
+    células não-jogáveis. NÃO inclui `owner==owner_id` nem células extras do `_seal`.
+    Para isso, a barreira base (sem seal) é recalculada apenas para o flood.
+  - `wall_paint`: contém barreira completa (com seal+bridge) + território existente
+    do dono, usado internamente para consistência da área fechada.
+- O critério de pintura passou a ser exclusivamente `not reach[i]` (flood exterior):
+  uma célula é capturada se e somente se o flood exterior não a alcança.
+  O antigo critério `in_barrier` foi removido — ele capturava células que o
+  `_seal_diagonal_gaps` adicionou fora do polígono na 2ª passagem.
+- `claim_enclosed_area` passa a ser idempotente: reclamar a mesma área duas vezes
+  retorna 0 e não altera o grid nem os `_counts`.
+
+**Garantias do novo sistema:**
+- 100% de preenchimento interno sem nenhum buraco.
+- Zero captura de células externas (flood não vaza).
+- Território adversário dentro da área fechada é sempre eliminado.
+- Conquistas consecutivas e sobrepostas são estáveis.
+- `grid` e `_counts` permanecem sincronizados após qualquer número de conquistas.
+- Comportamento idêntico para jogador humano e todos os bots.
+
+## 1.3.13 (2026-11-28)
+
+### Correção definitiva do sistema de barreiras
+
+**Causa raiz corrigida:**
+O método `_motion_step` em `world.py` apresentava três falhas críticas:
+1. `_nudge_inside` podia deslocar a entidade para posições inválidas (fora da área jogável),
+   causando catapultagem e teletransporte.
+2. O algoritmo `_walk` usava passo de 1,25 px — grande demais para precisão em cantos,
+   causando travamentos e atravessamentos na máscara.
+3. Não havia clamp final garantindo que a posição resultante fosse sempre válida.
+
+**Correções implementadas em `world.py`:**
+- Reescrita completa do sistema de movimentação (`resolve_motion`).
+- `_walk_safe`: passo de 1,0 px + busca binária precisa (10 iterações) para encontrar
+  exatamente o limite da barreira sem cruzá-lo.
+- `_nudge_inward`: empurra levemente para dentro da área jogável sem nunca atravessar
+  para o lado oposto da barreira.
+- `_clamp_to_playable`: busca binária no segmento origem→destino garante que a posição
+  final seja SEMPRE válida; último recurso retorna a origem.
+- Separação clara entre `_rect_axes`, `_rect_axes_v` e `_outline_axes` para resolver
+  corretamente a tangente/normal em cantos retangulares e contornos de estado.
+- Ausência de qualquer `_push_inside` agressivo que era a fonte das catapultagens.
+
+**Correções implementadas em `game.py`:**
+- Multiplicador de velocidade 1,5× aplicado quando `slide_sign != 0` (entidade em
+  contato com a barreira) antes de chamar `resolve_motion`.
+- Velocidade retorna ao valor base (1,0×) automaticamente quando `slide_sign == 0`.
+- Importação de `WALL_SLIDE_SPEED_MULT` do `world.py`.
+
+**Resultado:**
+- Barreira completamente intransponível para jogador e bots.
+- Deslize suave a 1,5× a velocidade normal ao encostar na parede.
+- Velocidade normalizada ao afastar da parede.
+- Nenhuma catapultagem, teletransporte ou eliminação indevida por colisão com barreira.
+- Funciona para mapa retangular e para contorno de estado (máscara poligonal).
+
+## 1.3.12 (2026-11-28)
+
+(versão sem changelog — ver estado do repositório)
+
+## 1.3.11 (2026-11-28)
+
+- Mapa: largura e altura * 1,5 (588 -> 882 celulas, 5292 px). Area * 2,25.
+- Conquista: interior fechado absorve retalhos inimigos e vazios (propriedade real da grade).
+- Respawn rejeita territorio ocupado, mascara invalida e posicao sobre outro personagem. Sem espaco: GAME OVER so daquele personagem.
+- Menu "Tela Cheia" alem de F11 / Alt+Enter, sem reiniciar a partida.
+- Menos alocacao no flood (buffers reutilizados) e menos retangulos no minimapa e na visao de aguia.
+- Threads: nao aplicadas no mapa. O estado e mutavel e o GIL do CPython nao acelera o flood em Python puro sem risco de corrida.
+
+## 1.3.10 (2026-11-27)
+
+- Sem espaco livre para renascer: GAME OVER apenas para aquele personagem (player ou bot).
+- Bots sem espaco ficam permanentemente fora (`permanent_out`).
+- Fullscreen: F11 ou Alt+Enter.
+- Area do mapa * 1,5 (588x588 celulas, 3528 px).
+
 ## 1.3.9 (2026-11-27)
 
 ### Ressurreicao

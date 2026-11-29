@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import os
 import json
+import math
 import pygame
 
 # Garante que src/ seja encontrado independente do diretório de execução
@@ -70,10 +71,11 @@ def main() -> None:
     except Exception:
         pass
 
-    # Janela com DOUBLEBUF + HWSURFACE para melhor performance de flip
-    flags  = pygame.DOUBLEBUF | pygame.HWSURFACE
+    # Janela: SCALED facilita fullscreen mantendo a resolucao logica
+    flags  = pygame.DOUBLEBUF | pygame.HWSURFACE | pygame.SCALED
     screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags)
     pygame.display.set_caption(WINDOW_TITLE)
+    fullscreen = False
 
     # Clock com travamento real em FPS: tick_busy_loop é mais preciso que tick()
     # em sistemas onde o scheduler tem resolução de 15ms
@@ -107,6 +109,7 @@ def main() -> None:
     state:   str                = STATE_MENU
     session: GameSession | None = None
     paused                      = False
+    countdown                   = 0.0
 
     # FPS display — atualiza o título a cada 1 segundo
     _fps_timer  = 0.0
@@ -118,9 +121,10 @@ def main() -> None:
     running = True
     while running:
 
-        # Trava em 60 FPS
-        # tick limita o render; a simulação usa passo fixo TARGET_DT.
-        frame_dt = clock.tick(FPS) / 1000.0
+        # Trava em 60 FPS com busy-loop — mais preciso que tick() em Windows/Linux
+        # onde o scheduler tem resolução de 15 ms.
+        # tick_busy_loop usa ~1 ms de CPU a mais mas garante ±0.5ms de precisão.
+        frame_dt = clock.tick_busy_loop(FPS) / 1000.0
         _sim_acc += min(frame_dt, MAX_DT)
 
         # Eventos
@@ -139,6 +143,22 @@ def main() -> None:
             if event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_m:
                     audio.toggle()
+                # Fullscreen: F11 ou Alt+Enter
+                if event.key == pygame.K_F11 or (
+                        event.key == pygame.K_RETURN
+                        and (pygame.key.get_mods() & pygame.KMOD_ALT)):
+                    fullscreen = not fullscreen
+                    main_menu.fullscreen = fullscreen
+                    if fullscreen:
+                        screen = pygame.display.set_mode(
+                            (SCREEN_WIDTH, SCREEN_HEIGHT),
+                            flags | pygame.FULLSCREEN,
+                        )
+                    else:
+                        screen = pygame.display.set_mode(
+                            (SCREEN_WIDTH, SCREEN_HEIGHT), flags,
+                        )
+                    pygame.display.set_caption(WINDOW_TITLE)
                 # Alt+F4 manual via teclado (algumas distros não geram QUIT)
                 if event.key == pygame.K_F4 and (
                         pygame.key.get_mods() & pygame.KMOD_ALT):
@@ -155,6 +175,20 @@ def main() -> None:
                 if action == "play":
                     audio.play("click")
                     state = STATE_SELECT
+                elif action == "fullscreen":
+                    audio.play("click")
+                    fullscreen = not fullscreen
+                    main_menu.fullscreen = fullscreen
+                    if fullscreen:
+                        screen = pygame.display.set_mode(
+                            (SCREEN_WIDTH, SCREEN_HEIGHT),
+                            flags | pygame.FULLSCREEN,
+                        )
+                    else:
+                        screen = pygame.display.set_mode(
+                            (SCREEN_WIDTH, SCREEN_HEIGHT), flags,
+                        )
+                    pygame.display.set_caption(WINDOW_TITLE)
                 elif action == "quit":
                     _write_save({
                         "high_score": high_score,
@@ -170,6 +204,7 @@ def main() -> None:
                     audio.play("click")
                     session = GameSession(skin_select.get_skin(), level)
                     paused  = False
+                    countdown = 3.0
                     state   = STATE_PLAYING
                     audio.play("start")
                 elif action == "back":
@@ -197,6 +232,7 @@ def main() -> None:
                     audio.play("click")
                     session = GameSession(skin_select.get_skin(), level)
                     paused  = False
+                    countdown = 3.0
                     state   = STATE_PLAYING
                     audio.play("start")
 
@@ -210,8 +246,11 @@ def main() -> None:
 
             elif state == STATE_PLAYING and session:
                 if not paused:
-                    keys = pygame.key.get_pressed()
-                    session.update(dt, keys)
+                    if countdown > 0.0:
+                        countdown = max(0.0, countdown - dt)
+                    else:
+                        keys = pygame.key.get_pressed()
+                        session.update(dt, keys)
 
                     if session.finished:
                         score = session.player.score_percent
@@ -222,12 +261,17 @@ def main() -> None:
                             level += 1
                         else:
                             audio.play("death")
+                        reason = ""
+                        if (not session.won
+                                and getattr(session.player, "permanent_out", False)):
+                            reason = "Sem espaco livre para renascer."
                         gameover_scr.set_stats(
                             score,
                             session.player.kills,
                             won=session.won,
                             level=level,
                             state_name=session.state_name,
+                            reason=reason,
                         )
                         _write_save({
                             "high_score": high_score,
@@ -249,6 +293,15 @@ def main() -> None:
         elif state == STATE_PLAYING and session:
             session.draw(screen, assets, paused)
             hud.draw(screen, session, paused)
+            if countdown > 0.0:
+                n = max(1, math.ceil(countdown))
+                overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+                overlay.fill((0, 0, 0, 110))
+                screen.blit(overlay, (0, 0))
+                num = assets.font("title").render(str(n), True, (255, 230, 80))
+                screen.blit(num, num.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 10)))
+                cap = assets.font("small").render("Prepare-se", True, (220, 230, 245))
+                screen.blit(cap, cap.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 48)))
 
         elif state == STATE_GAMEOVER:
             gameover_scr.draw(screen)

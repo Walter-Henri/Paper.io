@@ -1,6 +1,6 @@
 # PAPERWORLDS — Documentacao
 
-**Versao:** 1.3.9  
+**Versao:** 1.3.11  
 **Historico:** ver [CHANGELOG.md](CHANGELOG.md)
 
 ## Visao geral
@@ -25,6 +25,10 @@ python main.py
 - A partida termina quando alguem pinta 100% da area jogavel.
 - Player e bots renascem em espacos livres ate nao haver mais espaco valido ou alguem vencer.
 
+## Controles extras
+
+- **F11** ou **Alt+Enter**: alterna tela cheia.
+
 ## Ressurreicao (regra fixa)
 
 Constantes em `src/config/game_config.py`:
@@ -34,7 +38,7 @@ Constantes em `src/config/game_config.py`:
 | `RESPAWN_CLEAR_RADIUS_CELLS` | 4 | Raio minimo de celulas **livres e jogaveis** exigido para renascer |
 | `RESPAWN_SEED_RADIUS_CELLS` | 4 | Raio do territorio inicial apos o respawn |
 
-O ponto de respawn so e aceito se o disco completo em torno dele estiver sem tinta. Se o mapa estiver saturado, `random_unowned_point` retorna `None` e o personagem nao renasce.
+O ponto de respawn so e aceito se o disco completo em torno dele estiver sem tinta. Se o mapa estiver saturado, `random_unowned_point` retorna `None`: aquele personagem recebe GAME OVER (player abre a tela de fim; bot fica eliminado de forma permanente). Os demais continuam.
 
 ## Arquitetura
 
@@ -60,7 +64,7 @@ refactor/
 | Item | Valor |
 |------|-------|
 | FPS | 60 (passo fixo) |
-| Mapa | 480 x 480 celulas (2880 px) |
+| Mapa | 588 x 588 celulas (3528 px) — area 1,5x |
 | Celula | 6 px |
 | Bots | 8 |
 | Velocidade player | 155 |

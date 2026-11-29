@@ -5,13 +5,14 @@ SCREEN_WIDTH  = 1280
 SCREEN_HEIGHT = 720
 FPS           = 60
 WINDOW_TITLE  = "PAPERWORLDS"
+GAME_VERSION  = "1.3.17"
 
-# Mundo (4x a area original: 240 -> 480 celulas por eixo)
+# Mundo: largura e altura * 1.5 em relacao a 588 (area * 2.25)
 CELL_SIZE    = 6
-WORLD_COLS   = 480
-WORLD_ROWS   = 480
-WORLD_WIDTH  = WORLD_COLS * CELL_SIZE   # 2880 px
-WORLD_HEIGHT = WORLD_ROWS * CELL_SIZE   # 2880 px
+WORLD_COLS   = 882
+WORLD_ROWS   = 882
+WORLD_WIDTH  = WORLD_COLS * CELL_SIZE   # 5292 px
+WORLD_HEIGHT = WORLD_ROWS * CELL_SIZE   # 5292 px
 
 # Jogador
 PLAYER_SPEED      = 155.0

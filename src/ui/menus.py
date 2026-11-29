@@ -9,42 +9,9 @@ import math
 import pygame
 
 from src.config.game_config import (
-    SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW, GREEN, SKINS,
+    SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW, GREEN, SKINS, GAME_VERSION,
 )
 
-
-# Botão reutilizável
-class Button:
-    def __init__(self, rect: pygame.Rect, text: str,
-                 color=(60, 120, 220), font=None):
-        self.rect    = rect
-        self.text    = text
-        self.color   = color
-        self.font    = font
-        self.hovered = False
-
-    def update(self, mouse_pos) -> None:
-        self.hovered = self.rect.collidepoint(mouse_pos)
-
-    def draw(self, surface: pygame.Surface) -> None:
-        c  = tuple(min(255, v+40) for v in self.color) if self.hovered else self.color
-        bd = tuple(min(255, v+80) for v in c)
-        sh = self.rect.inflate(6, 6)
-        shadow = pygame.Surface((sh.width, sh.height), pygame.SRCALPHA)
-        shadow.fill((0,0,0,0))
-        pygame.draw.rect(shadow, (0,0,0,80), shadow.get_rect(), border_radius=14)
-        surface.blit(shadow, sh.topleft)
-        pygame.draw.rect(surface, c,  self.rect, border_radius=12)
-        pygame.draw.rect(surface, bd, self.rect, 2 if not self.hovered else 3,
-                         border_radius=12)
-        if self.font:
-            lbl = self.font.render(self.text, True, WHITE)
-            surface.blit(lbl, lbl.get_rect(center=self.rect.center))
-
-    def clicked(self, event: pygame.event.Event) -> bool:
-        return (event.type == pygame.MOUSEBUTTONDOWN and
-                event.button == 1 and
-                self.rect.collidepoint(event.pos))
 
 
 # Menu Principal
@@ -66,7 +33,8 @@ class MainMenu:
             for i in range(55)
         ]
         self._selected  = 0
-        self._options   = ["Jogar", "Como Jogar", "Sair"]
+        self._options   = ["Jogar", "Tela Cheia", "Como Jogar", "Sair"]
+        self.fullscreen = False
         self._btn_rects = []
 
     def update(self, dt: float) -> None:
@@ -101,6 +69,7 @@ class MainMenu:
         opt = self._options[index]
         if opt == "Jogar":        return "play"
         if opt == "Sair":         return "quit"
+        if opt == "Tela Cheia":   return "fullscreen"
         if opt == "Como Jogar":   self.show_help = True
         return ""
 
@@ -133,10 +102,14 @@ class MainMenu:
         sub = self.assets.font("small").render(
             "Estados do Brasil  ·  Python  ·  Pygame  ·  27 mapas",
             True, (145,158,185))
-        surface.blit(sub, sub.get_rect(center=(SCREEN_WIDTH//2, 215)))
+        surface.blit(sub, sub.get_rect(center=(SCREEN_WIDTH//2, 200)))
+        ver = self.assets.font("tiny").render(
+            f"versão {GAME_VERSION}", True, (170, 190, 220))
+        surface.blit(ver, ver.get_rect(center=(SCREEN_WIDTH//2, 228)))
         self._btn_rects = []
         btn_colors = {
             "Jogar":      ((30,150,70),  (50,200,100)),
+            "Tela Cheia": ((40,90,140),  (70,140,200)),
             "Como Jogar": ((50,90,160),  (80,130,210)),
             "Sair":       ((150,40,40),  (200,60,60)),
         }
@@ -156,7 +129,9 @@ class MainMenu:
             surface.blit(ss,sh.topleft)
             pygame.draw.rect(surface, bg_col, box, border_radius=12)
             pygame.draw.rect(surface, bd_col, box, 3 if hov else 2, border_radius=12)
-            lbl = self.assets.font("body").render(opt,True,YELLOW if hov else WHITE)
+            label = "Tela Cheia: ON" if self.fullscreen else "Tela Cheia: OFF"
+            text = label if opt == "Tela Cheia" else opt
+            lbl = self.assets.font("body").render(text,True,YELLOW if hov else WHITE)
             surface.blit(lbl, lbl.get_rect(center=box.center))
         hint = self.assets.font("tiny").render(
             "Setas / WASD  ·  Enter para confirmar  ·  M mute", True, (100,110,130))
@@ -298,6 +273,7 @@ class GameOverScreen:
         self.won         = False
         self.level       = 1
         self.state_name  = ""
+        self.reason      = ""
         self._confetti   = [
             {"x":random.uniform(0,SCREEN_WIDTH),"y":random.uniform(-SCREEN_HEIGHT,0),
              "vy":random.uniform(80,200),"vx":random.uniform(-30,30),
@@ -310,12 +286,14 @@ class GameOverScreen:
         self._menu_rect    = None
 
     def set_stats(self, score: float, kills: int,
-                  won: bool, level: int, state_name: str) -> None:
+                  won: bool, level: int, state_name: str,
+                  reason: str = "") -> None:
         self.score      = score
         self.kills      = kills
         self.won        = won
         self.level      = level
         self.state_name = state_name
+        self.reason     = reason
 
     def handle_event(self, event: pygame.event.Event) -> str:
         if event.type == pygame.KEYDOWN:
@@ -346,8 +324,9 @@ class GameOverScreen:
             sub  =self.assets.font("body").render(
                 f"Nível {self.level-1} concluído  •  {self.state_name}",True,YELLOW)
         else:
-            title=self.assets.font("title").render("ELIMINADO!",True,(255,70,70))
-            sub  =self.assets.font("body").render("Sua trilha foi cortada.",True,(200,150,150))
+            title=self.assets.font("title").render("GAME OVER",True,(255,70,70))
+            msg = self.reason or "Sua trilha foi cortada."
+            sub  =self.assets.font("body").render(msg,True,(200,150,150))
         brand = self.assets.font("small").render("PAPERWORLDS", True, (180, 200, 230))
         surface.blit(brand, brand.get_rect(center=(SCREEN_WIDTH//2, 72)))
         surface.blit(title, title.get_rect(center=(SCREEN_WIDTH//2, 130)))

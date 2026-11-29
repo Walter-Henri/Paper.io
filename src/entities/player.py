@@ -42,6 +42,7 @@ class Entity:
         self.just_claimed = False
         self.death_timer  = 0.0
         self.slide_sign   = 0
+        self.permanent_out = False
 
     # Raio de colisão
     @property

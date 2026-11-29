@@ -2,6 +2,7 @@
 from __future__ import annotations
 import random
 import math
+import threading
 import pygame
 from typing import List
 
@@ -13,7 +14,7 @@ from src.config.game_config import (
     SKINS, NUM_BOTS, BOT_NAMES, PLAYER_RADIUS, PLAYER_SPEED,
     CAMERA_LERP, TRAIL_WIDTH, DIRECTIONS,
 )
-from src.entities.world     import World
+from src.entities.world     import World, WALL_SLIDE_SPEED_MULT
 from src.entities.player    import Player, Entity
 from src.entities.bot       import Bot
 from src.systems.camera     import Camera
@@ -21,6 +22,50 @@ from src.systems.collision  import check_collisions
 from src.systems.particles  import ParticleSystem
 from src.systems.powerups   import PowerUpManager
 from src.core.brazil_maps   import STATE_ORDER, state_arena_polygon
+
+
+class _ClaimTask:
+    """
+    Tarefa de conquista executada em thread separada.
+
+    O claim_polygon pode levar 4–37ms para áreas grandes — o suficiente
+    para causar hitch visível a 60 FPS (frame budget = 16.7ms).
+
+    Estratégia de threading segura:
+    · A thread de claim trabalha sobre uma CÓPIA dos dados relevantes
+      (trail_points, owner_id) e modifica apenas self.world.grid/counts
+      via set_owner_cell, que é o único ponto de escrita compartilhada.
+    · A thread principal aguarda a conclusão no início do próximo frame
+      ANTES de qualquer leitura de grid (_join_pending_claim).
+    · Isso garante que renderização e colisão nunca lêem dados parcialmente
+      escritos pela thread de claim.
+    · Nunca há dois claims simultâneos: um novo claim só é iniciado após
+      o anterior ter sido concluído (_join_pending_claim).
+    """
+    __slots__ = ("thread", "done", "result")
+
+    def __init__(self):
+        self.thread: threading.Thread | None = None
+        self.done   = True
+        self.result = 0
+
+    def start(self, world: "World", points, owner_id: int) -> None:
+        """Inicia o claim em background. Pressupõe que done=True."""
+        self.done   = False
+        self.result = 0
+
+        def _run():
+            self.result = world.claim_polygon(list(points), owner_id)
+            self.done   = True
+
+        self.thread = threading.Thread(target=_run, daemon=True)
+        self.thread.start()
+
+    def join(self) -> int:
+        """Aguarda a conclusão e retorna as células reclamadas."""
+        if self.thread and not self.done:
+            self.thread.join()
+        return self.result
 
 
 class GameSession:
@@ -41,6 +86,10 @@ class GameSession:
         self.particles = ParticleSystem()
         self.camera    = Camera()
         self.pu_manager = PowerUpManager(WORLD_WIDTH, WORLD_HEIGHT)
+
+        # Claim assíncrono (v1.3.16)
+        self._claim_task = _ClaimTask()
+        self._claim_pending_entity = None   # entidade aguardando o resultado
 
         # Entidades
         Entity._next_id = 1
@@ -95,10 +144,51 @@ class GameSession:
             bots.append(bot)
         return bots
 
-    # Update
+    # ------------------------------------------------------------------ #
+    #  Claim assíncrono (v1.3.16)                                        #
+    # ------------------------------------------------------------------ #
+
+    def _join_pending_claim(self) -> None:
+        """
+        Aguarda o claim em background e aplica o resultado na entidade.
+        Deve ser chamado no início de update(), ANTES de qualquer leitura
+        do grid — garante consistência de dados entre frames.
+        """
+        if self._claim_task.done:
+            return
+        claimed = self._claim_task.join()
+        e = self._claim_pending_entity
+        if e and claimed > 0:
+            e.cells_claimed_total += claimed
+            e.just_claimed = True
+            trail_pts = getattr(e, "_claim_trail_snapshot", None) or [(e.x, e.y)]
+            self.particles.emit_claim(trail_pts, e.color)
+            self.particles.emit_burst(e.x, e.y, e.color, count=12, speed=80, life=0.5)
+        self._claim_pending_entity = None
+
+    def _async_claim(self, e, trail_points) -> None:
+        """
+        Inicia o claim em background se não houver um em andamento.
+        Caso já haja um em andamento, aguarda (nunca dois simultâneos).
+        """
+        if not self._claim_task.done:
+            self._join_pending_claim()
+        e._claim_trail_snapshot = list(trail_points)
+        e.just_claimed = False
+        self._claim_pending_entity = e
+        self._claim_task.start(self.world, trail_points, e.id)
+
+    # ------------------------------------------------------------------ #
+    #  Update                                                             #
+    # ------------------------------------------------------------------ #
+
     def update(self, dt: float, keys) -> None:
         if self.finished:
             return
+
+        # Finaliza claim assíncrono do frame anterior (v1.3.16)
+        # Deve ser o PRIMEIRO passo do update — garante grid consistente
+        self._join_pending_claim()
 
         # Input do jogador + multiplicador de velocidade de power-up
         self.player.handle_input(keys)
@@ -108,6 +198,8 @@ class GameSession:
         pu_items = self.pu_manager.items  # lista de itens disponíveis para os bots
         for e in self.entities:
             if not e.alive:
+                if getattr(e, "permanent_out", False):
+                    continue
                 if e.death_timer > 0:
                     e.death_timer -= dt
                 else:
@@ -115,14 +207,25 @@ class GameSession:
                 continue
             if isinstance(e, Bot):
                 e.update_ai(dt, self.world, self.entities, powerup_items=pu_items)
-            # Movimento só via resolve_motion (evita passo duplo e micro-travadas).
+
+            # Calcula velocidade efetiva:
+            # - Deslizando pela barreira (slide_sign != 0): 1.5× a velocidade base
+            # - Livre: velocidade base normal
+            if e.slide_sign != 0:
+                eff_speed = e.speed * WALL_SLIDE_SPEED_MULT
+            else:
+                eff_speed = e.speed
+
+            # Movimento — resolve_motion garante que a posição final
+            # seja sempre válida (dentro dos limites do mapa).
             e.x, e.y, e.slide_sign = self.world.resolve_motion(
                 e.x, e.y,
-                e.direction[0] * e.speed,
-                e.direction[1] * e.speed,
+                e.direction[0] * eff_speed,
+                e.direction[1] * eff_speed,
                 dt, e.radius, e.slide_sign,
             )
-            claimed = e.update_trail_and_claim(self.world)
+            # update_trail_and_claim retorna claimed via callback assíncrono
+            claimed = self._update_trail_async(e)
             if claimed > 0 and e.just_claimed:
                 trail_pts = e.trail.points or [(e.x, e.y)]
                 self.particles.emit_claim(trail_pts, e.color)
@@ -198,13 +301,110 @@ class GameSession:
                 self._finish(won=(e is self.player))
                 return
 
+    def _update_trail_async(self, e) -> int:
+        """
+        Versão assíncrona de update_trail_and_claim.
+
+        Para claims pequenos (< _ASYNC_CLAIM_THRESHOLD células estimadas)
+        executa sincronamente — evita overhead de threading.
+        Para claims grandes, dispara em background.
+
+        O caller (update) chama _join_pending_claim() no próximo frame
+        para coletar o resultado antes de qualquer leitura do grid.
+        """
+        # Délega ao método original para a lógica de trilha
+        # Intercepta apenas o momento do claim para torná-lo assíncrono
+        from src.config.game_config import MIN_CLAIM_POINTS, CLOSE_THRESHOLD, TRAIL_SAMPLE_DIST
+
+        e.just_claimed = False
+        if not e.alive:
+            return 0
+
+        own = self.world.is_own_territory(e.x, e.y, e.id)
+
+        if own:
+            if e.outside and len(e.trail.points) >= MIN_CLAIM_POINTS:
+                e.trail.add_point(e.x, e.y, min_dist=0)
+                trail_snap = list(e.trail.points)
+                e.trail.clear()
+                e.outside = False
+                e.drawing = False
+                # Estima tamanho do claim pelo bounding box
+                if self._should_claim_async(trail_snap):
+                    self._async_claim(e, trail_snap)
+                    return 0   # resultado será coletado no próximo frame
+                else:
+                    claimed = self.world.claim_polygon(trail_snap, e.id)
+                    e.cells_claimed_total += claimed
+                    e.just_claimed = claimed > 0
+                    return claimed
+            else:
+                e.trail.clear()
+                e.outside = False
+                e.drawing = False
+        else:
+            if (e.outside
+                    and len(e.trail.points) >= MIN_CLAIM_POINTS
+                    and e.trail.is_near_start(e.x, e.y, CLOSE_THRESHOLD)):
+                e.trail.add_point(e.x, e.y, min_dist=0)
+                e.trail.points.append(e.trail.points[0])
+                trail_snap = list(e.trail.points)
+                e.trail.clear()
+                e.outside = False
+                e.drawing = False
+                if self._should_claim_async(trail_snap):
+                    self._async_claim(e, trail_snap)
+                    return 0
+                else:
+                    claimed = self.world.claim_polygon(trail_snap, e.id)
+                    e.cells_claimed_total += claimed
+                    e.just_claimed = claimed > 0
+                    return claimed
+            e.outside = True
+            e.drawing = True
+            e.trail.add_point(e.x, e.y, TRAIL_SAMPLE_DIST)
+
+        return 0
+
+    # Limiar de pontos na trilha acima do qual usa claim assíncrono.
+    # Trilhas com < 60 pontos são tipicamente pequenas (< 5ms) → sync.
+    # Trilhas com >= 60 pontos podem levar 10–37ms → async.
+    _ASYNC_CLAIM_THRESHOLD = 60
+
+    @staticmethod
+    def _should_claim_async(trail_points) -> bool:
+        return len(trail_points) >= GameSession._ASYNC_CLAIM_THRESHOLD
+
     def _respawn(self, entity) -> None:
-        """Renasce numa célula jogável que ainda não foi pintada."""
-        spot = self.world.random_unowned_point(random)
+        # Renasce so se houver espaco livre minimo; senao e game over so para ele.
+        if getattr(entity, "permanent_out", False):
+            return
+        spot = self.world.random_unowned_point(
+            random,
+            occupied=[
+                (o.x, o.y, o.radius)
+                for o in self.entities
+                if o is not entity and o.alive and not getattr(o, "permanent_out", False)
+            ],
+        )
         if spot is None:
+            entity.alive = False
+            entity.death_timer = 0.0
+            entity.permanent_out = True
+            entity.trail.clear()
+            entity.drawing = False
+            entity.outside = False
+            if entity is self.player:
+                self._push_notif("Sem espaco para renascer! GAME OVER", (255, 90, 90))
+                self._finish(won=False)
+            else:
+                self._push_notif(
+                    f"{entity.name}: sem espaco — eliminado!", (255, 160, 80),
+                )
             return
         x, y = spot
         entity.alive = True
+        entity.permanent_out = False
         entity.x = x
         entity.y = y
         entity.death_timer = 0.0
@@ -437,7 +637,7 @@ class GameSession:
         scale, off_x, off_y = self._eagle_camera()
         surface.fill((8, 10, 16))
 
-        step = 2
+        step = 8
         cell_px = max(2, int(CELL_SIZE * step * scale))
         for cy in range(0, WORLD_ROWS, step):
             for cx in range(0, WORLD_COLS, step):

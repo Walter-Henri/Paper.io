@@ -14,7 +14,6 @@ Uso básico:
     from src.systems.sprite_manager import sprite_manager
     surf = sprite_manager.get("powerup.speed")          # 32x32 PNG
     surf = sprite_manager.get_scaled("player.default", 24, 24)
-    anim = sprite_manager.get_animation("player.run")   # AnimationState
 """
 
 from __future__ import annotations
@@ -40,69 +39,8 @@ from src.config.sprite_config import SPRITE_CONFIG as _FALLBACK_CONFIG
 
 
 #
-# AnimationState
-#
-class AnimationState:
-    """
-    Controla a reprodução de uma animação com múltiplos quadros.
-
-    Parâmetros:
-        frames  — lista de pygame.Surface (cada quadro)
-        fps     — velocidade em quadros/segundo (0 = estático)
-        loop    — True para reprodução em loop contínuo
-
-    Atributos públicos:
-        current   — Surface do quadro atual
-        finished  — True quando animação one-shot chegou ao fim
-    """
-
-    def __init__(self, frames: List[pygame.Surface],
-                 fps: float, loop: bool) -> None:
-        self.frames   = frames
-        self.fps      = fps
-        self.loop     = loop
-        self._elapsed = 0.0
-        self._index   = 0
-        self.finished = False
-
-    #
-    def update(self, dt: float) -> None:
-        """
-        Avança a animação.
-
-        Parâmetros:
-            dt — delta time em segundos desde o último frame
-        """
-        if self.finished or self.fps <= 0 or len(self.frames) <= 1:
-            return
-        self._elapsed += dt
-        frame_dur = 1.0 / self.fps
-        while self._elapsed >= frame_dur:
-            self._elapsed -= frame_dur
-            self._index   += 1
-            if self._index >= len(self.frames):
-                if self.loop:
-                    self._index = 0
-                else:
-                    self._index   = len(self.frames) - 1
-                    self.finished = True
-                    break
-
-    def reset(self) -> None:
-        """Reinicia a animação do primeiro quadro."""
-        self._elapsed = 0.0
-        self._index   = 0
-        self.finished = False
-
-    @property
-    def current(self) -> pygame.Surface:
-        """Surface do quadro corrente."""
-        return self.frames[self._index]
 
 
-#
-# SpriteManager
-#
 class SpriteManager:
     """
     Gerenciador centralizado de sprites.
@@ -285,46 +223,7 @@ class SpriteManager:
         self._cache[cache_key] = scaled
         return scaled
 
-    def get_animation(self, anim_key: str) -> Optional[AnimationState]:
-        """
-        Cria e retorna um AnimationState para a chave de animação informada.
 
-        Divide o sprite horizontalmente em N quadros iguais se frames > 1.
-        Retorna None se a chave não existir na configuração.
-
-        Parâmetros:
-            anim_key — chave do sprite com frames > 1 configurados
-
-        Retorna:
-            AnimationState ou None.
-        """
-        if not self._config_loaded:
-            self.load_config()
-
-        cfg = self._config.get(anim_key)
-        if not cfg:
-            return None
-
-        base     = self.get(anim_key)
-        fps      = float(cfg.get("fps",    0))
-        loop     = bool(cfg.get("loop",    True))
-        n_frames = int(cfg.get("frames",   1))
-
-        if n_frames > 1:
-            w, h      = base.get_size()
-            frame_w   = w // n_frames
-            frames    = [
-                base.subsurface(pygame.Rect(i * frame_w, 0, frame_w, h)).copy()
-                for i in range(n_frames)
-            ]
-        else:
-            frames = [base]
-
-        return AnimationState(frames, fps, loop)
-
-    #
-    # Utilitários
-    #
     def preload(self, keys: List[str]) -> None:
         """
         Pré-carrega uma lista de sprites em cache.
@@ -338,50 +237,5 @@ class SpriteManager:
             self.get(key)
         logger.info("SpriteManager: %d sprites pré-carregados.", len(keys))
 
-    def invalidate(self, key: str) -> None:
-        """
-        Remove uma entrada do cache, forçando recarregamento na próxima chamada.
 
-        Parâmetros:
-            key — chave a invalidar (também invalida versões escaladas)
-        """
-        to_remove = [k for k in self._cache if k == key or k.startswith(f"{key}_")]
-        for k in to_remove:
-            del self._cache[k]
-
-    def clear_cache(self) -> None:
-        """Remove todo o cache de sprites."""
-        self._cache.clear()
-        logger.info("SpriteManager: cache limpo.")
-
-    def reload_config(self) -> None:
-        """
-        Recarrega sprites.json e limpa o cache.
-        Útil para hot-reload de sprites em desenvolvimento.
-        """
-        self._config_loaded = False
-        self.clear_cache()
-        self.load_config()
-
-    def list_sprites(self, categoria: Optional[str] = None) -> List[str]:
-        """
-        Lista todas as chaves de sprites registradas.
-
-        Parâmetros:
-            categoria — filtra por categoria (ex.: "powerup", "player")
-
-        Retorna:
-            Lista de chaves ordenadas alfabeticamente.
-        """
-        if not self._config_loaded:
-            self.load_config()
-        if categoria:
-            return sorted(k for k, v in self._config.items()
-                          if v.get("categoria") == categoria)
-        return sorted(self._config.keys())
-
-
-#
-# Instância global — importar e usar diretamente em qualquer módulo
-#
 sprite_manager = SpriteManager()

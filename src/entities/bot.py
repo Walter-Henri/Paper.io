@@ -449,10 +449,7 @@ class Bot(Entity):
         dx, dy   = tx - self.x, ty - self.y
         length   = math.hypot(dx, dy) or 1.0
         nx, ny   = dx / length, dy / length
-        candidates = [
-            d for d in DIRECTIONS
-            if True
-        ]
+        candidates = list(DIRECTIONS)
         best_dir = max(candidates, key=lambda d: d[0] * nx + d[1] * ny)
         self.set_direction(*best_dir)
 
@@ -470,10 +467,7 @@ class Bot(Entity):
         Parâmetros:
             world — instância de World para consulta de ownership
         """
-        candidates = [
-            d for d in DIRECTIONS
-            if True
-        ]
+        candidates = list(DIRECTIONS)
         scored = []
         for d in candidates:
             score = random.uniform(0.0, 0.08)
@@ -510,10 +504,7 @@ class Bot(Entity):
         Retorna:
             Tupla (dx, dy) da melhor direção, ou None se não encontrar.
         """
-        candidates = [
-            d for d in DIRECTIONS
-            if True
-        ]
+        candidates = list(DIRECTIONS)
         best_dir, best_steps = None, lookahead + 1
         step_size = CELL_SIZE * 2
 
@@ -550,23 +541,9 @@ class Bot(Entity):
             if world.is_playable_point(px, py):
                 self.set_direction(*d)
                 return
-        candidates = [
-            d for d in DIRECTIONS
-            if True
-        ]
+        candidates = list(DIRECTIONS)
         self.set_direction(*random.choice(candidates))
         logger.debug("Bot '%s' anti-stuck ativado.", self.name)
-
-    #
-    # Alias para trilha (usado em avaliações internas)
-    #
-    @property
-    def trail_set(self) -> set:
-        """Conjunto de células (cx, cy) da trilha atual."""
-        return {
-            (int(p[0]) // CELL_SIZE, int(p[1]) // CELL_SIZE)
-            for p in self.trail.points
-        }
 
     #
     # Renderização

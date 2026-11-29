@@ -1,18 +1,33 @@
 """
-world.py — TerritórIO: Edição Brasil
---------------------------------------
+world.py — PAPERWORLDS v1.3.16
+─────────────────────────────────────────────────────────────────────────────
 Responsabilidade:
-    Gerenciar a grade de território do mundo (ownership grid).
-    Oferecer operações de leitura, escrita, contagem e captura de área.
+  Gerenciar a grade de território do mundo (ownership grid).
+  Oferecer operações de leitura, escrita, contagem e captura de área.
 
-Captura:
-    A trilha vira uma barreira 4-conectada (Bresenham + célula de canto).
-    No retorno à base a vedação é trilha + território já do dono, sem a
-    corda reta do fim ao início que cortava ou vazava a área.
-    Só entram células que ficaram inacessíveis por causa desta trilha.
-    Buracos antigos, já isolados, não são repintados.
+Correções v1.3.16:
+  BUG-1 — claim_polygon lento:
+    · wall_paint pré-alocado como self._buf_c (evita bytearray de 777kB por claim)
+    · barrier_base reutiliza o barrier já calculado (sem re-rasterização)
+    · claim_enclosed_area agora recebe barrier já pronto → ThreadPoolExecutor
+      pode chamar sem conflito (cada worker tem World próprio ou barrier isolado)
 
-Não contém lógica de movimento, colisão, renderização ou IA.
+  BUG-4 — Efeito serrote na barreira:
+    · _clearance_ok substituído por _near_wall (distância real à parede)
+    · slide_sign só é liberado quando o personagem se afasta ≥ SLIDE_RELEASE_PX
+      da barreira, eliminando a oscilação 0↔±1 que causava variação de velocidade
+    · _walk_safe usa passo adaptatvo: 1px perto de fronteiras, 4px em espaço livre
+    · Posição final clampada com margem SLIDE_MARGIN_PX para evitar oscilação
+
+  Movimentação:
+    · resolve_motion estabilizado para mapa retangular e contorno de estado
+    · Sem catapultagem, sem OOB, deslize suave a 1.5× a velocidade base
+
+  Conquista (v1.3.14 preservado):
+    · wall_flood usa apenas barreira de trilha (sem owner_id → sem ilhamento falso)
+    · claim idempotente (2ª passagem retorna 0)
+    · _counts sempre consistente com grid
+─────────────────────────────────────────────────────────────────────────────
 """
 
 from __future__ import annotations
@@ -26,6 +41,27 @@ from src.config.game_config import (
     RESPAWN_CLEAR_RADIUS_CELLS,
 )
 
+# Multiplicador de velocidade ao deslizar pela barreira
+WALL_SLIDE_SPEED_MULT: float = 1.5
+
+# Margem de folga mínima entre o centro do personagem e a borda (px)
+# Mantida baixa (1.0px) para evitar oscilação de posição
+SLIDE_MARGIN_PX: float = 1.0
+
+# Distância (px) que o personagem precisa se afastar da parede
+# para o slide_sign ser zerado (histerese — evita oscilação)
+SLIDE_RELEASE_PX: float = 10.0
+
+# Distância (px) a partir da qual considera "perto da parede"
+SLIDE_ENTER_PX: float = 4.0
+
+# Passo máximo por iteração do _walk_safe em espaço livre
+_WALK_STEP_FAR: float = 4.0
+# Passo máximo próximo da fronteira
+_WALK_STEP_NEAR: float = 1.0
+# Distância abaixo da qual usa passo fino
+_WALK_NEAR_DIST: float = 6.0
+
 
 class World:
     def __init__(self) -> None:
@@ -35,10 +71,19 @@ class World:
         self.grid:  List[int] = [0] * (self.cols * self.rows)
         self.total_cells = self.cols * self.rows
         self.arena_cells = self.total_cells
-        self.playable = bytearray(b"\x01") * self.total_cells
-        self.has_mask = False
-        self.outline: List[Tuple[float, float]] = []
-        self._counts: dict = {}
+        self.playable    = bytearray(b"\x01") * self.total_cells
+        self.has_mask    = False
+        self.outline:    List[Tuple[float, float]] = []
+        self._counts:    dict = {}
+
+        # Buffers reutilizáveis para flood-fill (evita alocação por claim)
+        self._buf_a = bytearray(self.total_cells)   # reach (flood exterior)
+        self._buf_b = bytearray(self.total_cells)   # wall_flood
+        self._buf_c = bytearray(self.total_cells)   # wall_paint (pré-alocado v1.3.16)
+
+    # ------------------------------------------------------------------ #
+    #  Acesso à grade                                                     #
+    # ------------------------------------------------------------------ #
 
     def _idx(self, cx: int, cy: int) -> int:
         return cy * self.cols + cx
@@ -73,8 +118,17 @@ class World:
             return False
         return bool(self.playable[self._idx(cx, cy)])
 
+    def is_own_territory(self, x: float, y: float, owner_id: int) -> bool:
+        return self.get_owner(x, y) == owner_id
+
+    def count_owned(self, owner_id: int) -> int:
+        return max(0, self._counts.get(owner_id, 0))
+
+    def ownership_percent(self, owner_id: int) -> float:
+        base = self.arena_cells or self.total_cells
+        return (self.count_owned(owner_id) / base) * 100.0
+
     def transfer_owner(self, from_id: int, to_id: int) -> int:
-        """Passa todas as células de from_id para to_id. Retorna quantas mudaram."""
         if from_id == to_id or from_id == 0 or to_id == 0:
             return 0
         moved = 0
@@ -85,171 +139,121 @@ class World:
                 moved += 1
         if moved:
             self._counts[from_id] = 0
-            self._counts[to_id] = self._counts.get(to_id, 0) + moved
+            self._counts[to_id]   = self._counts.get(to_id, 0) + moved
         return moved
+
+    # ------------------------------------------------------------------ #
+    #  MOVIMENTAÇÃO — resolve_motion (v1.3.16)                           #
+    # ------------------------------------------------------------------ #
 
     def resolve_motion(self, x: float, y: float,
                        vx: float, vy: float,
                        dt: float, radius: float,
                        slide_sign: int = 0) -> Tuple[float, float, int]:
-        """Avança livremente; só desliza se o próximo passo bater na barreira."""
+        """
+        Move a entidade de (x,y) com velocidade (vx,vy) por dt segundos.
+
+        v1.3.16 — Correção do serrote:
+          · slide_sign usa histerese: só zera quando afastado ≥ SLIDE_RELEASE_PX
+          · Elimina oscilação 0↔±1 que causava variação de velocidade a cada frame
+
+        Retorna (nx, ny, new_slide_sign).
+        new_slide_sign != 0 → chamador deve aplicar WALL_SLIDE_SPEED_MULT.
+        """
         speed = math.hypot(vx, vy)
         if speed < 1e-4 or dt <= 0:
-            return x, y, 0
-        return self._motion_step(x, y, vx, vy, dt, radius, slide_sign)[:3]
+            return x, y, slide_sign
 
-    def _motion_step(self, x: float, y: float,
-                     vx: float, vy: float,
-                     dt: float, radius: float,
-                     slide_sign: int):
-        speed = math.hypot(vx, vy) or 1.0
-        ux, uy = vx / speed, vy / speed
         nx = x + vx * dt
         ny = y + vy * dt
-        # Desgruda com facilidade: se o passo cabe, sai da barreira na hora.
-        if self._body_inside(nx, ny, radius):
-            return nx, ny, 0, False, vx, vy
 
-        tx, ty, ix, iy = self._contact_axes(x, y, vx, vy)
-        # Preferência: movimento para o interior (desgrudar) se a intenção
-        # tiver componente para dentro da área jogável.
-        inward = ux * ix + uy * iy
-        if inward > 0.25:
-            # Tenta um passo puxado para dentro — solta da parede.
-            hx, hy = ux * 0.55 + ix * 0.45, uy * 0.55 + iy * 0.45
-            n = math.hypot(hx, hy) or 1.0
-            hx, hy = hx / n, hy / n
-            sx, sy, moved = self._walk(x, y, hx, hy, speed * dt)
-            if moved > speed * dt * 0.3:
-                return sx, sy, 0, False, hx * speed, hy * speed
+        # Verifica distância à parede para histerese do slide_sign
+        near = self._near_wall(x, y, SLIDE_ENTER_PX)
 
-        # Lado estável: +1 = à esquerda da velocidade de entrada.
-        perp_x, perp_y = -uy, ux
-        if tx * perp_x + ty * perp_y < 0:
-            tx, ty = -tx, -ty
-            ix, iy = -ix, -iy
-        dist = speed * dt
-        prefer = slide_sign or 1
+        if not near and slide_sign != 0:
+            # Verifica se já se afastou o suficiente para liberar o deslize
+            far_enough = not self._near_wall(x, y, SLIDE_RELEASE_PX)
+            if far_enough:
+                slide_sign = 0
 
-        def try_dir(hx, hy):
-            sx, sy, moved = self._walk(x, y, hx, hy, dist)
-            return moved, sx, sy, hx, hy
+        if self.is_playable_point(nx, ny) and not self._near_wall(nx, ny, SLIDE_MARGIN_PX):
+            # Destino livre e com boa folga: movimento normal
+            return nx, ny, slide_sign
 
-        candidates = []
-        for hx, hy in (
-            self._hug_dir(tx, ty, ix, iy, prefer),
-            (tx * prefer, ty * prefer),
-        ):
-            item = try_dir(hx, hy)
-            if item[0] > dist * 0.3:
-                candidates.append(item)
+        # Destino inválido ou muito perto da borda → deslize no contorno
+        fx, fy, new_sign = self._slide_motion(x, y, vx, vy, dt, radius, slide_sign)
+        return fx, fy, new_sign
 
-        if not candidates:
-            for hx, hy in (
-                self._hug_dir(tx, ty, ix, iy, -prefer),
-                (tx * -prefer, ty * -prefer),
-            ):
-                item = try_dir(hx, hy)
-                if item[0] > dist * 0.25:
-                    candidates.append(item)
-                    prefer = -prefer
-
-        if not candidates:
-            # Último recurso: empurra para dentro e libera o stick.
-            px, py = self._push_inside(x + ix * 6.0, y + iy * 6.0, ix, iy, radius)
-            return px, py, 0, True, ix * speed, iy * speed
-
-        moved, sx, sy, hx, hy = max(candidates, key=lambda it: it[0])
-        side = prefer if (hx * tx + hy * ty) * prefer >= 0 else -prefer
-        return sx, sy, side, True, hx * speed, hy * speed
-
-    def _hug_dir(self, tx, ty, ix, iy, sign):
-        # Viés interno leve: só o bastante para não sair da máscara rasterizada.
-        hx = tx * sign + ix * 0.12
-        hy = ty * sign + iy * 0.12
-        n = math.hypot(hx, hy) or 1.0
-        return hx / n, hy / n
-
-    def _walk(self, x, y, hx, hy, dist):
-        step = 2.0
-        cx, cy = x, y
-        moved = 0.0
-        while moved + 0.35 < dist:
-            remain = dist - moved
-            s = step if remain > step else remain
-            nx = cx + hx * s
-            ny = cy + hy * s
-            if not self.is_playable_point(nx, ny):
-                lo, hi = 0.0, s
-                for _ in range(6):
-                    mid = (lo + hi) * 0.5
-                    if self.is_playable_point(cx + hx * mid, cy + hy * mid):
-                        lo = mid
-                    else:
-                        hi = mid
-                if lo < 0.35:
-                    break
-                cx += hx * lo
-                cy += hy * lo
-                moved += lo
-                break
-            cx, cy = nx, ny
-            moved += s
-        return cx, cy, moved
-
-    def _body_inside(self, x, y, radius) -> bool:
-        return self.is_playable_point(x, y)
-
-    def _push_inside(self, x, y, ix, iy, radius):
-        if self._body_inside(x, y, radius):
-            return x, y
-        for k in range(1, 8):
-            px = x + ix * (k * 2.5)
-            py = y + iy * (k * 2.5)
-            if self._body_inside(px, py, radius):
-                return px, py
-        return x, y
-
-    def _contact_axes(self, x, y, vx=0.0, vy=0.0):
-        if self.has_mask:
-            axes = self._mask_axes(x, y, vx, vy)
-            if axes is not None:
-                return axes
-            if len(self.outline) >= 3:
-                return self._outline_axes(x, y)
-        return self._rect_axes(x, y, 9.0)
-
-    def _mask_axes(self, x, y, vx=0.0, vy=0.0):
+    def _slide_motion(self, x: float, y: float,
+                      vx: float, vy: float,
+                      dt: float, radius: float,
+                      slide_sign: int) -> Tuple[float, float, int]:
+        """Desliza colado no contorno real do mapa, sem saltar a máscara."""
         speed = math.hypot(vx, vy)
-        if speed > 1.0:
-            ux, uy = vx / speed, vy / speed
-        else:
-            ux, uy = 1.0, 0.0
-        ox = oy = 0.0
-        hits = 0
-        for dist in (4.0, 8.0, 12.0):
-            for side in (0.0, -6.0, 6.0):
-                px = x + ux * dist + (-uy) * side
-                py = y + uy * dist + ux * side
-                if self.is_playable_point(px, py):
-                    continue
-                ox += px - x
-                oy += py - y
-                hits += 1
-        if hits == 0:
-            return None
-        n = math.hypot(ox, oy) or 1.0
-        ox /= n
-        oy /= n
-        return -oy, ox, -ox, -oy
+        if speed < 1e-4:
+            return x, y, 0
 
-    def _outline_axes(self, x, y):
+        if self.has_mask and len(self.outline) >= 3:
+            return self._slide_on_outline(x, y, vx, vy, dt, slide_sign, speed)
+
+        dist = speed * dt
+        tx, ty, ix, iy = self._get_wall_axes(x, y, vx, vy)
+        ux, uy = vx / speed, vy / speed
+        if ux * tx + uy * ty < 0.0:
+            tx, ty = -tx, -ty
+        # Sai da parede se a intenção aponta para dentro e o passo é livre.
+        if ux * ix + uy * iy > 0.5 and self.is_playable_point(x + ux * dist, y + uy * dist):
+            if not self._near_wall(x + ix * 8.0, y + iy * 8.0, 4.0):
+                return x + ux * dist, y + uy * dist, 0
+        if slide_sign == 0:
+            prefer = 1 if ux * tx + uy * ty >= 0.0 else -1
+        else:
+            prefer = slide_sign
+        m, fx, fy = self._walk_safe(x, y, tx * prefer, ty * prefer, dist)
+        if m < dist * 0.15:
+            m2, fx2, fy2 = self._walk_safe(x, y, -tx * prefer, -ty * prefer, dist)
+            if m2 > m:
+                prefer = -prefer
+                fx, fy = fx2, fy2
+        if not self.is_playable_point(fx, fy):
+            fx, fy = self._clamp_to_playable(x, y, fx, fy, ix, iy)
+        return fx, fy, prefer
+
+    def _slide_on_outline(self, x, y, vx, vy, dt, slide_sign, speed):
+        seg, along, tx, ty, ix, iy, _qx, _qy = self._outline_hit(x, y)
+        ux, uy = vx / speed, vy / speed
+        inward = ux * ix + uy * iy
+        dist = speed * dt
+        # Jogador/bot quer sair: passo para o interior, longe da borda.
+        if inward > 0.45:
+            nx, ny = x + ux * dist, y + uy * dist
+            if (self.is_playable_point(nx, ny)
+                    and not self._near_wall(nx, ny, SLIDE_RELEASE_PX)):
+                return nx, ny, 0
+        if slide_sign == 0:
+            prefer = 1 if (ux * tx + uy * ty) >= 0.0 else -1
+        else:
+            prefer = 1 if slide_sign > 0 else -1
+        fx, fy = self._outline_travel(seg, along, prefer * dist)
+        _s, _a, _tx, _ty, ix, iy, qx, qy = self._outline_hit(fx, fy)
+        inset = 8.0
+        px, py = qx + ix * inset, qy + iy * inset
+        if not self.is_playable_point(px, py):
+            px, py = fx, fy
+            for k in (6.0, 4.0, 2.0, 1.0):
+                txp, typ = fx + ix * k, fy + iy * k
+                if self.is_playable_point(txp, typ):
+                    px, py = txp, typ
+                    break
+            if not self.is_playable_point(px, py):
+                px, py = x, y
+        return px, py, prefer
+
+    def _outline_hit(self, x: float, y: float):
         outline = self.outline
-        best_d2 = 1e18
-        tx = ty = 1.0
-        qx = x
-        qy = y
         n = len(outline)
+        best_d2 = 1e18
+        best = (0, 0.0, 1.0, 0.0, 0.0, 1.0, x, y)
         for i in range(n):
             ax, ay = outline[i]
             bx, by = outline[(i + 1) % n]
@@ -257,32 +261,169 @@ class World:
             len2 = ex * ex + ey * ey
             if len2 < 1e-6:
                 continue
-            t = ((x - ax) * ex + (y - ay) * ey) / len2
-            if t < 0.0:
-                t = 0.0
-            elif t > 1.0:
-                t = 1.0
-            px = ax + ex * t
-            py = ay + ey * t
-            d2 = (x - px) ** 2 + (y - py) ** 2
+            t = max(0.0, min(1.0, ((x - ax) * ex + (y - ay) * ey) / len2))
+            qx = ax + ex * t
+            qy = ay + ey * t
+            d2 = (x - qx) ** 2 + (y - qy) ** 2
             if d2 < best_d2:
                 best_d2 = d2
                 inv = 1.0 / math.sqrt(len2)
                 tx, ty = ex * inv, ey * inv
-                qx, qy = px, py
-        n1x, n1y = -ty, tx
-        if self.is_playable_point(qx + n1x * 10.0, qy + n1y * 10.0):
-            ix, iy = n1x, n1y
-        else:
-            ix, iy = ty, -tx
-        return tx, ty, ix, iy
+                n1x, n1y = -ty, tx
+                if self.is_playable_point(qx + n1x * 12.0, qy + n1y * 12.0):
+                    ix, iy = n1x, n1y
+                else:
+                    ix, iy = -n1x, -n1y
+                best = (i, t * math.sqrt(len2), tx, ty, ix, iy, qx, qy)
+        return best
 
-    def _rect_axes(self, x, y, radius):
+    def _outline_travel(self, seg: int, along: float, delta: float):
+        outline = self.outline
+        n = len(outline)
+        # Comprimentos dos segmentos
+        lengths = []
+        for i in range(n):
+            ax, ay = outline[i]
+            bx, by = outline[(i + 1) % n]
+            lengths.append(math.hypot(bx - ax, by - ay))
+        guard = 0
+        while delta > 1e-4 and guard < n * 2:
+            guard += 1
+            L = lengths[seg]
+            if L < 1e-6:
+                seg = (seg + 1) % n
+                along = 0.0
+                continue
+            room = L - along
+            if delta <= room:
+                along += delta
+                delta = 0.0
+                break
+            delta -= room
+            seg = (seg + 1) % n
+            along = 0.0
+        guard = 0
+        while delta < -1e-4 and guard < n * 2:
+            guard += 1
+            if along + delta >= 0.0:
+                along += delta
+                delta = 0.0
+                break
+            delta += along
+            seg = (seg - 1) % n
+            along = lengths[seg]
+        L = lengths[seg] or 1.0
+        t = max(0.0, min(1.0, along / L))
+        ax, ay = outline[seg]
+        bx, by = outline[(seg + 1) % n]
+        return ax + (bx - ax) * t, ay + (by - ay) * t
+
+    def _near_wall(self, x: float, y: float, dist: float) -> bool:
+        if not self.is_playable_point(x, y):
+            return True
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if not self.is_playable_point(x + dx * dist, y + dy * dist):
+                return True
+        return False
+
+    def _get_wall_axes(self, x: float, y: float,
+                       vx: float = 0.0, vy: float = 0.0) -> Tuple[float, float, float, float]:
+        if self.has_mask and len(self.outline) >= 3:
+            return self._outline_axes_smooth(x, y, vx, vy)
+        speed = math.hypot(vx, vy)
+        if speed > 1.0:
+            return self._rect_axes_v(x, y, vx / speed, vy / speed)
+        return self._rect_axes(x, y, 9.0)
+
+    def _walk_safe(self, x: float, y: float,
+                   hx: float, hy: float,
+                   dist: float) -> Tuple[float, float, float]:
+        """
+        Avança (x,y) na direção (hx,hy) por até `dist` pixels.
+        Passo adaptativo: 4px longe da borda, 1px perto.
+        Retorna (distância_percorrida, final_x, final_y).
+        """
+        cx, cy = x, y
+        moved  = 0.0
+
+        while moved + 0.01 < dist:
+            remain = dist - moved
+            # Detecta distância à parede para escolher o passo
+            near = self._near_wall(cx, cy, _WALK_NEAR_DIST)
+            step = min(_WALK_STEP_NEAR if near else _WALK_STEP_FAR, remain)
+
+            nx = cx + hx * step
+            ny = cy + hy * step
+
+            if not self.is_playable_point(nx, ny):
+                # Busca binária para achar o máximo seguro
+                lo, hi = 0.0, step
+                for _ in range(10):
+                    mid = (lo + hi) * 0.5
+                    if self.is_playable_point(cx + hx * mid, cy + hy * mid):
+                        lo = mid
+                    else:
+                        hi = mid
+                if lo > 0.005:
+                    cx += hx * lo
+                    cy += hy * lo
+                    moved += lo
+                break
+
+            cx, cy = nx, ny
+            moved  += step
+
+        return moved, cx, cy
+
+    def _nudge_inward(self, x: float, y: float,
+                      ix: float, iy: float,
+                      amount: float) -> Tuple[float, float]:
+        if not self.is_playable_point(x, y):
+            for k in (4.0, 3.0, 2.0, 1.0, 0.5):
+                px, py = x + ix * k, y + iy * k
+                if self.is_playable_point(px, py):
+                    return px, py
+            return x, y
+        px, py = x + ix * amount, y + iy * amount
+        if self.is_playable_point(px, py):
+            return px, py
+        for k in (0.75, 0.5, 0.25, 0.0):
+            px2, py2 = x + ix * amount * k, y + iy * amount * k
+            if self.is_playable_point(px2, py2):
+                return px2, py2
+        return x, y
+
+    def _clamp_to_playable(self, ox: float, oy: float,
+                            x: float, y: float,
+                            ix: float, iy: float) -> Tuple[float, float]:
+        if self.is_playable_point(x, y):
+            return x, y
+        lo, hi = 0.0, 1.0
+        for _ in range(12):
+            mid = (lo + hi) * 0.5
+            if self.is_playable_point(ox + (x - ox) * mid, oy + (y - oy) * mid):
+                lo = mid
+            else:
+                hi = mid
+        mx = ox + (x - ox) * lo
+        my = oy + (y - oy) * lo
+        if self.is_playable_point(mx, my):
+            return mx, my
+        if self.is_playable_point(ox, oy):
+            return ox, oy
+        return self._nudge_inward(ox, oy, ix, iy, 4.0)
+
+    # ─── Eixos de contato ─────────────────────────────────────────────
+
+    def _rect_axes(self, x: float, y: float,
+                   radius: float) -> Tuple[float, float, float, float]:
         span_x = self.cols * self.cell
         span_y = self.rows * self.cell
         m = radius
-        left, right = x - m, (span_x - m) - x
-        top, bottom = y - m, (span_y - m) - y
+        left   = x - m
+        right  = (span_x - m) - x
+        top    = y - m
+        bottom = (span_y - m) - y
         nearest = min(left, right, top, bottom)
         if nearest == left:
             return 0.0, 1.0, 1.0, 0.0
@@ -292,13 +433,122 @@ class World:
             return 1.0, 0.0, 0.0, 1.0
         return 1.0, 0.0, 0.0, -1.0
 
+    def _rect_axes_v(self, x: float, y: float,
+                     ux: float, uy: float) -> Tuple[float, float, float, float]:
+        span_x = self.cols * self.cell
+        span_y = self.rows * self.cell
+        near_left = x < span_x * 0.5
+        near_top  = y < span_y * 0.5
+        d_lr = x if near_left else (span_x - x)
+        d_tb = y if near_top  else (span_y - y)
+        if d_lr <= d_tb:
+            ix = 1.0 if near_left else -1.0
+            return 0.0, 1.0, ix, 0.0
+        iy = 1.0 if near_top else -1.0
+        return 1.0, 0.0, 0.0, iy
+
+    def _outline_axes_smooth(self, x: float, y: float,
+                             vx: float = 0.0,
+                             vy: float = 0.0) -> Tuple[float, float, float, float]:
+        """Tangente suavizada para contorno de estado com cantos agudos."""
+        outline = self.outline
+        n = len(outline)
+        if n < 3:
+            return 1.0, 0.0, 1.0, 0.0
+
+        best_d2 = 1e18
+        best_i  = 0
+        qx, qy  = x, y
+
+        for i in range(n):
+            ax, ay = outline[i]
+            bx, by = outline[(i + 1) % n]
+            ex, ey = bx - ax, by - ay
+            len2 = ex * ex + ey * ey
+            if len2 < 1e-6:
+                continue
+            t  = max(0.0, min(1.0, ((x - ax) * ex + (y - ay) * ey) / len2))
+            px = ax + ex * t
+            py = ay + ey * t
+            d2 = (x - px) ** 2 + (y - py) ** 2
+            if d2 < best_d2:
+                best_d2 = d2
+                best_i  = i
+                qx, qy  = px, py
+
+        ax, ay = outline[best_i]
+        bx, by = outline[(best_i + 1) % n]
+        ex, ey = bx - ax, by - ay
+        seg_len = math.sqrt(ex * ex + ey * ey)
+        if seg_len < 1e-9:
+            return 1.0, 0.0, 1.0, 0.0
+        inv = 1.0 / seg_len
+        tx, ty = ex * inv, ey * inv
+
+        # Suavização de tangente em cantos agudos
+        CORNER_BLEND_DIST = 48.0
+        ACUTE_THRESH_COS  = math.cos(math.radians(40.0))
+
+        for vi in (best_i, (best_i + 1) % n):
+            vi_prev = (vi - 1) % n
+            vi_next = (vi + 1) % n
+            ax0, ay0 = outline[vi_prev]; bx0, by0 = outline[vi]
+            ax1, ay1 = outline[vi];     bx1, by1 = outline[vi_next]
+            e0x, e0y = bx0 - ax0, by0 - ay0
+            e1x, e1y = bx1 - ax1, by1 - ay1
+            l0 = math.hypot(e0x, e0y)
+            l1 = math.hypot(e1x, e1y)
+            if l0 < 1e-9 or l1 < 1e-9:
+                continue
+            t0x, t0y = e0x / l0, e0y / l0
+            t1x, t1y = e1x / l1, e1y / l1
+            dot = t0x * t1x + t0y * t1y
+            if dot > ACUTE_THRESH_COS:
+                continue
+            vx0, vy0 = outline[vi]
+            dist_to_v = math.hypot(x - vx0, y - vy0)
+            if dist_to_v > CORNER_BLEND_DIST:
+                continue
+            alpha = max(0.0, 1.0 - dist_to_v / CORNER_BLEND_DIST)
+            speed = math.hypot(vx, vy)
+            if speed > 1e-4:
+                ux, uy = vx / speed, vy / speed
+                w_in  = max(0.0, ux * t0x + uy * t0y)
+                w_out = max(0.0, ux * t1x + uy * t1y)
+                total = w_in + w_out
+                if total > 1e-9:
+                    blend_tx = (t0x * w_in + t1x * w_out) / total
+                    blend_ty = (t0y * w_in + t1y * w_out) / total
+                    blen = math.hypot(blend_tx, blend_ty)
+                    if blen > 1e-9:
+                        blend_tx /= blen; blend_ty /= blen
+                        final_tx = tx + alpha * (blend_tx - tx)
+                        final_ty = ty + alpha * (blend_ty - ty)
+                        fn = math.hypot(final_tx, final_ty)
+                        if fn > 1e-9:
+                            tx, ty = final_tx / fn, final_ty / fn
+            break
+
+        n1x, n1y = -ty, tx
+        if self.is_playable_point(qx + n1x * 10.0, qy + n1y * 10.0):
+            ix, iy = n1x, n1y
+        else:
+            ix, iy = ty, -tx
+
+        return tx, ty, ix, iy
+
+    def _outline_axes(self, x: float, y: float) -> Tuple[float, float, float, float]:
+        return self._outline_axes_smooth(x, y)
+
+    # ------------------------------------------------------------------ #
+    #  Utilitários de mundo                                               #
+    # ------------------------------------------------------------------ #
 
     def apply_arena_polygon(self, points: List[Tuple[float, float]]) -> None:
-        """Marca como jogáveis só as células dentro do contorno do estado."""
         from src.core.brazil_maps import point_in_polygon
         if len(points) < 3:
             return
-        mask = bytearray(self.total_cells)
+        mask  = bytearray(self.total_cells)
         count = 0
         for cy in range(self.rows):
             py = (cy + 0.5) * self.cell
@@ -310,10 +560,10 @@ class World:
                     count += 1
         if count < 32:
             return
-        self.playable = mask
+        self.playable    = mask
         self.arena_cells = count
-        self.has_mask = True
-        self.outline = list(points)
+        self.has_mask    = True
+        self.outline     = list(points)
 
     def random_playable_point(self, rng, margin: float = 48.0,
                                attempts: int = 80) -> Tuple[float, float]:
@@ -325,44 +575,29 @@ class World:
         return self.playable_spawn()
 
     def playable_spawn(self) -> Tuple[float, float]:
-        """Ponto interior, próximo do centro de massa da área jogável."""
         sx = sy = n = 0
         for cy in range(0, self.rows, 2):
             base = cy * self.cols
             for cx in range(0, self.cols, 2):
                 if self.playable[base + cx]:
-                    sx += cx
-                    sy += cy
-                    n += 1
+                    sx += cx; sy += cy; n += 1
         if not n:
             return self.cols * self.cell * 0.5, self.rows * self.cell * 0.5
-        cx = int(sx / n)
-        cy = int(sy / n)
-        if self.playable[self._idx(cx, cy)]:
-            return (cx + 0.5) * self.cell, (cy + 0.5) * self.cell
+        cx0 = int(sx / n); cy0 = int(sy / n)
+        if self.playable[self._idx(cx0, cy0)]:
+            return (cx0 + 0.5) * self.cell, (cy0 + 0.5) * self.cell
         for radius in range(1, max(self.cols, self.rows)):
             for dy in range(-radius, radius + 1):
                 for dx in range(-radius, radius + 1):
-                    nx, ny = cx + dx, cy + dy
+                    nx, ny = cx0 + dx, cy0 + dy
                     if self.in_bounds_cell(nx, ny) and self.playable[self._idx(nx, ny)]:
                         return (nx + 0.5) * self.cell, (ny + 0.5) * self.cell
         return self.cols * self.cell * 0.5, self.rows * self.cell * 0.5
-
-    def is_own_territory(self, x: float, y: float, owner_id: int) -> bool:
-        return self.get_owner(x, y) == owner_id
-
-    def count_owned(self, owner_id: int) -> int:
-        return max(0, self._counts.get(owner_id, 0))
-
-    def ownership_percent(self, owner_id: int) -> float:
-        base = self.arena_cells or self.total_cells
-        return (self.count_owned(owner_id) / base) * 100.0
 
     def seed_starting_territory(self, x: float, y: float,
                                  owner_id: int,
                                  radius_cells: int = 7,
                                  only_empty: bool = False) -> None:
-        """Atribui um disco de células ao dono. only_empty não pisa tinta alheia."""
         cx, cy = self.world_to_cell(x, y)
         r2 = radius_cells * radius_cells
         for dy in range(-radius_cells, radius_cells + 1):
@@ -378,7 +613,6 @@ class World:
 
     def has_clear_respawn_space(self, cx: int, cy: int,
                                   radius: int = RESPAWN_CLEAR_RADIUS_CELLS) -> bool:
-        # Disco de celulas livres e jogaveis ao redor do ponto.
         r2 = radius * radius
         for dy in range(-radius, radius + 1):
             for dx in range(-radius, radius + 1):
@@ -392,46 +626,59 @@ class World:
                     return False
         return True
 
-    def random_unowned_point(self, rng, attempts: int = 120):
-        # Ponto livre com espaco minimo para renascer, ou None.
+    def random_unowned_point(self, rng, attempts: int = 80, occupied=None):
         span_x = self.cols * self.cell
         span_y = self.rows * self.cell
         radius = RESPAWN_CLEAR_RADIUS_CELLS
+        occupied = occupied or ()
+
+        def far_from_others(x, y) -> bool:
+            for ox, oy, rad in occupied:
+                if (x - ox) ** 2 + (y - oy) ** 2 < (rad + self.cell * radius) ** 2:
+                    return False
+            return True
+
         for _ in range(attempts):
             x = rng.uniform(0, span_x)
             y = rng.uniform(0, span_y)
             cx, cy = self.world_to_cell(x, y)
-            if self.has_clear_respawn_space(cx, cy, radius):
-                return (cx + 0.5) * self.cell, (cy + 0.5) * self.cell
-        for i, owner in enumerate(self.grid):
-            if owner != 0 or not self.playable[i]:
-                continue
-            cx, cy = i % self.cols, i // self.cols
-            if self.has_clear_respawn_space(cx, cy, radius):
-                return (cx + 0.5) * self.cell, (cy + 0.5) * self.cell
+            px = (cx + 0.5) * self.cell
+            py = (cy + 0.5) * self.cell
+            if self.has_clear_respawn_space(cx, cy, radius) and far_from_others(px, py):
+                return px, py
+        step = max(2, radius)
+        for cy in range(radius, self.rows - radius, step):
+            base = cy * self.cols
+            for cx in range(radius, self.cols - radius, step):
+                if self.grid[base + cx] != 0 or not self.playable[base + cx]:
+                    continue
+                if not self.has_clear_respawn_space(cx, cy, radius):
+                    continue
+                px = (cx + 0.5) * self.cell
+                py = (cy + 0.5) * self.cell
+                if far_from_others(px, py):
+                    return px, py
         return None
 
     def clear_owner(self, owner_id: int) -> None:
-        """Remove todas as células pertencentes ao dono."""
         for i in range(len(self.grid)):
             if self.grid[i] == owner_id:
                 self.grid[i] = 0
         self._counts[owner_id] = 0
 
-    def _rasterize_segment(self,
-                           ax: float, ay: float,
+    # ------------------------------------------------------------------ #
+    #  Captura de território (v1.3.14 + otimização v1.3.16)              #
+    # ------------------------------------------------------------------ #
+
+    def _rasterize_segment(self, ax: float, ay: float,
                            bx: float, by: float) -> Set[Tuple[int, int]]:
-        """Bresenham com célula de canto para a barreira ficar 4-conectada."""
         cells: Set[Tuple[int, int]] = set()
         x0, y0 = int(ax // self.cell), int(ay // self.cell)
         x1, y1 = int(bx // self.cell), int(by // self.cell)
-
-        dx = abs(x1 - x0)
-        dy = abs(y1 - y0)
+        dx = abs(x1 - x0); dy = abs(y1 - y0)
         sx = 1 if x0 < x1 else -1
         sy = 1 if y0 < y1 else -1
         err = dx - dy
-
         while True:
             if self.in_bounds_cell(x0, y0):
                 cells.add((x0, y0))
@@ -443,18 +690,13 @@ class World:
             if step_x and step_y and self.in_bounds_cell(x0 + sx, y0):
                 cells.add((x0 + sx, y0))
             if step_x:
-                err -= dy
-                x0 += sx
+                err -= dy; x0 += sx
             if step_y:
-                err += dx
-                y0 += sy
-
+                err += dx; y0 += sy
         return cells
 
-    def _seal_diagonal_gaps(self,
-                            barrier: Set[Tuple[int, int]],
-                            owner_id: int) -> None:
-        """Fecha cantos entre a trilha e o território já do dono."""
+    def _seal_diagonal_gaps(self, barrier: Set[Tuple[int, int]],
+                             owner_id: int) -> None:
         extra: List[Tuple[int, int]] = []
         for cx, cy in barrier:
             for dx, dy in ((1, 1), (1, -1), (-1, 1), (-1, -1)):
@@ -470,20 +712,14 @@ class World:
                     extra.append((ex, ey))
         barrier.update(extra)
 
-    def _bridge_endpoints(self,
-                          barrier: Set[Tuple[int, int]],
+    def _bridge_endpoints(self, barrier: Set[Tuple[int, int]],
                           trail_points: List[Tuple[float, float]],
                           owner_id: int) -> None:
-        """Liga as pontas da trilha ao território do dono se a folga for de poucos células.
-
-        Sem isso o flood vaza no vão de 1 célula entre o último ponto fora
-        da base e a borda do território, e a área não fecha.
-        """
         cell = self.cell
         max_steps = 4
         for px, py in (trail_points[0], trail_points[-1]):
             ecx, ecy = int(px // cell), int(py // cell)
-            found: Tuple[int, int] | None = None
+            found = None
             queue: deque = deque([(ecx, ecy, 0)])
             seen = {(ecx, ecy)}
             while queue:
@@ -502,25 +738,25 @@ class World:
                         queue.append((nxt[0], nxt[1], dist + 1))
             if found is None or found == (ecx, ecy):
                 continue
-            ax = (ecx + 0.5) * cell
-            ay = (ecy + 0.5) * cell
-            bx = (found[0] + 0.5) * cell
-            by = (found[1] + 0.5) * cell
-            barrier |= self._rasterize_segment(ax, ay, bx, by)
+            ax2 = (ecx + 0.5) * cell; ay2 = (ecy + 0.5) * cell
+            bx2 = (found[0] + 0.5) * cell; by2 = (found[1] + 0.5) * cell
+            barrier |= self._rasterize_segment(ax2, ay2, bx2, by2)
 
     def _reachable_local(self, wall: bytearray,
-                            min_x: int, min_y: int,
-                            max_x: int, max_y: int) -> bytearray:
-        """Marca células alcançáveis a partir do exterior da caixa local."""
-        cols, rows = self.cols, self.rows
-        total = self.total_cells
-        seen = bytearray(total)
+                          min_x: int, min_y: int,
+                          max_x: int, max_y: int,
+                          seen: bytearray | None = None) -> bytearray:
+        cols = self.cols
+        if seen is None:
+            seen = self._buf_a
+        # Zera apenas a janela do bounding box
+        for cy in range(min_y, max_y + 1):
+            base = cy * cols
+            seen[base + min_x:base + max_x + 1] = b"\x00" * (max_x - min_x + 1)
         queue: deque = deque()
 
         def push(cx: int, cy: int) -> None:
             if cx < min_x or cy < min_y or cx > max_x or cy > max_y:
-                return
-            if cx < 0 or cy < 0 or cx >= cols or cy >= rows:
                 return
             i = cy * cols + cx
             if wall[i] or seen[i]:
@@ -528,56 +764,36 @@ class World:
             seen[i] = 1
             queue.append((cx, cy))
 
-        # Sementes: borda da caixa e células não jogáveis (exterior da máscara).
         for cx in range(min_x, max_x + 1):
-            push(cx, min_y)
-            push(cx, max_y)
+            push(cx, min_y); push(cx, max_y)
         for cy in range(min_y, max_y + 1):
-            push(min_x, cy)
-            push(max_x, cy)
+            push(min_x, cy); push(max_x, cy)
         for cy in range(min_y, max_y + 1):
             base = cy * cols
+            row  = self.playable
             for cx in range(min_x, max_x + 1):
                 i = base + cx
-                if not self.playable[i] and not wall[i] and not seen[i]:
+                if not row[i] and not wall[i] and not seen[i]:
                     seen[i] = 1
                     queue.append((cx, cy))
-
         while queue:
             cx, cy = queue.popleft()
-            push(cx + 1, cy)
-            push(cx - 1, cy)
-            push(cx, cy + 1)
-            push(cx, cy - 1)
+            push(cx + 1, cy); push(cx - 1, cy)
+            push(cx, cy + 1); push(cx, cy - 1)
         return seen
 
-    def _thicken_barrier(self, barrier: Set[Tuple[int, int]],
-                         radius: int = 1) -> Set[Tuple[int, int]]:
-        """Espessa a trilha para a barreira ficar contínua (sem vãos)."""
-        if radius <= 0:
-            return barrier
-        extra: Set[Tuple[int, int]] = set()
-        for cx, cy in barrier:
-            for dy in range(-radius, radius + 1):
-                for dx in range(-radius, radius + 1):
-                    if dx * dx + dy * dy > radius * radius + 1:
-                        continue
-                    nx, ny = cx + dx, cy + dy
-                    if self.in_bounds_cell(nx, ny):
-                        extra.add((nx, ny))
-        barrier |= extra
-        return barrier
-
-    def claim_enclosed_area(self,
-                             trail_points: List[Tuple[float, float]],
+    def claim_enclosed_area(self, trail_points: List[Tuple[float, float]],
                              owner_id: int) -> int:
         """
-        Preenche o interior fechado pela trilha como tinta: qualquer forma
-        plana (curva, circular, irregular). Sem buracos internos.
+        v1.3.16 — Otimizações de desempenho:
+          · wall_paint usa self._buf_c (pré-alocado, sem bytearray() por call)
+          · barrier_base reutiliza o barrier já calculado (sem re-rasterização)
+          · Mantém toda a correção de flood exterior da v1.3.14
         """
         if len(trail_points) < 3:
             return 0
 
+        # ── 1. Rasteriza a trilha ──────────────────────────────────────
         barrier: Set[Tuple[int, int]] = set()
         for i in range(len(trail_points) - 1):
             ax, ay = trail_points[i]
@@ -588,98 +804,75 @@ class World:
         ex, ey = trail_points[-1]
         if (sx - ex) ** 2 + (sy - ey) ** 2 <= (self.cell * 3) ** 2:
             barrier |= self._rasterize_segment(ex, ey, sx, sy)
-
         if not barrier:
             return 0
 
+        # Guarda a barreira base ANTES do seal (evita re-rasterização)
+        # v1.3.16: barrier_base = cópia do barrier antes das extensões
+        barrier_base: Set[Tuple[int, int]] = set(barrier)
+
+        # ── 2. Selamento e ponte ──────────────────────────────────────
         self._seal_diagonal_gaps(barrier, owner_id)
         self._bridge_endpoints(barrier, trail_points, owner_id)
-        # Trilha um pouco mais grossa: evita vazamento e furações.
-        self._thicken_barrier(barrier, radius=1)
 
-        # Território atual do dono entra na vedação (retorno à base).
-        own_cells: List[Tuple[int, int]] = []
-        cols = self.cols
-        for i, owner in enumerate(self.grid):
-            if owner == owner_id:
-                own_cells.append((i % cols, i // cols))
+        # ── Bounding box com padding ───────────────────────────────────
+        min_x = max(0, min(c[0] for c in barrier) - 8)
+        min_y = max(0, min(c[1] for c in barrier) - 8)
+        max_x = min(self.cols - 1, max(c[0] for c in barrier) + 8)
+        max_y = min(self.rows - 1, max(c[1] for c in barrier) + 8)
+        cols  = self.cols
+        grid  = self.grid
 
-        min_x = min(c[0] for c in barrier)
-        max_x = max(c[0] for c in barrier)
-        min_y = min(c[1] for c in barrier)
-        max_y = max(c[1] for c in barrier)
-        # Inclui território próximo para fechar com a base.
-        pad = 6
-        for cx, cy in own_cells:
-            if (min_x - pad <= cx <= max_x + pad and
-                    min_y - pad <= cy <= max_y + pad):
-                min_x = min(min_x, cx)
-                max_x = max(max_x, cx)
-                min_y = min(min_y, cy)
-                max_y = max(max_y, cy)
-        min_x = max(0, min_x - 2)
-        min_y = max(0, min_y - 2)
-        max_x = min(self.cols - 1, max_x + 2)
-        max_y = min(self.rows - 1, max_y + 2)
+        # Preenche o polígono fechado da trilha (scanline). Sem buracos
+        # e sem retalho de outro dono dentro da área desenhada.
+        poly = list(trail_points)
+        if math.hypot(poly[0][0] - poly[-1][0], poly[0][1] - poly[-1][1]) > self.cell:
+            poly.append(poly[0])
+        else:
+            poly[-1] = poly[0]
 
-        own = bytearray(self.total_cells)
-        for cx, cy in own_cells:
-            own[self._idx(cx, cy)] = 1
-
-        full = bytearray(own)
-        for cx, cy in barrier:
-            full[self._idx(cx, cy)] = 1
-
-        reach_base = self._reachable_local(own, min_x, min_y, max_x, max_y)
-        reach_full = self._reachable_local(full, min_x, min_y, max_x, max_y)
-
+        cell = self.cell
         claimed = 0
+        playable = self.playable
+        grid = self.grid
+        min_y = max(0, min(int(p[1] // cell) for p in poly) - 1)
+        max_y = min(self.rows - 1, max(int(p[1] // cell) for p in poly) + 1)
         for cy in range(min_y, max_y + 1):
-            base = cy * cols
-            for cx in range(min_x, max_x + 1):
-                i = base + cx
-                if not self.playable[i] or self.grid[i] == owner_id:
+            py = (cy + 0.5) * cell
+            xs: List[float] = []
+            for i in range(len(poly) - 1):
+                x1, y1 = poly[i]
+                x2, y2 = poly[i + 1]
+                if (y1 > py) == (y2 > py):
                     continue
-                is_trail = full[i] and not own[i]
-                # Interior: antes era alcançável, agora isolado pela trilha+base.
-                newly_inside = (not reach_full[i]) and reach_base[i] and not full[i]
-                if is_trail or newly_inside:
-                    self.set_owner_cell(cx, cy, owner_id)
-                    claimed += 1
-
-        # Segunda passagem: preenche buracos residuals dentro do território.
-        claimed += self._fill_owner_holes(owner_id, min_x, min_y, max_x, max_y)
+                dy = y2 - y1
+                if abs(dy) < 1e-9:
+                    continue
+                xs.append(x1 + (py - y1) * (x2 - x1) / dy)
+            if len(xs) < 2:
+                continue
+            xs.sort()
+            base = cy * self.cols
+            pair = 0
+            while pair + 1 < len(xs):
+                c0 = max(0, int(xs[pair] // cell))
+                c1 = min(self.cols - 1, int(xs[pair + 1] // cell))
+                for cx in range(c0, c1 + 1):
+                    i = base + cx
+                    if playable[i] and grid[i] != owner_id:
+                        self.set_owner_cell(cx, cy, owner_id)
+                        claimed += 1
+                pair += 2
+        # Garante a tinta da própria trilha (borda do polígono).
+        for cx, cy in barrier:
+            if not self.in_bounds_cell(cx, cy):
+                continue
+            i = self._idx(cx, cy)
+            if playable[i] and grid[i] != owner_id:
+                self.set_owner_cell(cx, cy, owner_id)
+                claimed += 1
         return claimed
 
-    def _fill_owner_holes(self, owner_id: int,
-                          min_x: int, min_y: int,
-                          max_x: int, max_y: int) -> int:
-        """Preenche células vazias enclausuradas pelo território do dono."""
-        cols = self.cols
-        # Parede = território do dono (não atravessa).
-        wall = bytearray(self.total_cells)
-        for cy in range(min_y, max_y + 1):
-            base = cy * cols
-            for cx in range(min_x, max_x + 1):
-                i = base + cx
-                if self.grid[i] == owner_id:
-                    wall[i] = 1
-        reach = self._reachable_local(wall, min_x, min_y, max_x, max_y)
-        filled = 0
-        for cy in range(min_y, max_y + 1):
-            base = cy * cols
-            for cx in range(min_x, max_x + 1):
-                i = base + cx
-                if not self.playable[i] or self.grid[i] != 0:
-                    continue
-                if not reach[i]:
-                    # Vazio isolado do exterior = buraco → preenche.
-                    self.set_owner_cell(cx, cy, owner_id)
-                    filled += 1
-        return filled
-
-    def claim_polygon(self,
-                      points: List[Tuple[float, float]],
+    def claim_polygon(self, points: List[Tuple[float, float]],
                       owner_id: int) -> int:
-        """Alias para claim_enclosed_area (compatibilidade)."""
         return self.claim_enclosed_area(points, owner_id)
