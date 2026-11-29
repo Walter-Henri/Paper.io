@@ -1,91 +1,77 @@
-# PAPERWORLDS — Documentacao
+# PAPERWORLDS — Documentação
 
-**Versao:** 1.3.11  
-**Historico:** ver [CHANGELOG.md](CHANGELOG.md)
+**Versão:** 1.3.17 (`VERSION` e `GAME_VERSION`)
 
-## Visao geral
+Índice: [README.md](README.md) · [CHANGELOG.md](CHANGELOG.md) · [docs/ARQUITETURA.md](docs/ARQUITETURA.md) · [docs/BIBLIOTECAS.md](docs/BIBLIOTECAS.md) · [docs/ESQUEMA.md](docs/ESQUEMA.md) · [docs/DIAGRAMAS.md](docs/DIAGRAMAS.md)
 
-PAPERWORLDS e um jogo de captura de territorio inspirado em Paper.io, feito em Python com Pygame. O jogador traca trilhas, fecha areas e pinta o mapa. Bots disputam o mesmo espaco. Mapas usam o formato de estados brasileiros.
+## Visão geral
+
+PAPERWORLDS é um jogo de captura de território em Python e Pygame. O jogador e os bots traçam trilhas, fecham áreas e pintam o mapa. Os mapas seguem o contorno dos estados brasileiros.
 
 ## Requisitos
 
 - Python >= 3.9
 - pygame >= 2.5
+- numpy >= 1.24 (tons sintéticos do áudio)
 
 ```bash
-pip install pygame
+pip install -r requirements.txt
 python main.py
 ```
 
 ## Como jogar
 
-- Setas ou WASD para mover (pode virar 180 e voltar pelo mesmo caminho).
-- Saia da sua area, desenhe uma trilha e volte para conquistar o interior.
-- Cortar a trilha de um inimigo elimina e pode transferir o territorio dele.
-- A partida termina quando alguem pinta 100% da area jogavel.
-- Player e bots renascem em espacos livres ate nao haver mais espaco valido ou alguem vencer.
+- Setas ou WASD. Pode virar 180 graus e voltar pelo mesmo caminho.
+- Saia da sua área, desenhe uma trilha e volte para conquistar o interior.
+- Cortar a trilha de um inimigo elimina e transfere o território dele.
+- A partida termina quando alguém pinta 100% da área jogável.
+- Quem não encontra espaço livre para renascer recebe GAME OVER sozinho. Os demais continuam.
 
-## Controles extras
+## Controles
 
-- **F11** ou **Alt+Enter**: alterna tela cheia.
+| Tecla | Ação |
+|-------|------|
+| Setas / WASD | Mover |
+| F11 ou Alt+Enter | Tela cheia |
+| Menu "Tela Cheia" | Mesma troca, sem reiniciar |
+| P | Pausar |
+| Esc | Voltar ao menu |
+| M | Mute |
 
-## Ressurreicao (regra fixa)
+No início de cada nível, depois da escolha do personagem, há uma contagem de 3 segundos. A versão aparece na tela inicial.
 
-Constantes em `src/config/game_config.py`:
+## Deslize na barreira
+
+Enquanto o personagem encosta no contorno do mapa:
+
+- A velocidade fica em 1,5× (`WALL_SLIDE_SPEED_MULT`).
+- O movimento segue o polígono do estado, alguns pixels para dentro.
+- O lado do deslize fica travado.
+- Só sai da parede se a direção apontar para o interior e houver folga.
+
+## Conquista
+
+`World.claim_enclosed_area` pinta o polígono fechado da trilha por scanline. Toda célula jogável dentro do desenho passa a ser do dono, inclusive retalho de outro personagem.
+
+## Ressurreição
 
 | Constante | Valor | Significado |
 |-----------|-------|-------------|
-| `RESPAWN_CLEAR_RADIUS_CELLS` | 4 | Raio minimo de celulas **livres e jogaveis** exigido para renascer |
-| `RESPAWN_SEED_RADIUS_CELLS` | 4 | Raio do territorio inicial apos o respawn |
+| `RESPAWN_CLEAR_RADIUS_CELLS` | 4 | Disco mínimo de células livres e jogáveis |
+| `RESPAWN_SEED_RADIUS_CELLS` | 4 | Território inicial depois do respawn |
 
-O ponto de respawn so e aceito se o disco completo em torno dele estiver sem tinta. Se o mapa estiver saturado, `random_unowned_point` retorna `None`: aquele personagem recebe GAME OVER (player abre a tela de fim; bot fica eliminado de forma permanente). Os demais continuam.
+Sem esse disco, o jogador vai para a tela de GAME OVER e o bot fica `permanent_out`.
 
-## Arquitetura
-
-```
-refactor/
-  main.py                 # Loop principal, timestep fixo 60 Hz
-  src/config/             # Constantes e dificuldade
-  src/core/               # Partida, mapas BR
-  src/entities/           # World, Player, Bot, Trail
-  src/systems/            # Camera, colisao, audio, power-ups, particulas
-  src/ui/                 # Menus e HUD
-```
-
-### Fluxo de uma partida
-
-1. `GameSession` cria o mundo (mascara do estado), player e bots.
-2. Cada tick (1/60 s): input, movimento + deslize, trilha/claim, colisoes, power-ups, camera.
-3. Claim usa flood local + preenchimento de buracos (formato livre, tipo tinta).
-4. Vitoria: `count_owned >= arena_cells`.
-
-## Configuracoes principais
+## Configuração
 
 | Item | Valor |
 |------|-------|
-| FPS | 60 (passo fixo) |
-| Mapa | 588 x 588 celulas (3528 px) — area 1,5x |
-| Celula | 6 px |
+| FPS | 60, passo fixo (`TARGET_DT` em `main.py`) |
+| Janela | 1280 × 720 |
+| Mapa | 882 × 882 células, 6 px, 5292 px |
 | Bots | 8 |
-| Velocidade player | 155 |
-| Velocidade base bot | 125 |
+| Velocidade do jogador | 155 |
+| Velocidade base do bot | 125 |
+| Deslize na parede | 1,5× |
 
-## Power-ups
-
-Gerenciados por `PowerUpManager`: velocidade, escudo, visao de aguia, bomba de tinta, entre outros. A visao de aguia mantem o player no centro e desenha trilhas.
-
-## IA dos bots
-
-FSM com perfil de dificuldade (`difficulty.py`). O nivel da partida evolui o perfil (`evolve_for_level` / `promote_tier`). Bots podem reverter direcao e usar power-ups.
-
-## Mapas brasileiros
-
-`brazil_maps.py` projeta poligonos dos estados no mundo. A mascara `playable` limita movimento e conquista a area do estado.
-
-## Salvamento
-
-Arquivo `territorio_save.json`: high score, skin e nivel.
-
-## Changelog resumido
-
-Veja [CHANGELOG.md](CHANGELOG.md) para o historico completo (1.3.2 a 1.3.9).
+O progresso fica em `territorio_save.json` (recorde, skin e nível).

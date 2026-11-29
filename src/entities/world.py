@@ -1,5 +1,5 @@
 """
-world.py — PAPERWORLDS v1.3.16
+world.py — PAPERWORLDS v1.3.17
 ─────────────────────────────────────────────────────────────────────────────
 Responsabilidade:
   Gerenciar a grade de território do mundo (ownership grid).
@@ -143,7 +143,7 @@ class World:
         return moved
 
     # ------------------------------------------------------------------ #
-    #  MOVIMENTAÇÃO — resolve_motion (v1.3.16)                           #
+    #  MOVIMENTAÇÃO — resolve_motion (v1.3.17)                           #
     # ------------------------------------------------------------------ #
 
     def resolve_motion(self, x: float, y: float,
@@ -785,10 +785,7 @@ class World:
     def claim_enclosed_area(self, trail_points: List[Tuple[float, float]],
                              owner_id: int) -> int:
         """
-        v1.3.16 — Otimizações de desempenho:
-          · wall_paint usa self._buf_c (pré-alocado, sem bytearray() por call)
-          · barrier_base reutiliza o barrier já calculado (sem re-rasterização)
-          · Mantém toda a correção de flood exterior da v1.3.14
+        v1.3.17 — pinta o polígono fechado por scanline.
         """
         if len(trail_points) < 3:
             return 0

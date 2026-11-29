@@ -5,6 +5,7 @@
 - Deslize na barreira segue o contorno do estado (não a grade em escada). Sem salto e sem inversão de lado.
 - Sai da parede só quando o movimento aponta para dentro e há folga.
 - Conquista pinta o polígono fechado da trilha por scanline: interior completo, sem retalho inimigo e sem buraco.
+- Documentação reescrita: README, arquitetura, bibliotecas, esquema atômico e diagramas em `docs/`.
 
 ## 1.3.16 (2026-11-29)
 

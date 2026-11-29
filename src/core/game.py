@@ -145,7 +145,7 @@ class GameSession:
         return bots
 
     # ------------------------------------------------------------------ #
-    #  Claim assíncrono (v1.3.16)                                        #
+    #  Claim assíncrono                                               #
     # ------------------------------------------------------------------ #
 
     def _join_pending_claim(self) -> None:

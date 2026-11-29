@@ -4,7 +4,7 @@
 # Armazena pontos, controla distância mínima entre amostras
 # e verifica proximidade ao ponto inicial (para fechar o loop).
 #
-# v1.3.16 — Correção do efeito serrote:
+# Trilha do personagem. Amostra pontos e testa proximidade do inicio.
 #   · add_point filtra pontos que causariam zigue-zague angular
 #     (ângulo de deflexão > MAX_DEFLECT_DEG em relação ao segmento anterior)
 #   · A filtragem é suave: só rejeita pontos se a deflexão for muito grande
