@@ -1,5 +1,28 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.3.18 (2026-11-30)
+
+### Captura de territorio (auditoria)
+
+Diagnostico:
+- Scanline isolada falhava quando a trilha nao formava poligono geometrico fechado contra o territorio (ponte curta / borda do mapa).
+- Flood so com barreira vazava em gaps; flood com territorio proprio sem bbox apertado gerava ilhas falsas.
+- `apply_arena_polygon` com `point_in_polygon` por celula travava o carregamento (O(celulas x arestas)).
+
+Correcao:
+- Novo modulo `src/systems/territory_fill.py` (NumPy): flood exterior local (parede = trilha + territorio do dono + nao-jogavel) unido a scanline do poligono e fechamento de buracos de 1 celula.
+- `World.claim_enclosed_area` delega a essa camada; Pygame continua so na renderizacao/input.
+- Arena do estado gerada por scanline NumPy (~20ms em vez de travar).
+
+Bibliotecas avaliadas: OpenCV (pesado), Shapely (vetorial continuo), Pillow (imagem), NumPy (escolhido — ja dependia, mascaras discretas).
+
+### Testes
+- Retangulo com retalho inimigo: 0 scraps.
+- Poligono irregular e capturas consecutivas: ok.
+- Territorio alheio distante preservado.
+- Carregamento de estado < 30ms na maquina de teste.
+
+
 ## 1.3.17 (2026-11-29)
 
 - Deslize na barreira segue o contorno do estado (não a grade em escada). Sem salto e sem inversão de lado.

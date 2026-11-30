@@ -1,5 +1,5 @@
 """
-world.py — PAPERWORLDS v1.3.17
+world.py — PAPERWORLDS v1.3.18
 ─────────────────────────────────────────────────────────────────────────────
 Responsabilidade:
   Gerenciar a grade de território do mundo (ownership grid).
@@ -36,9 +36,17 @@ import math
 from collections import deque
 from typing import List, Set, Tuple
 
+import numpy as np
+
 from src.config.game_config import (
     CELL_SIZE, WORLD_COLS, WORLD_ROWS,
     RESPAWN_CLEAR_RADIUS_CELLS,
+)
+from src.systems.territory_fill import (
+    barrier_to_local,
+    closed_polygon,
+    compute_claim_mask,
+    polygon_mask_world,
 )
 
 # Multiplicador de velocidade ao deslizar pela barreira
@@ -545,25 +553,17 @@ class World:
     # ------------------------------------------------------------------ #
 
     def apply_arena_polygon(self, points: List[Tuple[float, float]]) -> None:
-        from src.core.brazil_maps import point_in_polygon
+        # Scanline NumPy: evita O(celulas * arestas) do point_in_polygon por celula.
         if len(points) < 3:
             return
-        mask  = bytearray(self.total_cells)
-        count = 0
-        for cy in range(self.rows):
-            py = (cy + 0.5) * self.cell
-            base = cy * self.cols
-            for cx in range(self.cols):
-                px = (cx + 0.5) * self.cell
-                if point_in_polygon(px, py, points):
-                    mask[base + cx] = 1
-                    count += 1
+        arr, count = polygon_mask_world(self.cols, self.rows, float(self.cell), points)
         if count < 32:
             return
-        self.playable    = mask
-        self.arena_cells = count
-        self.has_mask    = True
-        self.outline     = list(points)
+        flat = np.ascontiguousarray(arr, dtype=np.uint8).reshape(-1)
+        self.playable = bytearray(flat.tobytes())
+        self.arena_cells = int(count)
+        self.has_mask = True
+        self.outline = list(points)
 
     def random_playable_point(self, rng, margin: float = 48.0,
                                attempts: int = 80) -> Tuple[float, float]:
@@ -785,12 +785,13 @@ class World:
     def claim_enclosed_area(self, trail_points: List[Tuple[float, float]],
                              owner_id: int) -> int:
         """
-        v1.3.17 — pinta o polígono fechado por scanline.
+        Conquista hibrida (NumPy):
+        flood exterior com parede = trilha + territorio proprio + nao-jogavel,
+        uniao com scanline do poligono da trilha, e fechamento de buracos de 1 celula.
         """
         if len(trail_points) < 3:
             return 0
 
-        # ── 1. Rasteriza a trilha ──────────────────────────────────────
         barrier: Set[Tuple[int, int]] = set()
         for i in range(len(trail_points) - 1):
             ax, ay = trail_points[i]
@@ -804,68 +805,50 @@ class World:
         if not barrier:
             return 0
 
-        # Guarda a barreira base ANTES do seal (evita re-rasterização)
-        # v1.3.16: barrier_base = cópia do barrier antes das extensões
-        barrier_base: Set[Tuple[int, int]] = set(barrier)
-
-        # ── 2. Selamento e ponte ──────────────────────────────────────
         self._seal_diagonal_gaps(barrier, owner_id)
         self._bridge_endpoints(barrier, trail_points, owner_id)
 
-        # ── Bounding box com padding ───────────────────────────────────
-        min_x = max(0, min(c[0] for c in barrier) - 8)
-        min_y = max(0, min(c[1] for c in barrier) - 8)
-        max_x = min(self.cols - 1, max(c[0] for c in barrier) + 8)
-        max_y = min(self.rows - 1, max(c[1] for c in barrier) + 8)
-        cols  = self.cols
-        grid  = self.grid
+        pad = 10
+        min_x = max(0, min(c[0] for c in barrier) - pad)
+        min_y = max(0, min(c[1] for c in barrier) - pad)
+        max_x = min(self.cols - 1, max(c[0] for c in barrier) + pad)
+        max_y = min(self.rows - 1, max(c[1] for c in barrier) + pad)
+        w = max_x - min_x + 1
+        h = max_y - min_y + 1
+        if w <= 1 or h <= 1:
+            return 0
 
-        # Preenche o polígono fechado da trilha (scanline). Sem buracos
-        # e sem retalho de outro dono dentro da área desenhada.
-        poly = list(trail_points)
-        if math.hypot(poly[0][0] - poly[-1][0], poly[0][1] - poly[-1][1]) > self.cell:
-            poly.append(poly[0])
-        else:
-            poly[-1] = poly[0]
+        cols = self.cols
+        play_full = np.frombuffer(self.playable, dtype=np.uint8).reshape(self.rows, self.cols)
+        playable_local = np.array(play_full[min_y:max_y + 1, min_x:max_x + 1], dtype=np.uint8, copy=True)
+        owner_local = np.zeros((h, w), dtype=np.uint8)
+        for ly, cy in enumerate(range(min_y, max_y + 1)):
+            base = cy * cols
+            row = self.grid[base + min_x: base + max_x + 1]
+            for lx, val in enumerate(row):
+                if val == owner_id:
+                    owner_local[ly, lx] = 1
 
-        cell = self.cell
+        barrier_local = barrier_to_local(barrier, min_x, min_y, h, w)
+        poly = closed_polygon(trail_points, eps=float(self.cell))
+
+        claim = compute_claim_mask(
+            playable=playable_local,
+            owner=owner_local,
+            barrier_local=barrier_local,
+            poly=poly,
+            origin_x=min_x,
+            origin_y=min_y,
+            cell=float(self.cell),
+        )
+
         claimed = 0
-        playable = self.playable
-        grid = self.grid
-        min_y = max(0, min(int(p[1] // cell) for p in poly) - 1)
-        max_y = min(self.rows - 1, max(int(p[1] // cell) for p in poly) + 1)
-        for cy in range(min_y, max_y + 1):
-            py = (cy + 0.5) * cell
-            xs: List[float] = []
-            for i in range(len(poly) - 1):
-                x1, y1 = poly[i]
-                x2, y2 = poly[i + 1]
-                if (y1 > py) == (y2 > py):
-                    continue
-                dy = y2 - y1
-                if abs(dy) < 1e-9:
-                    continue
-                xs.append(x1 + (py - y1) * (x2 - x1) / dy)
-            if len(xs) < 2:
-                continue
-            xs.sort()
-            base = cy * self.cols
-            pair = 0
-            while pair + 1 < len(xs):
-                c0 = max(0, int(xs[pair] // cell))
-                c1 = min(self.cols - 1, int(xs[pair + 1] // cell))
-                for cx in range(c0, c1 + 1):
-                    i = base + cx
-                    if playable[i] and grid[i] != owner_id:
-                        self.set_owner_cell(cx, cy, owner_id)
-                        claimed += 1
-                pair += 2
-        # Garante a tinta da própria trilha (borda do polígono).
-        for cx, cy in barrier:
-            if not self.in_bounds_cell(cx, cy):
-                continue
-            i = self._idx(cx, cy)
-            if playable[i] and grid[i] != owner_id:
+        ys, xs = np.nonzero(claim)
+        for ly, lx in zip(ys.tolist(), xs.tolist()):
+            cx = min_x + lx
+            cy = min_y + ly
+            i = cy * cols + cx
+            if self.grid[i] != owner_id and self.playable[i]:
                 self.set_owner_cell(cx, cy, owner_id)
                 claimed += 1
         return claimed

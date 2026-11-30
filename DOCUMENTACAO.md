@@ -75,3 +75,13 @@ Sem esse disco, o jogador vai para a tela de GAME OVER e o bot fica `permanent_o
 | Deslize na parede | 1,5× |
 
 O progresso fica em `territorio_save.json` (recorde, skin e nível).
+
+## Diagramas e site
+
+- Markdown repartido: [`docs/diagramas/`](docs/diagramas/)
+- Índice: [`docs/DIAGRAMAS.md`](docs/DIAGRAMAS.md)
+- Site em árvore (Mermaid no navegador, deploy Vercel): pasta [`site/`](site/)
+
+```bash
+cd site && npx --yes serve public -p 3000
+```

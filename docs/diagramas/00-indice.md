@@ -1,4 +1,4 @@
-# Diagramas por módulo — índice
+# Diagramas atômicos — índice
 
 Versão **1.3.17**. Esta pasta reparte o inventário que antes estava em um único arquivo.
 
@@ -14,3 +14,5 @@ Versão **1.3.17**. Esta pasta reparte o inventário que antes estava em um úni
 | [07-systems.md](07-systems.md) | collision, camera, PU, audio… |
 | [08-ui.md](08-ui.md) | menus e HUD |
 | [09-dependencias-e-gatilhos.md](09-dependencias-e-gatilhos.md) | grafo e tabela de gatilhos |
+
+Site navegável (árvore no navegador): pasta `site/` na raiz do projeto — deploy Vercel.
