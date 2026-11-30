@@ -17,7 +17,8 @@
 4. [🏗️ Arquitetura do Projeto](#️-arquitetura-do-projeto)
 5. [📚 Tecnologias e Bibliotecas](#-tecnologias-e-bibliotecas)
 6. [📖 Documentação Completa](#-documentação-completa)
-7. [📜 Histórico Recente (Changelog)](#-histórico-recente-changelog)
+7. [🗺️ Diagramas e Detalhes por Módulo](#️-diagramas-e-detalhes-por-módulo)
+8. [📜 Histórico Recente (Changelog)](#-histórico-recente-changelog)
 
 ---
 
@@ -117,16 +118,36 @@ src/
 
 ## 📖 Documentação Completa
 
-Para detalhes técnicos profundos, consulte os documentos especializados no repositório:
+Para detalhes técnicos profundos, consulte os documentos especializados na raiz e na pasta `docs/` do repositório:
 
 | Arquivo | Conteúdo |
 | :--- | :--- |
 | [DOCUMENTACAO.md](DOCUMENTACAO.md) | Regras detalhadas, controles e tabela de configurações. |
 | [CHANGELOG.md](CHANGELOG.md) | Histórico completo de todas as versões e correções de bugs. |
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Fluxo da partida, estados da aplicação e estrutura de dados. |
-| [docs/BIBLIOTECAS.md](docs/BIBLIOTECAS.md) | Detalhamento de cada módulo da biblioteca padrão utilizado. |
+| [docs/BIBLIOTECAS.md](docs/BIBLIOTECAS.md) | Detalhamento de cada módulo da biblioteca padrão e externa utilizado. |
 | [docs/ESQUEMA.md](docs/ESQUEMA.md) | Esquema completo de constantes, classes e funções. |
-| [docs/DIAGRAMAS.md](docs/DIAGRAMAS.md) | Diagramas de módulos, classes e sequências de execução. |
+
+---
+
+## 🗺️ Diagramas e Detalhes por Módulo
+
+A pasta `docs/diagramas/` contém a documentação técnica atomizada, com diagramas de classes, sequências de execução e dependências divididos por responsabilidade:
+
+| Arquivo | Conteúdo |
+| :--- | :--- |
+| [docs/diagramas/00-indice.md](docs/diagramas/00-indice.md) | **Índice principal** e ponto de entrada dos diagramas. |
+| [docs/diagramas/01-regras-e-interacao.md](docs/diagramas/01-regras-e-interacao.md) | Vitória, derrota, níveis e input. |
+| [docs/diagramas/02-bibliotecas.md](docs/diagramas/02-bibliotecas.md) | Detalhamento de pygame, numpy e stdlib. |
+| [docs/diagramas/03-main.md](docs/diagramas/03-main.md) | Fluxo de `main.py` e estados da aplicação. |
+| [docs/diagramas/04-config.md](docs/diagramas/04-config.md) | Configurações de jogo, dificuldade e sprites. |
+| [docs/diagramas/05-core.md](docs/diagramas/05-core.md) | Loop principal, mapas do Brasil e logging. |
+| [docs/diagramas/06-entities.md](docs/diagramas/06-entities.md) | `world`, `player`, `bot` e `trail`. |
+| [docs/diagramas/07-systems.md](docs/diagramas/07-systems.md) | Colisão, câmera, power-ups, áudio e partículas. |
+| [docs/diagramas/08-ui.md](docs/diagramas/08-ui.md) | Menus e HUD. |
+| [docs/diagramas/09-dependencias-e-gatilhos.md](docs/diagramas/09-dependencias-e-gatilhos.md) | Grafo de dependências e tabela de gatilhos. |
+
+> 💡 **Dica:** Um site navegável com a árvore completa de diagramas está disponível na pasta `site/` na raiz do projeto (deploy via Vercel).
 
 ---
 
@@ -135,7 +156,7 @@ Para detalhes técnicos profundos, consulte os documentos especializados no repo
 ### **v1.3.17** (2026-11-29)
 - **Deslize na Barreira:** Agora segue o contorno real do estado (não a grade em escada). Sem saltos, sem inversão de lado e com liberação apenas quando há folga e direção para o interior.
 - **Conquista (Claim):** Preenchimento do polígono fechado por *scanline*. Garante interior completo, sem retalhos inimigos e sem buracos.
-- **Documentação:** Reescrita completa do README, arquitetura, bibliotecas e diagramas na pasta `docs/`.
+- **Documentação:** Reescrita completa do README, arquitetura, bibliotecas, esquema atômico e diagramas na pasta `docs/`.
 
 ### **v1.3.16** (2026-11-29)
 - **Performance:** Otimização do `claim_polygon` de 37ms para 4ms (8× mais rápido) usando buffers pré-alocados e eliminando re-rasterização.
