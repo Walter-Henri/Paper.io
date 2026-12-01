@@ -58,11 +58,11 @@ Campos: `name`, `speed_multiplier`, `think_interval`, `hunt_range_factor`, `dang
 
 | Nome | Tipo | Papel |
 |------|------|-------|
-| `DIFFICULTIES` | dict | Chaves `facil`, `medio`, `dificil` |
-| `DEFAULT_DIFFICULTY` | const | `medio` |
-| `_TIERS` | const | ordem dos três tiers |
-| `get_profile(name)` | função | Perfil ou o médio |
-| `promote_tier(name, level)` | função | Sobe um tier a cada 2 fases |
+| `DIFFICULTIES` | dict | Chave `dificil` |
+| `DEFAULT_DIFFICULTY` | const | `dificil` |
+| `_TIERS` | const | `("dificil",)` |
+| `get_profile(name)` | função | Sempre retorna `DIFFICULTIES["dificil"]` |
+| `promote_tier(name, level)` | função | Sempre retorna `"dificil"` |
 | `evolve_for_level(profile, level)` | função | Interpola o perfil com o tier promovido |
 
 ## src/config/sprite_config.py

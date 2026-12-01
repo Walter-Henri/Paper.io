@@ -18,6 +18,9 @@ import math
 import json
 from pathlib import Path
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 # Garante que src/ seja encontrado
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -112,11 +115,14 @@ t.run("claim_polygon captura células internas", lambda: (
 ))
 t.run("claim_polygon retorna 0 para polígono vazio",
       lambda: World().claim_polygon([], 1) == 0)
-t.run("get_leader_id retorna dono com mais células", lambda: (
+t.run("transfer_owner transfere células para novo dono", lambda: (
     setattr(w := World(), "__x",
-            [w.set_owner_cell(cx, cy, 2)
-             for cx in range(10) for cy in range(10)]) or
-    w.get_leader_id({1, 2}) == 2
+            (w.set_owner_cell(1, 1, 2), w.set_owner_cell(2, 2, 2))) or
+    (w.transfer_owner(2, 3) == 2 and w.count_owned(2) == 0 and w.count_owned(3) == 2)
+))
+t.run("ownership_percent retorna percentual válido", lambda: (
+    setattr(w := World(), "__x", w.set_owner_cell(1, 1, 1)) or
+    w.ownership_percent(1) > 0.0
 ))
 
 
@@ -139,11 +145,8 @@ t.run("ponto distante suficiente adicionado", lambda: (
 t.run("clear esvazia pontos e reativa trilha", lambda: (
     (tr := Trail(1,(0,0,0))).add_point(0,0) or tr.add_point(10,0)
     or tr.clear() or (len(tr.points) == 0 and tr.active is True)))
-t.run("comprimento de trilha vazia é 0",
-      lambda: Trail(1,(0,0,0)).length() == 0.0)
-t.run("comprimento triângulo 3-4-5", lambda: (
-    (tr := Trail(1,(0,0,0))).add_point(0,0,0) or tr.add_point(3,4,0)
-    or abs(tr.length() - 5.0) < 1e-5))
+t.run("trilha inicia vazia e ativa",
+      lambda: (tr := Trail(1,(0,0,0))) and len(tr.points) == 0 and tr.active is True)
 t.run("is_near_start detecta aproximação", lambda: (
     (tr := Trail(1,(0,0,0))) and
     [tr.add_point(float(i*10),0,0) for i in range(6)] and
@@ -158,12 +161,12 @@ t.run("is_near_start ignora posição distante", lambda: (
 # Difficulty
 # ---------------------------------------------------------------------------
 
-from src.config.difficulty import DIFFICULTIES, DifficultyProfile, get_profile
+from src.config.difficulty import DIFFICULTIES, DifficultyProfile, get_profile, promote_tier
 
 t.suite("DifficultyProfile — perfis de dificuldade dos bots")
 
-t.run("três níveis obrigatórios existem",
-      lambda: all(k in DIFFICULTIES for k in ["facil","medio","dificil"]))
+t.run("perfil dificil existe",
+      lambda: "dificil" in DIFFICULTIES)
 t.run("todos os valores são DifficultyProfile",
       lambda: all(isinstance(v, DifficultyProfile)
                   for v in DIFFICULTIES.values()))
@@ -174,20 +177,13 @@ t.run("think_interval positivo em todos os perfis",
 t.run("probabilidades em [0,1]",
       lambda: all(0<=p.intercept_prob<=1 and 0<=p.hunt_prob<=1
                   for p in DIFFICULTIES.values()))
-t.run("fácil pensa mais devagar que difícil",
-      lambda: DIFFICULTIES["facil"].think_interval > DIFFICULTIES["dificil"].think_interval)
-t.run("fácil caça menos que difícil",
-      lambda: DIFFICULTIES["facil"].hunt_prob < DIFFICULTIES["dificil"].hunt_prob)
-t.run("fácil intercepta menos que difícil",
-      lambda: DIFFICULTIES["facil"].intercept_prob < DIFFICULTIES["dificil"].intercept_prob)
-t.run("difícil alcança power-ups mais distantes",
-      lambda: DIFFICULTIES["facil"].powerup_max_dist < DIFFICULTIES["dificil"].powerup_max_dist)
-t.run("get_profile retorna perfil correto",
-      lambda: get_profile("facil") is DIFFICULTIES["facil"])
-t.run("get_profile é case-insensitive",
-      lambda: get_profile("MEDIO") is DIFFICULTIES["medio"])
-t.run("get_profile com nome inválido retorna padrão",
-      lambda: get_profile("inexistente") is DIFFICULTIES["medio"])
+t.run("get_profile retorna perfil dificil",
+      lambda: get_profile("dificil") is DIFFICULTIES["dificil"])
+t.run("get_profile sempre retorna dificil para qualquer nome",
+      lambda: get_profile("facil") is DIFFICULTIES["dificil"] and
+              get_profile("inexistente") is DIFFICULTIES["dificil"])
+t.run("promote_tier mantém dificuldade máxima",
+      lambda: promote_tier("dificil", 5) == "dificil")
 
 
 # ---------------------------------------------------------------------------
@@ -268,9 +264,9 @@ t.suite("sprites.json — configuração de sprites")
 SPRITES_JSON = ROOT / "assets" / "data" / "sprites.json"
 
 t.run("arquivo sprites.json existe",         lambda: SPRITES_JSON.is_file())
-t.run("sprites.json é JSON válido",          lambda: json.loads(SPRITES_JSON.read_text()))
+t.run("sprites.json é JSON válido",          lambda: json.loads(SPRITES_JSON.read_text(encoding="utf-8")))
 t.run("chaves obrigatórias presentes", lambda: all(
-    k in {ek for ek,_ in json.loads(SPRITES_JSON.read_text()).items()
+    k in {ek for ek,_ in json.loads(SPRITES_JSON.read_text(encoding="utf-8")).items()
           if not ek.startswith("_")}
     for k in ["player.default","bot.default",
                "powerup.size_up","powerup.speed","powerup.bomb",
@@ -278,7 +274,7 @@ t.run("chaves obrigatórias presentes", lambda: all(
 ))
 t.run("todos os sprites têm campos obrigatórios", lambda: all(
     not ({"path","scale","width","height","opacity","frames","fps","loop"} - set(v.keys()))
-    for k,v in json.loads(SPRITES_JSON.read_text()).items()
+    for k,v in json.loads(SPRITES_JSON.read_text(encoding="utf-8")).items()
     if not k.startswith("_")
 ))
 

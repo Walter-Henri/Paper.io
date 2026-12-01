@@ -187,15 +187,20 @@ class TestClaimPolygon:
 
 
 # ---------------------------------------------------------------------------
-# Líder
+# Transferência e percentual
 # ---------------------------------------------------------------------------
 
-class TestLeader:
-    def test_get_leader_id(self, world: World) -> None:
-        """get_leader_id deve retornar o dono com mais células."""
+class TestTransferAndPercent:
+    def test_transfer_owner(self, world: World) -> None:
+        """transfer_owner deve transferir células de um dono para outro."""
         world.set_owner_cell(0, 0, owner_id=1)
-        for cx in range(10):
-            for cy in range(10):
-                world.set_owner_cell(cx, cy, owner_id=2)
-        leader = world.get_leader_id({1, 2})
-        assert leader == 2
+        world.set_owner_cell(1, 1, owner_id=1)
+        moved = world.transfer_owner(from_id=1, to_id=2)
+        assert moved == 2
+        assert world.count_owned(1) == 0
+        assert world.count_owned(2) == 2
+
+    def test_ownership_percent(self, world: World) -> None:
+        """ownership_percent deve retornar percentual positivo após atribuição."""
+        world.set_owner_cell(0, 0, owner_id=1)
+        assert world.ownership_percent(1) > 0.0

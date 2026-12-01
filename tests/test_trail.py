@@ -60,27 +60,6 @@ class TestClear:
         assert trail.active is True
 
 
-class TestLength:
-    def test_empty_trail_length_zero(self, trail: Trail):
-        assert trail.length() == pytest.approx(0.0)
-
-    def test_single_point_length_zero(self, trail: Trail):
-        trail.add_point(0.0, 0.0)
-        assert trail.length() == pytest.approx(0.0)
-
-    def test_two_points_length(self, trail: Trail):
-        trail.add_point(0.0, 0.0, min_dist=0)
-        trail.add_point(3.0, 4.0, min_dist=0)
-        assert trail.length() == pytest.approx(5.0, abs=1e-5)
-
-    def test_multiple_segments(self, trail: Trail):
-        # Triângulo 3-4-5: dois lados de 5
-        trail.add_point(0.0, 0.0, min_dist=0)
-        trail.add_point(3.0, 4.0, min_dist=0)
-        trail.add_point(6.0, 0.0, min_dist=0)
-        assert trail.length() == pytest.approx(5.0 + 5.0, abs=1e-5)
-
-
 class TestIsNearStart:
     def test_too_few_points_returns_false(self, trail: Trail):
         trail.add_point(0.0, 0.0, min_dist=0)

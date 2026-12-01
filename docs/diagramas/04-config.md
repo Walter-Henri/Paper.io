@@ -8,7 +8,7 @@ Constantes: janela, `GAME_VERSION`, mundo 882×882, célula 6, player 155, 8 bot
 
 **Classe** `DifficultyProfile`  
 **Funções** `get_profile`, `promote_tier`, `evolve_for_level`  
-Tiers: facil → medio → dificil (sobe a cada 2 níveis).
+Dificuldade fixa no máximo (`dificil`), evoluindo por nível via `evolve_for_level`.
 
 ## sprite_config.py
 

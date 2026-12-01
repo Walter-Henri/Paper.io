@@ -73,7 +73,7 @@ territorIO/
 │
 └── tests/
     ├── __init__.py
-    ├── run_tests.py               ← Runner sem dependência de pytest (53 testes)
+    ├── run_tests.py               ← Runner sem dependência de pytest (49 testes)
     ├── test_world.py              ← 11 testes para World
     ├── test_trail.py              ←  8 testes para Trail
     ├── test_difficulty.py         ← 10 testes para DifficultyProfile
@@ -90,7 +90,7 @@ territorIO/
 | `main.py` | Inicialização, loop 60 FPS, máquina de estados, integração de sistemas, encerramento seguro |
 | `config/game_config.py` | Todas as constantes: resolução, velocidades, cores, skins, dimensões do mundo |
 | `config/sprite_config.py` | Configuração Python de fallback dos sprites (usado quando JSON não carrega) |
-| `config/difficulty.py` | Três perfis de dificuldade imutáveis (`facil`, `medio`, `dificil`) |
+| `config/difficulty.py` | Perfil de dificuldade dos bots (`dificil`) e evolução por nível |
 | `core/game.py` | Partida completa: update, draw, colisões, power-ups, fim de jogo |
 | `core/brazil_maps.py` | Polígonos geográficos dos 27 estados + projeção lon/lat → pixels |
 | `core/log_setup.py` | Configuração do módulo nativo `logging` (ativado com `--debug`) |
@@ -299,20 +299,16 @@ Nenhum outro arquivo precisa ser alterado.
 
 ## Sistema de Dificuldade dos Bots
 
-Cada partida distribui os 8 bots em três perfis:
+Todos os bots utilizam o perfil máximo (`"dificil"`), evoluindo progressivamente por nível via `evolve_for_level`:
 
 ```
 Partida (8 bots)
-├── 2 bots com DifficultyProfile("facil")
-│       think_interval=0.55s, hunt_prob=12%, intercept_prob=8%
-├── 4 bots com DifficultyProfile("medio")
-│       think_interval=0.32s, hunt_prob=28%, intercept_prob=22%
-└── 2 bots com DifficultyProfile("dificil")
-        think_interval=0.14s, hunt_prob=45%, intercept_prob=40%
+└── DifficultyProfile("dificil")
+        speed_multiplier=1.08, think_interval=0.14s, hunt_prob=45%, intercept_prob=40%
 ```
 
-A diferença está na **qualidade das decisões**, não em velocidade artificial:
-- Bots difíceis reavaliam 7× por segundo vs 2× por segundo dos fáceis
+A diferença está na **qualidade das decisões**:
+- Bots reavaliam cerca de 7× por segundo (`think_interval=0.14s`) e escalam com o nível do estado.
 - Bots difíceis preveem 4 passos à frente na interceptação vs 1 passo dos fáceis
 - Bots difíceis buscam power-ups até 260 px de distância vs 110 px dos fáceis
 
