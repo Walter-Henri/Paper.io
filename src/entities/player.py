@@ -1,9 +1,11 @@
 
 from __future__ import annotations
+import os
 from typing import Tuple, Optional
 import pygame
 
 from src.config.game_config import (
+    STARTING_LIVES, SCREEN_WIDTH, SCREEN_HEIGHT,
     PLAYER_SPEED, PLAYER_RADIUS, TRAIL_WIDTH, TRAIL_SAMPLE_DIST,
     DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT,
     MIN_CLAIM_POINTS, CLOSE_THRESHOLD,
@@ -11,10 +13,15 @@ from src.config.game_config import (
 from src.entities.trail         import Trail
 from src.systems.sprite_manager import sprite_manager
 
+_FONT_PATH = os.path.abspath(
+    os.path.join(os.path.dirname(__file__), "..", "..", "assets", "fonts", "Kenney Future Narrow.ttf")
+)
+
 
 class Entity:
     _next_id = 1
     _label_font = None
+    _shield_ring_cache: dict[int, pygame.Surface] = {}
 
     def __init__(self, x: float, y: float,
                  color:     Tuple[int, int, int],
@@ -43,12 +50,36 @@ class Entity:
         self.death_timer  = 0.0
         self.slide_sign   = 0
         self.permanent_out = False
+        self.lives = STARTING_LIVES
+        self.size_multiplier: float = 1.0
+        self.shield_active: bool = False
+        self.magnet_active: bool = False
+        self._vis_radius: float = float(PLAYER_RADIUS)
+        self._glow_cache: dict[int, pygame.Surface] = {}
+        self._tag_surf: Optional[pygame.Surface] = None
+        self._tag_name: str = ""
+
+    def update_visual(self, dt: float) -> None:
+        target = float(self.radius)
+        if abs(self._vis_radius - target) > 0.1:
+            self._vis_radius += (target - self._vis_radius) * min(1.0, dt * 12.0)
+        else:
+            self._vis_radius = target
+
+    @staticmethod
+    def _dir_angle(direction: Tuple[int, int]) -> int:
+        dx, dy = direction
+        if dx > 0: return 0
+        if dy < 0: return 90
+        if dx < 0: return 180
+        if dy > 0: return 270
+        return 0
 
     # Raio de colisão
     @property
     def radius(self) -> int:
         """Raio lógico da entidade para colisão e detecção de proximidade."""
-        return PLAYER_RADIUS
+        return max(1, int(PLAYER_RADIUS * self.size_multiplier))
 
     # Direção
     def set_direction(self, dx: int, dy: int) -> None:
@@ -106,80 +137,127 @@ class Entity:
     # Morte
     def kill(self) -> None:
         self.alive        = False
+        self.trail.clear()
         self.trail.active = False
+        self.outside      = False
         self.drawing      = False
         self.death_timer  = 0.8
+        self.size_multiplier = 1.0
+        self.shield_active   = False
+        self.magnet_active   = False
+        self._vis_radius     = float(PLAYER_RADIUS)
+        if self.lives > 0:
+            self.lives -= 1
+        if self.lives <= 0:
+            self.permanent_out = True
+            self.death_timer   = 0.0
+
+    def _get_glow_surf(self, r: int, alpha: int = 55) -> pygame.Surface:
+        surf = self._glow_cache.get(r)
+        if surf is None:
+            gr = r + 6
+            surf = pygame.Surface((gr * 2 + 2, gr * 2 + 2), pygame.SRCALPHA)
+            pygame.draw.circle(surf, (*self.color[:3], alpha), (gr + 1, gr + 1), gr)
+            self._glow_cache[r] = surf
+        return surf
+
+    @classmethod
+    def _get_shield_ring(cls, r: int) -> pygame.Surface:
+        ring = cls._shield_ring_cache.get(r)
+        if ring is None:
+            sr = r + 8
+            ring = pygame.Surface((sr * 2 + 4, sr * 2 + 4), pygame.SRCALPHA)
+            pygame.draw.circle(ring, (100, 255, 130, 175), (sr + 2, sr + 2), sr, 2)
+            cls._shield_ring_cache[r] = ring
+        return ring
 
     # Renderização
     def draw(self, surface: pygame.Surface,
              camera_offset: Tuple[float, float]) -> None:
         ox, oy = camera_offset
 
-        # Trilha
-        if len(self.trail.points) >= 2 and (self.alive or self.death_timer > 0):
-            pts = [(int(p[0] - ox), int(p[1] - oy))
-                   for p in self.trail.points]
-            pygame.draw.lines(surface, self.secondary, False, pts, TRAIL_WIDTH + 4)
-            pygame.draw.lines(surface, self.color,     False, pts, TRAIL_WIDTH)
-            core = tuple(min(255, c + 50) for c in self.color)
-            pygame.draw.lines(surface, core, False, pts, max(1, TRAIL_WIDTH - 2))
+        # Trilha (apenas enquanto vivo; nunca exibe rastro de entidade eliminada)
+        if self.alive and len(self.trail.points) >= 2:
+            t = self.trail
+            pad = TRAIL_WIDTH + 8
+            if (t.max_x >= ox - pad and t.min_x <= ox + SCREEN_WIDTH + pad
+                    and t.max_y >= oy - pad and t.min_y <= oy + SCREEN_HEIGHT + pad):
+                pts = [(int(p[0] - ox), int(p[1] - oy)) for p in t.points]
+                pygame.draw.lines(surface, self.secondary, False, pts, TRAIL_WIDTH + 4)
+                pygame.draw.lines(surface, self.color,     False, pts, TRAIL_WIDTH)
+                core = tuple(min(255, c + 50) for c in self.color)
+                pygame.draw.lines(surface, core, False, pts, max(1, TRAIL_WIDTH - 2))
 
         if not self.alive:
             return
 
         sx = int(self.x - ox)
         sy = int(self.y - oy)
-        r  = PLAYER_RADIUS
+        r  = max(1, int(round(self._vis_radius)))
+        if sx < -r - 40 or sx > SCREEN_WIDTH + r + 40 or sy < -r - 40 or sy > SCREEN_HEIGHT + r + 40:
+            return
 
-        # Tenta usar sprite configurado; fallback procedural
-        sprite     = sprite_manager.get("player.default")
-        use_sprite = sprite.get_width() > 2
+        if self.size_multiplier > 1.0:
+            pygame.draw.circle(surface, (255, 175, 40), (sx, sy), r + 6, 2)
+        if self.magnet_active:
+            pygame.draw.circle(surface, (255, 110, 220), (sx, sy), r + 9, 1)
 
-        if use_sprite:
+        # Tenta usar sprite SVG real tingido pela cor da skin e rotacionado; fallback procedural
+        if sprite_manager.is_real("player.default"):
             diam   = r * 2 + 6
-            scaled = sprite_manager.get_scaled("player.default", diam, diam)
+            ang    = self._dir_angle(self.direction)
+            scaled = sprite_manager.get_tinted_rotated("player.default", self.color, diam, diam, ang)
             surface.blit(scaled, (sx - diam // 2, sy - diam // 2))
         else:
-            # Glow disc
-            gr    = r + 6
-            gsurf = pygame.Surface((gr * 2 + 2, gr * 2 + 2), pygame.SRCALPHA)
-            pygame.draw.circle(gsurf, (*self.color[:3], 55), (gr+1, gr+1), gr)
-            surface.blit(gsurf, (sx-gr-1, sy-gr-1),
+            gr = r + 6
+            surface.blit(self._get_glow_surf(r, 55), (sx - gr - 1, sy - gr - 1),
                          special_flags=pygame.BLEND_ALPHA_SDL2)
-            # Camadas do corpo
             pygame.draw.circle(surface, self.secondary, (sx, sy), r + 3)
             pygame.draw.circle(surface, self.color,     (sx, sy), r)
-            pygame.draw.circle(surface, self.accent,    (sx, sy), r,     2)
-            pygame.draw.circle(surface, self.accent,    (sx-2, sy-2),    3)
+            pygame.draw.circle(surface, self.accent,    (sx, sy), r, 2)
+            pygame.draw.circle(surface, self.accent,    (sx - 2, sy - 2), max(2, r // 3))
+            dx, dy = self.direction
+            offset = max(4, int(r * 0.55))
+            pygame.draw.circle(surface, (255, 255, 255),
+                               (sx + int(dx * offset), sy + int(dy * offset)), 3)
 
-        # Indicador de direção
-        dx, dy = self.direction
-        pygame.draw.circle(surface, (255, 255, 255),
-                           (sx + int(dx * 5), sy + int(dy * 5)), 3)
         self.draw_name_tag(surface, sx, sy, r)
 
     def draw_name_tag(self, surface: pygame.Surface,
                       sx: int, sy: int, radius: int,
                       extra_lift: int = 0) -> None:
-        """Nickname flutuante acima da entidade."""
+        """Nickname flutuante acima da entidade (cacheado)."""
         if not self.alive or not self.name:
             return
-        if Entity._label_font is None:
-            Entity._label_font = pygame.font.Font(None, 18)
-        font = Entity._label_font
-        text = font.render(self.name, True, (245, 248, 255))
-        tw, th = text.get_size()
+        if self._tag_surf is None or self._tag_name != self.name:
+            if Entity._label_font is None:
+                if os.path.isfile(_FONT_PATH):
+                    Entity._label_font = pygame.font.Font(_FONT_PATH, 14)
+                else:
+                    Entity._label_font = pygame.font.Font(None, 18)
+            text = Entity._label_font.render(self.name, True, (245, 248, 255))
+            tw, th = text.get_size()
+            pad = 3
+            tag = pygame.Surface((tw + pad * 2, th + 2), pygame.SRCALPHA)
+            tag.fill((8, 10, 16, 175))
+            tag.blit(text, (pad, 1))
+            self._tag_surf = tag
+            self._tag_name = self.name
+        tw, th = self._tag_surf.get_size()
         lx = sx - tw // 2
-        ly = sy - radius - th - 6 - extra_lift
-        pad = 3
-        bg = pygame.Surface((tw + pad * 2, th + 2), pygame.SRCALPHA)
-        bg.fill((8, 10, 16, 170))
-        surface.blit(bg, (lx - pad, ly - 1))
-        surface.blit(text, (lx, ly))
+        ly = sy - radius - th - 5 - extra_lift
+        surface.blit(self._tag_surf, (lx, ly))
 
 
 class Player(Entity):
     """Jogador controlado pelo humano."""
+
+    _KEY_DIR_MAP = {
+        pygame.K_UP: DIR_UP,    pygame.K_w: DIR_UP,
+        pygame.K_DOWN: DIR_DOWN, pygame.K_s: DIR_DOWN,
+        pygame.K_LEFT: DIR_LEFT, pygame.K_a: DIR_LEFT,
+        pygame.K_RIGHT: DIR_RIGHT, pygame.K_d: DIR_RIGHT,
+    }
 
     def __init__(self, x: float, y: float, skin: dict):
         super().__init__(
@@ -192,8 +270,18 @@ class Player(Entity):
         )
         self.skin_id   = skin["id"]
         self.skin_name = skin["name"]
+        self._buffered_dir: Optional[Tuple[int, int]] = None
+
+    def handle_keydown(self, key: int) -> None:
+        d = self._KEY_DIR_MAP.get(key)
+        if d is not None:
+            self._buffered_dir = d
 
     def handle_input(self, keys) -> None:
+        if self._buffered_dir is not None:
+            self.set_direction(*self._buffered_dir)
+            self._buffered_dir = None
+            return
         if   keys[pygame.K_UP]    or keys[pygame.K_w]: self.set_direction(*DIR_UP)
         elif keys[pygame.K_DOWN]  or keys[pygame.K_s]: self.set_direction(*DIR_DOWN)
         elif keys[pygame.K_LEFT]  or keys[pygame.K_a]: self.set_direction(*DIR_LEFT)

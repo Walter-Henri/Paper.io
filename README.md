@@ -1,6 +1,6 @@
 # PAPERWORLDS
 
-Versão **1.3.17**. Jogo de território em Python e Pygame, com mapas no formato dos estados do Brasil.
+Versão **1.3.23**. Jogo de território em Python e Pygame, com mapas no formato dos estados do Brasil.
 
 ```bash
 pip install -r requirements.txt

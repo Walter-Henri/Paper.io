@@ -21,7 +21,7 @@ SPRITE_CONFIG: dict = {
 
     # Jogador
     "player.default": {
-        "path":    None,          # fallback: círculo procedural colorido
+        "path":    "assets/sprites/players/player_default.svg",
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -43,7 +43,7 @@ SPRITE_CONFIG: dict = {
 
     # Bots
     "bot.default": {
-        "path":    None,          # fallback: círculo procedural colorido
+        "path":    "assets/sprites/bots/bot_default.svg",
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -55,7 +55,7 @@ SPRITE_CONFIG: dict = {
 
     # Power-ups
     "powerup.size_up": {
-        "path":    "assets/sprites/powerups/size_up.png",
+        "path":    "assets/sprites/powerups/size_up.svg",
         "scale":   1.0,
         "width":   32,
         "height":  32,
@@ -65,7 +65,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "powerup.speed": {
-        "path":    "assets/sprites/powerups/speed.png",
+        "path":    "assets/sprites/powerups/speed.svg",
         "scale":   1.0,
         "width":   32,
         "height":  32,
@@ -75,7 +75,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "powerup.bomb": {
-        "path":    "assets/sprites/powerups/bomb.png",
+        "path":    "assets/sprites/powerups/bomb.svg",
         "scale":   1.0,
         "width":   32,
         "height":  32,
@@ -85,7 +85,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "powerup.shield": {
-        "path":    "assets/sprites/powerups/shield.png",
+        "path":    "assets/sprites/powerups/shield.svg",
         "scale":   1.0,
         "width":   32,
         "height":  32,
@@ -95,7 +95,17 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "powerup.eagle": {
-        "path":    "assets/sprites/powerups/eagle.png",
+        "path":    "assets/sprites/powerups/eagle.svg",
+        "scale":   1.0,
+        "width":   32,
+        "height":  32,
+        "opacity": 255,
+        "frames":  1,
+        "fps":     0,
+        "loop":    False,
+    },
+    "powerup.magnet": {
+        "path":    "assets/sprites/powerups/magnet.svg",
         "scale":   1.0,
         "width":   32,
         "height":  32,
@@ -128,16 +138,6 @@ SPRITE_CONFIG: dict = {
     },
 
     # Interface
-    "ui.predator_badge": {
-        "path":    None,          # fallback: texto renderizado
-        "scale":   1.0,
-        "width":   None,
-        "height":  None,
-        "opacity": 255,
-        "frames":  1,
-        "fps":     0,
-        "loop":    False,
-    },
     "ui.btn_blue": {
         "path":    "assets/sprites/ui_kenney/blue/button_rectangle_depth_gradient.png",
         "scale":   1.0,
@@ -150,6 +150,16 @@ SPRITE_CONFIG: dict = {
     },
     "ui.btn_green": {
         "path":    "assets/sprites/ui_kenney/green/button_rectangle_depth_gradient.png",
+        "scale":   1.0,
+        "width":   None,
+        "height":  None,
+        "opacity": 255,
+        "frames":  1,
+        "fps":     0,
+        "loop":    False,
+    },
+    "ui.btn_green_hover": {
+        "path":    "assets/sprites/ui_kenney/green/button_rectangle_depth_gloss.png",
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -178,8 +188,18 @@ SPRITE_CONFIG: dict = {
         "fps":     0,
         "loop":    False,
     },
+    "ui.btn_yellow_hover": {
+        "path":    "assets/sprites/ui_kenney/yellow/button_rectangle_depth_gloss.png",
+        "scale":   1.0,
+        "width":   None,
+        "height":  None,
+        "opacity": 255,
+        "frames":  1,
+        "fps":     0,
+        "loop":    False,
+    },
     "ui.star": {
-        "path":    "assets/sprites/ui_kenney/star.png",
+        "path":    "assets/sprites/ui_kenney/star.svg",
         "scale":   1.0,
         "width":   32,
         "height":  32,

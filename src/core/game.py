@@ -3,8 +3,9 @@ from __future__ import annotations
 import random
 import math
 import threading
+import numpy as np
 import pygame
-from typing import List
+from typing import Dict, List, Optional, Tuple
 
 from src.config.difficulty  import get_profile, promote_tier, evolve_for_level
 from src.config.game_config import (
@@ -13,6 +14,7 @@ from src.config.game_config import (
     CELL_SIZE, WORLD_COLS, WORLD_ROWS, BG_COLOR, GRID_COLOR,
     SKINS, NUM_BOTS, BOT_NAMES, PLAYER_RADIUS, PLAYER_SPEED,
     CAMERA_LERP, TRAIL_WIDTH, DIRECTIONS,
+    MIN_CLAIM_POINTS, CLOSE_THRESHOLD, TRAIL_SAMPLE_DIST,
 )
 from src.entities.world     import World, WALL_SLIDE_SPEED_MULT
 from src.entities.player    import Player, Entity
@@ -20,7 +22,8 @@ from src.entities.bot       import Bot
 from src.systems.camera     import Camera
 from src.systems.collision  import check_collisions
 from src.systems.particles  import ParticleSystem
-from src.systems.powerups   import PowerUpManager
+from src.systems.powerups   import PowerUpManager, PU_BOMB
+from src.systems.sprite_manager import sprite_manager
 from src.core.brazil_maps   import STATE_ORDER, state_arena_polygon
 
 
@@ -74,9 +77,10 @@ class GameSession:
     Instanciada pela máquina de estados em main.py ao entrar no estado PLAYING.
     """
 
-    def __init__(self, skin: dict, level: int):
+    def __init__(self, skin: dict, level: int, audio=None):
         self.skin  = skin
         self.level = level
+        self.audio = audio
         idx        = (level - 1) % len(STATE_ORDER)
         self.state_name = STATE_ORDER[idx]
 
@@ -86,6 +90,7 @@ class GameSession:
         self.particles = ParticleSystem()
         self.camera    = Camera()
         self.pu_manager = PowerUpManager(WORLD_WIDTH, WORLD_HEIGHT)
+        self.pu_manager.seed_initial_items(self.world)
 
         # Claim assíncrono (v1.3.16)
         self._claim_task = _ClaimTask()
@@ -100,15 +105,95 @@ class GameSession:
         # Mapa de cores (entity.id → color) para renderização do território
         self._color_map: dict = {e.id: e.color for e in self.entities}
 
+        # Cache de renderização de mundo (32-bit alinhado via surfarray, zero loop por célula)
+        self._world_overlay: Optional[pygame.Surface] = None
+        self._eagle_surf: Optional[pygame.Surface] = None
+        self._view_bufs: Dict[Tuple[str, int, int], pygame.Surface] = {}
+        self._shield_vfx_surf: Optional[pygame.Surface] = None
+        self._shield_snd_cd: float = 0.0
+        self._init_render_caches()
+
         # Câmera imediata no jogador
         self.camera.follow(self.player.x, self.player.y, lerp=1.0)
 
         # Estado interno
         self.finished  = False
         self.won       = False
-        self._predator_notified = False
         self.notifications: List[dict] = []
         self.player_marker = 2.0
+
+    def _play_sfx(self, name: str) -> None:
+        if self.audio is not None:
+            self.audio.play(name)
+
+    def cleanup(self) -> None:
+        """Libera recursos da partida (threads, superfícies, entidades, partículas)."""
+        self._join_pending_claim()
+        self._claim_pending_entity = None
+        self.particles.clear()
+        self.notifications.clear()
+        self.pu_manager.items.clear()
+        self.pu_manager.particles.clear()
+        self.pu_manager.bomb_anims.clear()
+        self._view_bufs.clear()
+        self._world_overlay = None
+        self._eagle_surf = None
+        self._shield_vfx_surf = None
+        self.entities.clear()
+        self.bots.clear()
+
+    def _init_render_caches(self) -> None:
+        cols, rows = self.world.cols, self.world.rows
+        max_id = max((e.id for e in self.entities), default=1)
+
+        has_disp = pygame.display.get_surface() is not None
+        ov = pygame.Surface((cols, rows), pygame.SRCALPHA)
+        self._world_overlay = ov.convert_alpha() if has_disp else ov
+        eg = pygame.Surface((cols, rows))
+        self._eagle_surf = eg.convert() if has_disp else eg
+
+        # Paleta packed uint32 para blit_array (sem alpha = 0x00000000 transparente)
+        self._overlay_pal = np.zeros(max_id + 2, dtype=np.uint32)
+        self._overlay_pal[0] = 0  # transparente (exibe fundo + grade)
+        self._eagle_pal = np.zeros(max_id + 2, dtype=np.uint32)
+        self._eagle_pal[0] = np.uint32(self._eagle_surf.map_rgb(BG_COLOR))
+
+        self._void_overlay_px = np.uint32(self._world_overlay.map_rgb((8, 10, 16, 255)))
+        self._void_eagle_px = np.uint32(self._eagle_surf.map_rgb((8, 10, 16)))
+
+        for eid, col in self._color_map.items():
+            if 0 < eid < len(self._overlay_pal):
+                fc = (max(0, col[0] - 35), max(0, col[1] - 35), max(0, col[2] - 35), 255)
+                self._overlay_pal[eid] = np.uint32(self._world_overlay.map_rgb(fc))
+                ec = (max(0, col[0] - 30), max(0, col[1] - 30), max(0, col[2] - 30))
+                self._eagle_pal[eid] = np.uint32(self._eagle_surf.map_rgb(ec))
+
+        self._sync_render_caches()
+
+    def _sync_render_caches(self) -> None:
+        if self._world_overlay is None:
+            return
+        bbox = self.world.consume_dirty_bbox()
+        if bbox is None:
+            return
+        x0, y0, x1, y1 = bbox
+        g = self.world._grid_np[y0:y1 + 1, x0:x1 + 1]
+        ov_arr = self._overlay_pal[g]
+        if self.world.has_mask:
+            p = self.world._play_np[y0:y1 + 1, x0:x1 + 1]
+            ov_arr = ov_arr.copy()
+            ov_arr[p == 0] = self._void_overlay_px
+        sub_ov = self._world_overlay.subsurface((x0, y0, x1 - x0 + 1, y1 - y0 + 1))
+        pygame.surfarray.blit_array(sub_ov, ov_arr.T)
+
+        if self._eagle_surf is not None:
+            eg_arr = self._eagle_pal[g]
+            if self.world.has_mask:
+                p = self.world._play_np[y0:y1 + 1, x0:x1 + 1]
+                eg_arr = eg_arr.copy()
+                eg_arr[(g == 0) & (p == 0)] = self._void_eagle_px
+            sub_eg = self._eagle_surf.subsurface((x0, y0, x1 - x0 + 1, y1 - y0 + 1))
+            pygame.surfarray.blit_array(sub_eg, eg_arr.T)
 
     # Inicialização
     def _spawn_player(self) -> Player:
@@ -133,9 +218,8 @@ class GameSession:
             available = [s for s in SKINS if s["id"] not in used_skins] or SKINS
             skin      = random.choice(available)
             used_skins.add(skin["id"])
-            diff_pool = (["facil"] * 2 + ["medio"] * 4 + ["dificil"] * 2)
-            diff_name = promote_tier(diff_pool[i % len(diff_pool)], self.level)
-            profile   = evolve_for_level(get_profile(diff_name), self.level)
+            # Sempre dificuldade maxima
+            profile = evolve_for_level(get_profile("dificil"), self.level)
             bot = Bot(bx, by, skin,
                       name=names[i % len(names)],
                       difficulty_profile=profile)
@@ -164,6 +248,10 @@ class GameSession:
             trail_pts = getattr(e, "_claim_trail_snapshot", None) or [(e.x, e.y)]
             self.particles.emit_claim(trail_pts, e.color)
             self.particles.emit_burst(e.x, e.y, e.color, count=12, speed=80, life=0.5)
+            self.particles.emit_ring(e.x, e.y, e.color, max_radius=46.0, life=0.35)
+            if e is self.player:
+                self._play_sfx("claim2" if claimed >= 150 else "claim")
+            self._check_capture_kills(e)
         self._claim_pending_entity = None
 
     def _async_claim(self, e, trail_points) -> None:
@@ -190,9 +278,14 @@ class GameSession:
         # Deve ser o PRIMEIRO passo do update — garante grid consistente
         self._join_pending_claim()
 
-        # Input do jogador + multiplicador de velocidade de power-up
+        # Input do jogador + modificadores ativos de power-up
         self.player.handle_input(keys)
         self.player.speed = PLAYER_SPEED * self.pu_manager.speed_multiplier
+        self.player.size_multiplier = self.pu_manager.size_multiplier
+        self.player.shield_active = self.pu_manager.shield_active
+        self.player.magnet_active = self.pu_manager.magnet_active
+        if self._shield_snd_cd > 0.0:
+            self._shield_snd_cd = max(0.0, self._shield_snd_cd - dt)
 
         # Atualiza todas as entidades
         pu_items = self.pu_manager.items  # lista de itens disponíveis para os bots
@@ -207,6 +300,7 @@ class GameSession:
                 continue
             if isinstance(e, Bot):
                 e.update_ai(dt, self.world, self.entities, powerup_items=pu_items)
+            e.update_visual(dt)
 
             # Calcula velocidade efetiva:
             # - Deslizando pela barreira (slide_sign != 0): 1.5× a velocidade base
@@ -227,26 +321,52 @@ class GameSession:
             # update_trail_and_claim retorna claimed via callback assíncrono
             claimed = self._update_trail_async(e)
             if claimed > 0 and e.just_claimed:
-                trail_pts = e.trail.points or [(e.x, e.y)]
+                trail_pts = getattr(e, "_last_claim_pts", None) or [(e.x, e.y)]
                 self.particles.emit_claim(trail_pts, e.color)
                 self.particles.emit_burst(e.x, e.y, e.color,
                                           count=12, speed=80, life=0.5)
+                self.particles.emit_ring(e.x, e.y, e.color, max_radius=38.0, life=0.30)
+                if e is self.player:
+                    self._play_sfx("claim2" if claimed >= 150 else "claim")
+                self._check_capture_kills(e)
+                if self.finished:
+                    return
 
         # Colisões
+        shield_blocks: List[Entity] = []
         kills = check_collisions(
             self.entities,
             self.player,
             self.pu_manager.shield_active,
+            shield_blocks_out=shield_blocks,
         )
+        if shield_blocks and self.player in shield_blocks and self._shield_snd_cd <= 0.0:
+            self._play_sfx("shield_hit")
+            self._shield_snd_cd = 0.25
+
         for killer, victim in kills:
             if not victim.alive:
                 continue
             self.particles.emit_death(victim.x, victim.y, victim.color)
             stolen = self._award_territory(killer, victim, kills)
             victim.kill()
+            if victim is self.player:
+                self.pu_manager.clear_active()
+                if not victim.permanent_out:
+                    self._play_sfx("death")
+            if victim.permanent_out:
+                if victim is self.player:
+                    self._push_notif("Sem vidas! GAME OVER", (255, 90, 90))
+                    self._finish(won=False)
+                    return
+                else:
+                    self._push_notif(
+                        f"{victim.name}: eliminado (sem vidas)!", (255, 160, 80),
+                    )
             if killer is not victim:
                 killer.kills += 1
                 if killer is self.player:
+                    self._play_sfx("kill")
                     extra = f"  +{stolen} células" if stolen else ""
                     self._push_notif(f"Eliminou {victim.name}!{extra}", (100, 255, 100))
                 elif victim is self.player and stolen:
@@ -264,13 +384,10 @@ class GameSession:
             claim_bomb_callback=self._bomb_claim,
             bots=self.bots,
             bot_bomb_callback=self._bot_bomb_claim,
+            world=self.world,
+            on_player_collect=self._on_player_collect_pu,
         )
         self.pu_manager.update_bot_effects(dt, self.bots)
-        if self.world.has_mask:
-            self.pu_manager.items = [
-                it for it in self.pu_manager.items
-                if self.world.is_playable_point(it.x, it.y)
-            ]
 
         # Pontuação — a partida só acaba quando alguém pinta o estado inteiro
         for e in self.entities:
@@ -282,11 +399,6 @@ class GameSession:
             n["life"] -= dt
         self.notifications = [n for n in self.notifications if n["life"] > 0]
 
-        # Predador
-        if self.player.kills >= 4 and not self._predator_notified:
-            self._predator_notified = True
-            self._push_notif("⚡ PREDADOR DESBLOQUEADO!", (255, 60, 60))
-
         if self.player_marker > 0.0:
             self.player_marker = max(0.0, self.player_marker - dt)
 
@@ -295,11 +407,52 @@ class GameSession:
             cam_lerp = 0.08 if self.pu_manager.eagle_active else CAMERA_LERP
             self.camera.follow(self.player.x, self.player.y, lerp=cam_lerp)
 
+        # Condição de vitória (estilo Paper.io):
+        # 1. Pintar >= 99.5% da área jogável (evita travamento em 1-2 células de borda)
+        # 2. Ou eliminar permanentemente todos os bots adversários
         arena = self.world.arena_cells or self.world.total_cells
+        win_cells = max(1, int(arena * 0.995))
         for e in self.entities:
-            if self.world.count_owned(e.id) >= arena:
+            if self.world.count_owned(e.id) >= win_cells:
                 self._finish(won=(e is self.player))
                 return
+        if self.player.alive and self.bots and all(getattr(b, "permanent_out", False) for b in self.bots):
+            self._finish(won=True)
+            return
+
+    def _check_capture_kills(self, capturer: Entity) -> None:
+        """Elimina apenas entidades dentro da área RECÉM-conquistada nesta jogada."""
+        newly_claimed = self.world.last_claimed_cells
+        if not newly_claimed:
+            return
+        for target in self.entities:
+            if target is capturer or not target.alive:
+                continue
+            cx, cy = self.world.world_to_cell(target.x, target.y)
+            if (cx, cy) not in newly_claimed:
+                continue
+            self.particles.emit_death(target.x, target.y, target.color)
+            stolen = self.world.transfer_owner(target.id, capturer.id)
+            target.kill()
+            capturer.kills += 1
+            if target is self.player:
+                self.pu_manager.clear_active()
+                if not target.permanent_out:
+                    self._play_sfx("death")
+                if target.permanent_out:
+                    self._push_notif("Sem vidas! GAME OVER", (255, 90, 90))
+                    self._finish(won=False)
+                    newly_claimed.clear()
+                    return
+                self._push_notif(f"{capturer.name} engoliu você!", (255, 120, 80))
+            elif capturer is self.player:
+                self._play_sfx("kill")
+                extra = f"  +{stolen} células" if stolen else ""
+                self._push_notif(f"Engoliu {target.name}!{extra}", (100, 255, 100))
+        newly_claimed.clear()
+
+    def _on_player_collect_pu(self, kind: str) -> None:
+        self._play_sfx("bomb" if kind == PU_BOMB else "powerup")
 
     def _update_trail_async(self, e) -> int:
         """
@@ -312,10 +465,6 @@ class GameSession:
         O caller (update) chama _join_pending_claim() no próximo frame
         para coletar o resultado antes de qualquer leitura do grid.
         """
-        # Délega ao método original para a lógica de trilha
-        # Intercepta apenas o momento do claim para torná-lo assíncrono
-        from src.config.game_config import MIN_CLAIM_POINTS, CLOSE_THRESHOLD, TRAIL_SAMPLE_DIST
-
         e.just_claimed = False
         if not e.alive:
             return 0
@@ -329,7 +478,6 @@ class GameSession:
                 e.trail.clear()
                 e.outside = False
                 e.drawing = False
-                # Estima tamanho do claim pelo bounding box
                 if self._should_claim_async(trail_snap):
                     self._async_claim(e, trail_snap)
                     return 0   # resultado será coletado no próximo frame
@@ -337,15 +485,17 @@ class GameSession:
                     claimed = self.world.claim_polygon(trail_snap, e.id)
                     e.cells_claimed_total += claimed
                     e.just_claimed = claimed > 0
+                    e._last_claim_pts = trail_snap
                     return claimed
             else:
                 e.trail.clear()
                 e.outside = False
                 e.drawing = False
         else:
+            close_thresh = CLOSE_THRESHOLD * (1.6 if getattr(e, "magnet_active", False) else 1.0)
             if (e.outside
                     and len(e.trail.points) >= MIN_CLAIM_POINTS
-                    and e.trail.is_near_start(e.x, e.y, CLOSE_THRESHOLD)):
+                    and e.trail.is_near_start(e.x, e.y, close_thresh)):
                 e.trail.add_point(e.x, e.y, min_dist=0)
                 e.trail.points.append(e.trail.points[0])
                 trail_snap = list(e.trail.points)
@@ -359,6 +509,7 @@ class GameSession:
                     claimed = self.world.claim_polygon(trail_snap, e.id)
                     e.cells_claimed_total += claimed
                     e.just_claimed = claimed > 0
+                    e._last_claim_pts = trail_snap
                     return claimed
             e.outside = True
             e.drawing = True
@@ -422,6 +573,7 @@ class GameSession:
         if entity is self.player:
             self.camera.follow(x, y, lerp=1.0)
             self.player_marker = 2.0
+            self._play_sfx("respawn")
 
     def _award_territory(self, killer, victim, kills) -> int:
         """Quem elimina fica com o território. Se o algoz também morre, sobe a cadeia."""
@@ -445,7 +597,7 @@ class GameSession:
     def _player_on_edge(self) -> bool:
         """Impulso de borda: encostar no contorno do estado (ou no retângulo)."""
         x, y = self.player.x, self.player.y
-        reach = PLAYER_RADIUS + 6
+        reach = self.player.radius + 6
         if self.world.has_mask:
             for dx, dy in ((reach, 0), (-reach, 0), (0, reach), (0, -reach),
                            (reach, reach), (reach, -reach), (-reach, reach), (-reach, -reach)):
@@ -470,6 +622,7 @@ class GameSession:
                     self.world.set_owner_cell(gx, gy, self.player.id)
         self.particles.emit_burst(cx, cy, (255, 80, 60),
                                   count=25, speed=160, life=0.6)
+        self.particles.emit_ring(cx, cy, (255, 110, 70), max_radius=radius, life=0.4)
         self._push_notif("BOMBA DE TINTA!", (255, 80, 60))
 
     def _bot_bomb_claim(self, bot, cx: float, cy: float, radius: float) -> None:
@@ -498,17 +651,17 @@ class GameSession:
     # Renderização
     def draw(self, surface: pygame.Surface,
              assets, paused: bool = False) -> None:
-        surface.fill(BG_COLOR)
+        self._sync_render_caches()
         ox, oy = self.camera.offset()
 
         if self.pu_manager.eagle_active:
-            self._draw_eagle_view(surface)
+            self._draw_eagle_view(surface, assets)
         else:
+            surface.fill(BG_COLOR)
             self._draw_grid(surface, ox, oy)
-            self._draw_void(surface, ox, oy)
+            self._draw_territory(surface, ox, oy)
             if not self.world.has_mask:
                 self._draw_world_border(surface, ox, oy)
-            self._draw_territory(surface, ox, oy)
             if self.world.has_mask:
                 self._draw_state_outline(surface, ox, oy)
             for e in self.entities:
@@ -551,38 +704,39 @@ class GameSession:
             pygame.draw.line(surface, cc, (cx2, cy2), (cx2 + dx2 * cl, cy2), 3)
             pygame.draw.line(surface, cc, (cx2, cy2), (cx2, cy2 + dy2 * cl), 3)
 
+    def _get_view_buf(self, tag: str, w: int, h: int, alpha: bool) -> pygame.Surface:
+        key = (tag, w, h)
+        buf = self._view_bufs.get(key)
+        if buf is None:
+            if len(self._view_bufs) >= 12:
+                self._view_bufs.clear()
+            has_disp = pygame.display.get_surface() is not None
+            if alpha:
+                raw = pygame.Surface((w, h), pygame.SRCALPHA)
+                buf = raw.convert_alpha() if has_disp else raw
+            else:
+                raw = pygame.Surface((w, h))
+                buf = raw.convert() if has_disp else raw
+            self._view_bufs[key] = buf
+        return buf
+
     def _draw_territory(self, surface: pygame.Surface,
                          ox: float, oy: float) -> None:
-        # Preenchimento por faixas horizontais (bem mais barato que 1 rect/célula).
-        sc  = max(0, int(ox // CELL_SIZE) - 1)
-        ec  = min(WORLD_COLS, int((ox + SCREEN_WIDTH)  // CELL_SIZE) + 2)
-        sr  = max(0, int(oy // CELL_SIZE) - 1)
-        er  = min(WORLD_ROWS, int((oy + SCREEN_HEIGHT) // CELL_SIZE) + 2)
-        grid = self.world.grid
-        cs = CELL_SIZE
-        iox, ioy = int(ox), int(oy)
-        for cy in range(sr, er):
-            base = cy * WORLD_COLS
-            py = cy * cs - ioy
-            cx = sc
-            while cx < ec:
-                owner = grid[base + cx]
-                if not owner:
-                    cx += 1
-                    continue
-                start = cx
-                while cx < ec and grid[base + cx] == owner:
-                    cx += 1
-                color = self._color_map.get(owner)
-                if not color:
-                    continue
-                fill = (max(0, color[0] - 35),
-                        max(0, color[1] - 35),
-                        max(0, color[2] - 35))
-                pygame.draw.rect(
-                    surface, fill,
-                    (start * cs - iox, py, (cx - start) * cs, cs),
-                )
+        if self._world_overlay is None:
+            return
+        sc = max(0, int(ox // CELL_SIZE) - 1)
+        ec = min(WORLD_COLS, int((ox + SCREEN_WIDTH)  // CELL_SIZE) + 2)
+        sr = max(0, int(oy // CELL_SIZE) - 1)
+        er = min(WORLD_ROWS, int((oy + SCREEN_HEIGHT) // CELL_SIZE) + 2)
+        cw = ec - sc
+        ch = er - sr
+        if cw <= 0 or ch <= 0:
+            return
+        sub = self._world_overlay.subsurface((sc, sr, cw, ch))
+        dw, dh = cw * CELL_SIZE, ch * CELL_SIZE
+        dest = self._get_view_buf("ov", dw, dh, alpha=True)
+        pygame.transform.scale(sub, (dw, dh), dest)
+        surface.blit(dest, (sc * CELL_SIZE - int(ox), sr * CELL_SIZE - int(oy)))
 
     def _eagle_camera(self) -> tuple[float, float, float]:
         """Zoom afastado com o jogador sempre no centro da tela."""
@@ -594,31 +748,8 @@ class GameSession:
         return scale, -cam_x * scale, -cam_y * scale
 
     def _draw_void(self, surface: pygame.Surface, ox: float, oy: float) -> None:
-        if not self.world.has_mask:
-            return
-        void = (8, 10, 16)
-        sc = max(0, int(ox // CELL_SIZE) - 1)
-        ec = min(WORLD_COLS, int((ox + SCREEN_WIDTH) // CELL_SIZE) + 2)
-        sr = max(0, int(oy // CELL_SIZE) - 1)
-        er = min(WORLD_ROWS, int((oy + SCREEN_HEIGHT) // CELL_SIZE) + 2)
-        playable = self.world.playable
-        cs = CELL_SIZE
-        iox, ioy = int(ox), int(oy)
-        for cy in range(sr, er):
-            base = cy * WORLD_COLS
-            py = cy * cs - ioy
-            cx = sc
-            while cx < ec:
-                if playable[base + cx]:
-                    cx += 1
-                    continue
-                start = cx
-                while cx < ec and not playable[base + cx]:
-                    cx += 1
-                pygame.draw.rect(
-                    surface, void,
-                    (start * cs - iox, py, (cx - start) * cs, cs),
-                )
+        # Void já é renderizado junto com _world_overlay em _draw_territory (pass único)
+        return
 
     def _draw_state_outline(self, surface: pygame.Surface,
                             ox: float, oy: float, scale: float = 1.0,
@@ -633,28 +764,25 @@ class GameSession:
         pygame.draw.lines(surface, (30, 48, 80), True, pts, 6)
         pygame.draw.lines(surface, (150, 198, 255), True, pts, 3)
 
-    def _draw_eagle_view(self, surface: pygame.Surface) -> None:
+    def _draw_eagle_view(self, surface: pygame.Surface, assets=None) -> None:
         scale, off_x, off_y = self._eagle_camera()
         surface.fill((8, 10, 16))
 
-        step = 8
-        cell_px = max(2, int(CELL_SIZE * step * scale))
-        for cy in range(0, WORLD_ROWS, step):
-            for cx in range(0, WORLD_COLS, step):
-                idx = cy * WORLD_COLS + cx
-                if self.world.has_mask and not self.world.playable[idx]:
-                    continue
-                owner = self.world.grid[idx]
-                if owner:
-                    color = self._color_map.get(owner)
-                    if not color:
-                        continue
-                    fill = (max(0, color[0] - 30), max(0, color[1] - 30), max(0, color[2] - 30))
-                else:
-                    fill = BG_COLOR
-                sx = int(cx * CELL_SIZE * scale + off_x)
-                sy = int(cy * CELL_SIZE * scale + off_y)
-                pygame.draw.rect(surface, fill, (sx, sy, cell_px, cell_px))
+        if self._eagle_surf is not None:
+            cell_px_f = CELL_SIZE * scale
+            sc = max(0, int((-off_x) // cell_px_f) - 1)
+            ec = min(WORLD_COLS, int((SCREEN_WIDTH - off_x) // cell_px_f) + 2)
+            sr = max(0, int((-off_y) // cell_px_f) - 1)
+            er = min(WORLD_ROWS, int((SCREEN_HEIGHT - off_y) // cell_px_f) + 2)
+            cw = ec - sc
+            ch = er - sr
+            if cw > 0 and ch > 0:
+                sub = self._eagle_surf.subsurface((sc, sr, cw, ch))
+                dw = max(1, int(round(cw * cell_px_f)))
+                dh = max(1, int(round(ch * cell_px_f)))
+                dest = self._get_view_buf("eg", dw, dh, alpha=False)
+                pygame.transform.scale(sub, (dw, dh), dest)
+                surface.blit(dest, (int(round(sc * cell_px_f + off_x)), int(round(sr * cell_px_f + off_y))))
 
         if self.world.has_mask:
             self._draw_state_outline(surface, 0, 0, scale, off_x, off_y)
@@ -675,26 +803,30 @@ class GameSession:
                 pygame.draw.lines(surface, e.secondary, False, pts, width + 2)
                 pygame.draw.lines(surface, e.color, False, pts, width)
 
-        name_font = pygame.font.Font(None, 16)
         for e in self.entities:
             if not e.alive:
                 continue
             sx = int(e.x * scale + off_x)
             sy = int(e.y * scale + off_y)
-            r = max(5, int(PLAYER_RADIUS * scale * 1.6))
+            r = max(5, int(e.radius * scale * 1.5))
             pygame.draw.circle(surface, (20, 20, 30), (sx, sy), r + 2)
             pygame.draw.circle(surface, e.color, (sx, sy), r)
             if e is self.player:
                 pygame.draw.circle(surface, (255, 255, 255), (sx, sy), r, 2)
+            if e.shield_active:
+                pygame.draw.circle(surface, (100, 255, 100), (sx, sy), r + 4, 2)
             if e.name:
-                lbl = name_font.render(e.name, True, (245, 248, 255))
-                surface.blit(lbl, (sx - lbl.get_width() // 2, sy - r - 14))
+                e.draw_name_tag(surface, sx, sy, r)
 
         for item in self.pu_manager.items:
             sx = int(item.x * scale + off_x)
             sy = int(item.y * scale + off_y)
-            pygame.draw.circle(surface, item.color, (sx, sy), 7)
-            pygame.draw.circle(surface, (255, 255, 255), (sx, sy), 7, 1)
+            if sprite_manager.is_real(item._sprite_key):
+                icon = sprite_manager.get_scaled(item._sprite_key, 16, 16)
+                surface.blit(icon, (sx - 8, sy - 8))
+            else:
+                pygame.draw.circle(surface, item.color, (sx, sy), 7)
+                pygame.draw.circle(surface, (255, 255, 255), (sx, sy), 7, 1)
 
         if self.pu_manager.shield_active and self.player.alive:
             sx = int(self.player.x * scale + off_x)
@@ -714,7 +846,7 @@ class GameSession:
             return
         pulse = 0.5 + 0.5 * math.sin((2.0 - self.player_marker) * 14.0)
         blink = 0.45 + 0.55 * pulse
-        r = int(PLAYER_RADIUS + 14 + 8 * pulse)
+        r = int(self.player.radius + 14 + 8 * pulse)
         color = (255, int(210 + 40 * blink), 70)
         pygame.draw.circle(surface, color, (int(sx), int(sy)), r, 3)
         tip_y = int(sy) - r - 6
@@ -727,11 +859,15 @@ class GameSession:
     def _draw_shield_vfx(self, surface: pygame.Surface,
                           ox: float, oy: float) -> None:
         t  = pygame.time.get_ticks() / 300.0
-        r  = PLAYER_RADIUS + 11 + int(math.sin(t) * 4)
+        r  = self.player.radius + 11 + int(math.sin(t) * 4)
         sx = int(self.player.x - ox)
         sy = int(self.player.y - oy)
         alpha = int(155 + 65 * math.sin(t))
-        ss = pygame.Surface((r*2+8, r*2+8), pygame.SRCALPHA)
-        pygame.draw.circle(ss, (100,255,100,alpha),(r+4,r+4), r,  3)
-        pygame.draw.circle(ss, (100,255,100,alpha//3),(r+4,r+4),r-4,2)
-        surface.blit(ss, (sx-r-4, sy-r-4))
+        if self._shield_vfx_surf is None:
+            self._shield_vfx_surf = pygame.Surface((80, 80), pygame.SRCALPHA)
+        ss = self._shield_vfx_surf
+        ss.fill((0, 0, 0, 0))
+        c = 40
+        pygame.draw.circle(ss, (100, 255, 100, alpha),      (c, c), min(38, r),     3)
+        pygame.draw.circle(ss, (100, 255, 100, alpha // 3), (c, c), max(2, min(34, r - 4)), 2)
+        surface.blit(ss, (sx - c, sy - c))

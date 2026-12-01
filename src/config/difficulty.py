@@ -9,11 +9,10 @@ Responsabilidade:
 
 Uso:
     from src.config.difficulty import DifficultyProfile, DIFFICULTIES
-    profile = DIFFICULTIES["medio"]
+    profile = DIFFICULTIES["dificil"]
     bot = Bot(x, y, skin, difficulty_profile=profile)
 
-Para adicionar um novo nível:
-    Inclua uma nova entrada no dicionário DIFFICULTIES abaixo.
+O jogo usa apenas o perfil dificil (maximo).
 """
 
 from __future__ import annotations
@@ -58,47 +57,6 @@ class DifficultyProfile:
 # Perfis de dificuldade
 #
 DIFFICULTIES: dict[str, DifficultyProfile] = {
-
-    # Fácil
-    # O bot prioriza expansão simples, retorna cedo ao território,
-    # raramente persegue e tem baixa frequência de reavaliação.
-    # Adequado para jogadores iniciantes aprenderem as mecânicas.
-    "facil": DifficultyProfile(
-        name                = "Fácil",
-        speed_multiplier    = 0.82,
-        think_interval      = 0.55,      # pensa menos de 2× por segundo
-        hunt_range_factor   = 0.55,      # alcance de caça reduzido
-        danger_range_factor = 0.70,
-        max_trail_factor    = 0.55,      # retorna cedo (trilha curta)
-        intercept_prob      = 0.08,      # raramente intercepta
-        hunt_prob           = 0.12,
-        powerup_max_dist    = 110.0,
-        lookahead_steps     = 1,
-        priority_types      = ["SHIELD", "SPEED", "SIZE_UP", "BOMB", "EAGLE"],
-    ),
-
-    # Médio
-    # Equilíbrio entre expansão e agressividade.
-    # Avalia oportunidades e riscos de forma razoável.
-    # Dificuldade padrão da partida.
-    "medio": DifficultyProfile(
-        name                = "Médio",
-        speed_multiplier    = 0.95,
-        think_interval      = 0.32,
-        hunt_range_factor   = 0.85,
-        danger_range_factor = 0.90,
-        max_trail_factor    = 0.72,
-        intercept_prob      = 0.22,
-        hunt_prob           = 0.28,
-        powerup_max_dist    = 180.0,
-        lookahead_steps     = 2,
-        priority_types      = ["BOMB", "SPEED", "SIZE_UP", "SHIELD", "EAGLE"],
-    ),
-
-    # Difícil
-    # Alta frequência de reavaliação, maior alcance de detecção,
-    # interceptação agressiva e uso estratégico de power-ups.
-    # Desafiador para jogadores experientes.
     "dificil": DifficultyProfile(
         name                = "Difícil",
         speed_multiplier    = 1.08,
@@ -111,37 +69,24 @@ DIFFICULTIES: dict[str, DifficultyProfile] = {
         powerup_max_dist    = 260.0,
         lookahead_steps     = 4,
         priority_types      = ["SPEED", "BOMB", "SIZE_UP", "SHIELD", "EAGLE"],
-    ),
+    )
 }
 
 # Perfil padrão usado quando nenhum é especificado
-DEFAULT_DIFFICULTY = "medio"
+DEFAULT_DIFFICULTY = "dificil"
 
 
-def get_profile(name: str) -> DifficultyProfile:
-    """
-    Retorna o perfil de dificuldade pelo nome.
-
-    Parâmetros:
-        name — "facil", "medio" ou "dificil" (case-insensitive)
-
-    Retorna:
-        DifficultyProfile correspondente, ou perfil médio como fallback.
-    """
-    return DIFFICULTIES.get(name.lower(), DIFFICULTIES[DEFAULT_DIFFICULTY])
+def get_profile(name: str = "dificil") -> DifficultyProfile:
+    """Sempre retorna o perfil maximo (dificil). Modo facil/medio removidos."""
+    return DIFFICULTIES["dificil"]
 
 
-_TIERS = ("facil", "medio", "dificil")
+_TIERS = ("dificil",)
 
 
 def promote_tier(name: str, level: int) -> str:
-    """Sobe o tier base a cada 2 fases (teto: difícil)."""
-    promo = min(2, max(0, level - 1) // 2)
-    try:
-        idx = _TIERS.index(name.lower())
-    except ValueError:
-        idx = 1
-    return _TIERS[min(2, idx + promo)]
+    """Dificuldade fixa no maximo."""
+    return "dificil"
 
 
 def evolve_for_level(profile: DifficultyProfile, level: int) -> DifficultyProfile:

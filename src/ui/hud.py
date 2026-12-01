@@ -1,22 +1,70 @@
 # Responsabilidade:
 # Renderizar todos os elementos da HUD durante a partida:
 # barra superior, ranking lateral, indicadores de power-up,
-# badge Predador, minimapa exclusivo e notificações em tela.
+# minimapa permanente e notificações em tela.
 # Não contém lógica de jogo, colisão ou comportamento de entidades.
 
 from __future__ import annotations
 import math
+from typing import Dict, Optional, Tuple
 import pygame
 
 from src.config.game_config import (
     SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW,
-    WORLD_WIDTH, WORLD_HEIGHT, CELL_SIZE, WORLD_COLS, WORLD_ROWS,
+    WORLD_WIDTH, WORLD_HEIGHT,
 )
+from src.systems.sprite_manager import sprite_manager
 
 
 class HUD:
     def __init__(self, assets):
         self.assets = assets
+
+        # Superfícies estáticas criadas uma única vez
+        self._top_bar_bg = pygame.Surface((SCREEN_WIDTH, 50), pygame.SRCALPHA)
+        self._top_bar_bg.fill((10, 12, 20, 220))
+
+        self._shield_border = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        pygame.draw.rect(
+            self._shield_border, (100, 255, 100, 255),
+            self._shield_border.get_rect(), 6, border_radius=4,
+        )
+
+        self._pause_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        self._pause_overlay.fill((0, 0, 0, 160))
+        brand = self.assets.font("small").render("PAPERWORLDS", True, (180, 210, 255))
+        self._pause_overlay.blit(brand, brand.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 48)))
+        ptxt = self.assets.font("title_sm").render("PAUSADO  —  P para continuar", True, (255, 220, 50))
+        self._pause_overlay.blit(ptxt, ptxt.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)))
+
+        self._danger_surf = self.assets.font("small").render(
+            "⚠ VULNERÁVEL — feche a trilha!", True, (255, 100, 60)
+        )
+        self._minimap_lbl = self.assets.font("tiny").render("MAPA", True, (160, 180, 210))
+
+        # Caches dinâmicos invalidados apenas quando os valores mudam
+        self._badge_key: Optional[tuple] = None
+        self._badge_surf: Optional[pygame.Surface] = None
+
+        self._topbar_key: Optional[tuple] = None
+        self._topbar_surf: Optional[pygame.Surface] = None
+
+        self._rank_key: Optional[tuple] = None
+        self._rank_surf: Optional[pygame.Surface] = None
+
+        self._collect_key: Optional[tuple] = None
+        self._collect_surf: Optional[pygame.Surface] = None
+
+        self._mm_size = 150
+        self._mm_bg = pygame.Surface((self._mm_size, self._mm_size), pygame.SRCALPHA)
+        self._mm_bg.fill((8, 10, 20, 230))
+        mm_raw = pygame.Surface((self._mm_size, self._mm_size))
+        self._mm_terrain = mm_raw.convert() if pygame.display.get_surface() is not None else mm_raw
+        self._mm_session_id: int = -1
+        self._mm_version: int = -1
+        self._mm_outline_pts: list = []
+
+        self._notif_cache: Dict[Tuple[str, tuple], Tuple[pygame.Surface, pygame.Surface]] = {}
 
     # Entrada principal
     def draw(self, surface: pygame.Surface,
@@ -25,38 +73,47 @@ class HUD:
         self._draw_top_bar(surface, session)
         self._draw_ranking(surface, session)
         self._draw_powerup_panel(surface, session)
+        self._draw_collect_panel(surface, session)
         self._draw_state_badge(surface, session)
-        if session.player.kills >= 4:
-            self._draw_predator_badge(surface)
-            self._draw_minimap(surface, session)
+        self._draw_minimap(surface, session)
         if session.player.outside and len(session.player.trail.points) > 15:
             self._draw_danger(surface)
-        if session.player.kills >= 4 or session.pu_manager.shield_active:
+        if session.pu_manager.shield_active:
             self._draw_shield_indicator(surface, session)
-        self._draw_notifications(surface, session.notifications)
+        if session.notifications:
+            self._draw_notifications(surface, session.notifications)
         if paused:
             self._draw_pause(surface)
 
     # Barra superior
     def _draw_top_bar(self, surface: pygame.Surface, session) -> None:
-        bar = pygame.Surface((SCREEN_WIDTH, 50), pygame.SRCALPHA)
-        bar.fill((10, 12, 20, 220))
-        surface.blit(bar, (0, 0))
-
         player = session.player
-        font_b = self.assets.font("body")
-        font_s = self.assets.font("small")
-
-        score_txt = font_b.render(
-            f"{player.skin_name if hasattr(player,'skin_name') else 'Você'}: "
-            f"{player.score_percent:.1f}%", True, player.color)
-        surface.blit(score_txt, (14, 10))
-
         alive = sum(1 for e in session.entities if e.alive)
-        surface.blit(font_s.render(f"Vivos: {alive}", True, WHITE),
-                     (SCREEN_WIDTH//2 - 40, 14))
-        surface.blit(font_s.render(f"Eliminações: {player.kills}", True, YELLOW),
-                     (SCREEN_WIDTH//2 + 60, 14))
+        lives = max(0, int(getattr(player, "lives", 0)))
+        score_t = round(player.score_percent, 1)
+        sname = player.skin_name if hasattr(player, "skin_name") else "Você"
+        key = (sname, score_t, player.color, alive, player.kills, lives)
+
+        if self._topbar_key != key or self._topbar_surf is None:
+            self._topbar_key = key
+            bar = self._top_bar_bg.copy()
+            font_b = self.assets.font("body")
+            font_s = self.assets.font("small")
+
+            score_txt = font_b.render(f"{sname}: {score_t:.1f}%", True, player.color)
+            bar.blit(score_txt, (14, 10))
+            bar.blit(font_s.render(f"Vivos: {alive}", True, WHITE), (SCREEN_WIDTH // 2 - 40, 14))
+            bar.blit(font_s.render(f"Eliminações: {player.kills}", True, YELLOW), (SCREEN_WIDTH // 2 + 60, 14))
+
+            hearts = "❤" * lives + "♡" * max(0, 4 - lives)
+            try:
+                heart_s = font_s.render(f"Vidas {hearts}", True, (255, 90, 110))
+            except pygame.error:
+                heart_s = font_s.render(f"Vidas: {lives}/4", True, (255, 90, 110))
+            bar.blit(heart_s, (SCREEN_WIDTH - heart_s.get_width() - 14, 14))
+            self._topbar_surf = bar
+
+        surface.blit(self._topbar_surf, (0, 0))
 
     # Ranking lateral
     def _draw_ranking(self, surface: pygame.Surface, session) -> None:
@@ -64,38 +121,53 @@ class HUD:
             [e for e in session.entities if e.alive],
             key=lambda e: e.score_percent, reverse=True,
         )[:6]
-
+        key = tuple(
+            (e.id, round(e.score_percent, 1), int(getattr(e, "lives", 0)), e is session.player)
+            for e in ranked
+        )
         panel_w = 230
-        row_h   = 20
-        pad     = 10
-        panel_h = pad + (len(ranked)+1) * row_h + pad
         px      = SCREEN_WIDTH - panel_w - 10
         py      = 58
 
-        bg = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
-        bg.fill((10, 12, 22, 210))
-        surface.blit(bg, (px, py))
-        pygame.draw.rect(surface, (55,60,100), (px,py,panel_w,panel_h), 1, border_radius=4)
+        if self._rank_key != key or self._rank_surf is None:
+            self._rank_key = key
+            row_h   = 20
+            pad     = 10
+            panel_h = pad + (len(ranked) + 1) * row_h + pad
 
-        font_xs = self.assets.font("tiny")
-        hdr     = font_xs.render("RANKING", True, (160,170,220))
-        surface.blit(hdr, (px+8, py+4))
+            panel = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
+            panel.fill((10, 12, 22, 210))
+            pygame.draw.rect(panel, (55, 60, 100), (0, 0, panel_w, panel_h), 1, border_radius=4)
 
-        pos_colors = [(255,215,0),(192,192,192),(205,127,50)]
-        for i, e in enumerate(ranked):
-            ry      = py + pad + (i+1)*row_h
-            pc      = pos_colors[i] if i < 3 else (140,140,140)
-            is_you  = (e is session.player)
+            font_xs = self.assets.font("tiny")
+            hdr     = font_xs.render("RANKING", True, (160, 170, 220))
+            panel.blit(hdr, (8, 4))
 
-            surface.blit(font_xs.render(f"#{i+1}", True, pc), (px+6, ry))
-            pygame.draw.circle(surface, e.color, (px+34, ry+7), 5)
+            pos_colors = [(255, 215, 0), (192, 192, 192), (205, 127, 50)]
+            for i, e in enumerate(ranked):
+                ry     = pad + (i + 1) * row_h
+                pc     = pos_colors[i] if i < 3 else (140, 140, 140)
+                is_you = (e is session.player)
 
-            name = "VOCÊ" if is_you else e.name[:10]
-            nc   = (255,255,100) if is_you else (220,220,220)
-            surface.blit(font_xs.render(name, True, nc), (px+44, ry))
+                panel.blit(font_xs.render(f"#{i + 1}", True, pc), (6, ry))
+                if i == 0 and sprite_manager.is_real("ui.star"):
+                    star = sprite_manager.get_scaled("ui.star", 12, 12)
+                    panel.blit(star, (28, ry + 1))
+                else:
+                    pygame.draw.circle(panel, e.color, (34, ry + 7), 5)
 
-            pct = font_xs.render(f"{e.score_percent:.1f}%", True, (100,210,255))
-            surface.blit(pct, (px + panel_w - pct.get_width() - 8, ry))
+                name = "VOCÊ" if is_you else e.name[:10]
+                nc   = (255, 255, 100) if is_you else (220, 220, 220)
+                panel.blit(font_xs.render(name, True, nc), (44, ry))
+
+                lives_e = max(0, int(getattr(e, "lives", 0)))
+                pct = font_xs.render(
+                    f"{e.score_percent:.1f}%  {lives_e}v", True, (100, 210, 255)
+                )
+                panel.blit(pct, (panel_w - pct.get_width() - 8, ry))
+            self._rank_surf = panel
+
+        surface.blit(self._rank_surf, (px, py))
 
     # Painel de power-ups
     def _draw_powerup_panel(self, surface: pygame.Surface,
@@ -105,220 +177,131 @@ class HUD:
         fxs = self.assets.font("tiny")
         pu.draw_hud(surface, fsm, fxs, SCREEN_WIDTH, SCREEN_HEIGHT)
 
+    # Painel de coleta por tipo (somente player)
+    def _draw_collect_panel(self, surface: pygame.Surface, session) -> None:
+        pu = session.pu_manager
+        counts = getattr(pu, "collected_counts", None)
+        if not counts:
+            return
+        from src.systems.powerups import POWERUP_DEFS
+        kinds = list(POWERUP_DEFS.keys())
+        key = (id(pu), pu.collect_version)
+        panel_w = 168
+        row_h = 18
+        panel_h = 12 + len(kinds) * row_h + 8
+        px, py = 8, SCREEN_HEIGHT - panel_h - 10
+
+        if self._collect_key != key or self._collect_surf is None:
+            self._collect_key = key
+            font = self.assets.font("tiny")
+            panel = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
+            panel.fill((10, 12, 22, 210))
+            pygame.draw.rect(panel, (55, 70, 110), (0, 0, panel_w, panel_h), 1, border_radius=4)
+            title = font.render("COLETADOS", True, (160, 175, 210))
+            panel.blit(title, (8, 4))
+            y = 18
+            for kind in kinds:
+                d = POWERUP_DEFS[kind]
+                color = d.get("color", (200, 200, 200))
+                label = d.get("label", kind)[:10]
+                skey = d.get("sprite", "")
+                n = int(counts.get(kind, 0))
+                if skey and sprite_manager.is_real(skey):
+                    icon = sprite_manager.get_scaled(skey, 14, 14)
+                    panel.blit(icon, (7, y))
+                else:
+                    pygame.draw.circle(panel, color, (14, y + 7), 5)
+                panel.blit(font.render(label, True, (220, 225, 235)), (25, y))
+                num = font.render(str(n), True, YELLOW)
+                panel.blit(num, (panel_w - num.get_width() - 8, y))
+                y += row_h
+            self._collect_surf = panel
+
+        surface.blit(self._collect_surf, (px, py))
+
     # Badge estado / nível
     def _draw_state_badge(self, surface: pygame.Surface,
                            session) -> None:
-        font = self.assets.font("small")
-        txt  = font.render(
-            f"Nível {session.level}  •  {session.state_name}", True, (160,185,230))
-        bg   = pygame.Surface((txt.get_width()+14, txt.get_height()+7),
-                               pygame.SRCALPHA)
-        bg.fill((10,12,22,185))
-        surface.blit(bg,  (8, 56))
-        surface.blit(txt, (15, 60))
+        key = (session.level, session.state_name)
+        if self._badge_key != key or self._badge_surf is None:
+            self._badge_key = key
+            font = self.assets.font("small")
+            txt = font.render(
+                f"Nível {session.level}  •  {session.state_name}", True, (160, 185, 230)
+            )
+            badge = pygame.Surface((txt.get_width() + 14, txt.get_height() + 7), pygame.SRCALPHA)
+            badge.fill((10, 12, 22, 185))
+            badge.blit(txt, (7, 4))
+            self._badge_surf = badge
+        surface.blit(self._badge_surf, (8, 56))
 
-    # Badge Predador
-    def _draw_predator_badge(self, surface: pygame.Surface) -> None:
-        t    = pygame.time.get_ticks() / 380.0
-        rc   = int(190 + 65 * (math.sin(t) * 0.5 + 0.5))
-        font = self.assets.font("body")
-
-        # Fundo com borda pulsante
-        badge_txt = "⚡ PREDADOR ⚡"
-        badge     = font.render(badge_txt, True, (rc, 45, 45))
-        bx        = SCREEN_WIDTH//2 - badge.get_width()//2
-        bw        = badge.get_width() + 24
-        bh        = badge.get_height() + 12
-
-        # Glow exterior pulsante
-        glow_alpha = int(60 + 40 * math.sin(t * 2))
-        for i in range(4, 0, -1):
-            gs = pygame.Surface((bw + i*4, bh + i*4), pygame.SRCALPHA)
-            pygame.draw.rect(gs, (rc, 20, 20, glow_alpha),
-                             gs.get_rect(), i*2, border_radius=8)
-            surface.blit(gs, (bx - 12 - i*2, 6 - i*2))
-
-        bg = pygame.Surface((bw, bh), pygame.SRCALPHA)
-        bg.fill((22, 0, 0, 200))
-        pygame.draw.rect(bg, (rc, 30, 30, 180), bg.get_rect(), 2, border_radius=6)
-        surface.blit(bg,    (bx - 12, 6))
-        surface.blit(badge, (bx, 12))
-
-    # Minimapa Predador (aprimorado)
+    # Minimapa permanente
     def _draw_minimap(self, surface: pygame.Surface, session) -> None:
-        mm   = 150
-        mm_x = SCREEN_WIDTH  - mm - 12
+        mm = self._mm_size
+        mm_x = SCREEN_WIDTH - mm - 12
         mm_y = SCREEN_HEIGHT - mm - 100
-        sc   = mm / max(WORLD_WIDTH, WORLD_HEIGHT)
-        t    = pygame.time.get_ticks() / 1000.0
+        sc = mm / max(WORLD_WIDTH, WORLD_HEIGHT)
 
-        # Painel de fundo com borda animada
-        bg = pygame.Surface((mm, mm), pygame.SRCALPHA)
-        bg.fill((8, 10, 20, 230))
-        surface.blit(bg, (mm_x, mm_y))
+        sid = id(session)
+        if self._mm_session_id != sid:
+            self._mm_session_id = sid
+            self._mm_version = -1
+            outline = session.world.outline
+            if len(outline) >= 3:
+                self._mm_outline_pts = [
+                    (int(x * sc) + mm_x, int(y * sc) + mm_y) for x, y in outline
+                ]
+            else:
+                self._mm_outline_pts = []
 
-        border_alpha = int(160 + 60 * math.sin(t * 2))
-        pygame.draw.rect(surface, (200, 50, 50, border_alpha),
-                         (mm_x, mm_y, mm, mm), 2, border_radius=4)
+        if self._mm_version != session.world.version and session._eagle_surf is not None:
+            self._mm_version = session.world.version
+            pygame.transform.scale(session._eagle_surf, (mm, mm), self._mm_terrain)
 
-        # Território dentro do contorno do estado
-        step = 12
-        cm   = session._color_map
-        grid = session.world.grid
-        playable = session.world.playable
-        has_mask = session.world.has_mask
-        for cy in range(0, WORLD_ROWS, step):
-            for cx in range(0, WORLD_COLS, step):
-                idx = cy * WORLD_COLS + cx
-                if has_mask and not playable[idx]:
-                    continue
-                owner = grid[idx]
-                if not owner:
-                    if has_mask:
-                        mx = int(cx * CELL_SIZE * sc) + mm_x
-                        my = int(cy * CELL_SIZE * sc) + mm_y
-                        ssz = max(2, int(CELL_SIZE * step * sc) + 1)
-                        pygame.draw.rect(surface, (28, 36, 52), (mx, my, ssz, ssz))
-                    continue
-                color = cm.get(owner)
-                if not color:
-                    continue
-                mx  = int(cx * CELL_SIZE * sc) + mm_x
-                my  = int(cy * CELL_SIZE * sc) + mm_y
-                ssz = max(2, int(CELL_SIZE * step * sc) + 1)
-                pygame.draw.rect(surface, color, (mx, my, ssz, ssz))
+        surface.blit(self._mm_bg, (mm_x, mm_y))
+        surface.blit(self._mm_terrain, (mm_x, mm_y))
+        pygame.draw.rect(surface, (90, 120, 170), (mm_x, mm_y, mm, mm), 2, border_radius=4)
 
-        outline = session.world.outline
-        if len(outline) >= 3:
-            pts = [(int(x * sc) + mm_x, int(y * sc) + mm_y) for x, y in outline]
-            pygame.draw.lines(surface, (150, 198, 255), True, pts, 2)
+        if self._mm_outline_pts:
+            pygame.draw.lines(surface, (150, 198, 255), True, self._mm_outline_pts, 1)
 
-        # Radar sweep (linha giratória sutil)
-        sweep_angle = (t * 60) % 360
-        sweep_rad   = math.radians(sweep_angle)
-        center_mx   = mm_x + mm // 2
-        center_my   = mm_y + mm // 2
-        sweep_x     = center_mx + int(math.cos(sweep_rad) * mm // 2)
-        sweep_y     = center_my + int(math.sin(sweep_rad) * mm // 2)
-        pygame.draw.line(surface, (200, 50, 50, 60),
-                         (center_mx, center_my), (sweep_x, sweep_y), 1)
-
-        # Power-ups no minimapa
         for item in session.pu_manager.items:
             mx = int(item.x * sc) + mm_x
             my = int(item.y * sc) + mm_y
-            if mm_x <= mx <= mm_x+mm and mm_y <= my <= mm_y+mm:
-                r_pu = 3
-                s_pu = pygame.Surface((r_pu*2+2, r_pu*2+2), pygame.SRCALPHA)
-                pygame.draw.circle(s_pu, (*item.color, 220), (r_pu+1, r_pu+1), r_pu)
-                surface.blit(s_pu, (mx-r_pu-1, my-r_pu-1))
+            if mm_x <= mx <= mm_x + mm and mm_y <= my <= mm_y + mm:
+                pygame.draw.circle(surface, item.color, (mx, my), 2)
 
-        # Entidades com indicadores diferenciados
         for e in session.entities:
             if not e.alive:
                 continue
             mx = int(e.x * sc) + mm_x
             my = int(e.y * sc) + mm_y
-            if not (mm_x <= mx <= mm_x+mm and mm_y <= my <= mm_y+mm):
+            if not (mm_x <= mx <= mm_x + mm and mm_y <= my <= mm_y + mm):
                 continue
-
             if e is session.player:
-                # Jogador: círculo branco + anéis de pulso
-                r_p  = 5
-                for ring in range(2):
-                    rs = pygame.Surface(((r_p+ring+2)*2+2, (r_p+ring+2)*2+2), pygame.SRCALPHA)
-                    pygame.draw.circle(rs, (255, 255, 255, 80 - ring*30),
-                                       (r_p+ring+2+1, r_p+ring+2+1), r_p+ring+1, 1)
-                    surface.blit(rs, (mx-r_p-ring-2, my-r_p-ring-2))
-                pygame.draw.circle(surface, (255,255,255), (mx, my), r_p)
-                pygame.draw.circle(surface, (200,200,255), (mx, my), r_p, 1)
+                pygame.draw.circle(surface, (255, 255, 255), (mx, my), 4)
+                pygame.draw.circle(surface, (200, 200, 255), (mx, my), 4, 1)
             else:
-                # Bots: círculo colorido com estado indicado por borda
-                state_col = {
-                    "hunt":      (255, 60, 60),
-                    "intercept": (255, 140, 0),
-                    "evade":     (255, 220, 0),
-                    "collect_pu":(100, 255, 200),
-                }.get(getattr(e, "state", "expand"), (160, 160, 160))
-                pygame.draw.circle(surface, (0,0,0),   (mx, my), 4)
-                pygame.draw.circle(surface, e.color,   (mx, my), 3)
-                pygame.draw.circle(surface, state_col, (mx, my), 3, 1)
+                pygame.draw.circle(surface, (0, 0, 0), (mx, my), 3)
+                pygame.draw.circle(surface, e.color, (mx, my), 2)
 
-        # Painel de stats Predador (lado esquerdo do minimapa)
-        self._draw_predator_stats(surface, session, mm_x, mm_y, mm)
-
-        # Label
-        lbl = self.assets.font("tiny").render("⚡ RADAR", True, (220, 80, 80))
-        surface.blit(lbl, (mm_x + 4, mm_y - 16))
-
-    def _draw_predator_stats(self, surface: pygame.Surface,
-                              session, mm_x: int, mm_y: int, mm: int) -> None:
-        """Painel lateral com estatísticas do modo Predador."""
-        panel_w = 110
-        px      = mm_x - panel_w - 6
-        py      = mm_y
-
-        bg = pygame.Surface((panel_w, mm), pygame.SRCALPHA)
-        bg.fill((10, 0, 0, 215))
-        pygame.draw.rect(bg, (180, 30, 30, 160), bg.get_rect(), 1, border_radius=4)
-        surface.blit(bg, (px, py))
-
-        font_xs = self.assets.font("tiny")
-        y_off   = py + 6
-
-        # Título
-        title = font_xs.render("PREDADOR", True, (220, 60, 60))
-        surface.blit(title, (px + panel_w//2 - title.get_width()//2, y_off))
-        y_off += 18
-
-        # Kills
-        kills_surf = font_xs.render(f"Kills: {session.player.kills}", True, (255, 180, 100))
-        surface.blit(kills_surf, (px + 6, y_off))
-        y_off += 16
-
-        # Território do jogador
-        pct = session.player.score_percent
-        pct_surf = font_xs.render(f"Área: {pct:.1f}%", True, (100, 220, 255))
-        surface.blit(pct_surf, (px + 6, y_off))
-        y_off += 16
-
-        # Bots vivos e seus estados
-        alive_bots = [(e, getattr(e, "state", "?")) for e in session.entities
-                      if e is not session.player and e.alive]
-        for e, state in alive_bots[:6]:
-            # Cor por estado
-            sc = {"hunt": (255,80,80), "evade":(255,220,0),
-                  "intercept":(255,140,0)}.get(state, (160,160,160))
-            pygame.draw.circle(surface, e.color,  (px+9,  y_off+5), 4)
-            pygame.draw.circle(surface, sc,       (px+9,  y_off+5), 4, 1)
-            name_s = font_xs.render(e.name[:8], True, (200, 200, 200))
-            surface.blit(name_s, (px + 16, y_off))
-            pct_b  = font_xs.render(f"{e.score_percent:.0f}%", True, sc)
-            surface.blit(pct_b, (px + panel_w - pct_b.get_width() - 4, y_off))
-            y_off += 15
-            if y_off > py + mm - 10:
-                break
+        surface.blit(self._minimap_lbl, (mm_x + 4, mm_y - 16))
 
     # Alertas e indicadores
     def _draw_danger(self, surface: pygame.Surface) -> None:
         t     = pygame.time.get_ticks() / 300.0
         alpha = int(180 + 75 * (math.sin(t) * 0.5 + 0.5))
-        warn  = self.assets.font("small").render(
-            "⚠ VULNERÁVEL — feche a trilha!", True, (255,100,60))
-        warn.set_alpha(alpha)
-        surface.blit(warn, warn.get_rect(center=(SCREEN_WIDTH//2, 70)))
+        self._danger_surf.set_alpha(alpha)
+        surface.blit(self._danger_surf, self._danger_surf.get_rect(center=(SCREEN_WIDTH // 2, 70)))
 
     def _draw_shield_indicator(self, surface: pygame.Surface,
                                 session) -> None:
         if not session.pu_manager.shield_active:
             return
-        # Anel pulsante na borda da tela
         t = pygame.time.get_ticks() / 300.0
         alpha = int(60 + 40 * math.sin(t))
-        border = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        pygame.draw.rect(border, (100,255,100,alpha),
-                         border.get_rect(), 6, border_radius=4)
-        surface.blit(border, (0, 0))
+        self._shield_border.set_alpha(alpha)
+        surface.blit(self._shield_border, (0, 0))
 
     # Notificações
     def _draw_notifications(self, surface: pygame.Surface,
@@ -327,23 +310,24 @@ class HUD:
         for i, n in enumerate(notifications[-3:]):
             frac  = min(1.0, n["life"] / 2.5)
             alpha = int(frac * 255)
-            surf  = font.render(n["text"], True, n["color"])
-            bg    = pygame.Surface((surf.get_width()+22, surf.get_height()+10),
-                                   pygame.SRCALPHA)
-            bg.fill((18,20,30, min(190,alpha)))
-            x = SCREEN_WIDTH//2  - surf.get_width()//2
-            y = SCREEN_HEIGHT//2 - 90 - i*44
-            surface.blit(bg,   (x-11, y-5))
-            surf.set_alpha(alpha)
-            surface.blit(surf, (x, y))
+            key = (n["text"], tuple(n["color"]))
+            cached = self._notif_cache.get(key)
+            if cached is None:
+                if len(self._notif_cache) >= 24:
+                    self._notif_cache.clear()
+                tsurf = font.render(n["text"], True, n["color"])
+                bg = pygame.Surface((tsurf.get_width() + 22, tsurf.get_height() + 10), pygame.SRCALPHA)
+                bg.fill((18, 20, 30, 190))
+                cached = (tsurf, bg)
+                self._notif_cache[key] = cached
+            tsurf, bg = cached
+            x = SCREEN_WIDTH // 2 - tsurf.get_width() // 2
+            y = SCREEN_HEIGHT // 2 - 90 - i * 44
+            bg.set_alpha(min(190, alpha))
+            tsurf.set_alpha(alpha)
+            surface.blit(bg, (x - 11, y - 5))
+            surface.blit(tsurf, (x, y))
 
     # Pausa
     def _draw_pause(self, surface: pygame.Surface) -> None:
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((0,0,0,160))
-        surface.blit(overlay, (0,0))
-        font = self.assets.font("title_sm")
-        brand = self.assets.font("small").render("PAPERWORLDS", True, (180, 210, 255))
-        surface.blit(brand, brand.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT//2 - 48)))
-        txt  = font.render("PAUSADO  —  P para continuar", True, (255,220,50))
-        surface.blit(txt, txt.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT//2)))
+        surface.blit(self._pause_overlay, (0, 0))

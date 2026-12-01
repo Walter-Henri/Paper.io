@@ -60,8 +60,11 @@ class SpriteManager:
     def __init__(self) -> None:
         self._config: Dict[str, dict]           = {}
         self._cache:  Dict[str, pygame.Surface] = {}
+        self._scaled_cache: Dict[tuple, pygame.Surface] = {}
+        self._real_keys: set[str]               = set()
         self._fallback: Optional[pygame.Surface] = None
         self._config_loaded = False
+        self._max_scaled_cache = 256
 
     #
     # Carregamento de configuração
@@ -133,23 +136,24 @@ class SpriteManager:
         """
         abs_path = (_ROOT / path) if not os.path.isabs(path) else Path(path)
         if not abs_path.is_file():
-            logger.debug("SpriteManager: arquivo não encontrado: %s", abs_path)
+            logger.warning("SpriteManager: arquivo de sprite não encontrado: %s", abs_path)
             return None
 
         try:
             img = pygame.image.load(str(abs_path))
-            # Converter superfície para o formato do display (melhor performance)
-            if img.get_flags() & pygame.SRCALPHA:
-                img = img.convert_alpha()
-            else:
-                img = img.convert()
+            # Converter superfície para o formato do display quando houver display ativo
+            if pygame.display.get_surface() is not None:
+                if img.get_alpha() is not None or img.get_flags() & pygame.SRCALPHA:
+                    img = img.convert_alpha()
+                else:
+                    img = img.convert()
 
             # Redimensionamento
             w, h    = img.get_size()
             scale   = float(cfg.get("scale", 1.0))
             tgt_w   = int(cfg["width"])  if cfg.get("width")  else int(w * scale)
             tgt_h   = int(cfg["height"]) if cfg.get("height") else int(h * scale)
-            if (tgt_w, tgt_h) != (w, h):
+            if tgt_w > 0 and tgt_h > 0 and (tgt_w, tgt_h) != (w, h):
                 img = pygame.transform.smoothscale(img, (tgt_w, tgt_h))
 
             # Opacidade global
@@ -166,6 +170,12 @@ class SpriteManager:
     #
     # API pública principal
     #
+    def is_real(self, key: str) -> bool:
+        """Retorna True se o sprite foi carregado de um asset real (não fallback)."""
+        if key not in self._cache:
+            self.get(key)
+        return key in self._real_keys
+
     def get(self, key: str) -> pygame.Surface:
         """
         Retorna o sprite correspondente à chave.
@@ -192,10 +202,12 @@ class SpriteManager:
         if path:
             surface = self._load_surface(path, cfg)
 
-        if surface is None:
+        if surface is not None:
+            self._real_keys.add(key)
+        else:
             surface = self._get_fallback()
             if path:
-                logger.debug("SpriteManager: usando fallback para '%s'", key)
+                logger.warning("SpriteManager: usando fallback para '%s' (arquivo ausente ou inválido: %s)", key, path)
 
         self._cache[key] = surface
         return surface
@@ -204,24 +216,64 @@ class SpriteManager:
         """
         Retorna o sprite redimensionado para as dimensões informadas.
 
-        Usa cache separado por dimensão para evitar rescaling repetido.
-
-        Parâmetros:
-            key    — identificador do sprite
-            width  — largura alvo em pixels
-            height — altura alvo em pixels
-
-        Retorna:
-            pygame.Surface redimensionada.
+        Usa cache limitado por dimensão para evitar rescaling repetido e vazamento.
         """
-        cache_key = f"{key}_{width}x{height}"
-        if cache_key in self._cache:
-            return self._cache[cache_key]
+        w = max(1, int(width))
+        h = max(1, int(height))
+        cache_key = (key, w, h)
+        cached = self._scaled_cache.get(cache_key)
+        if cached is not None:
+            return cached
 
-        base   = self.get(key)
-        scaled = pygame.transform.smoothscale(base, (width, height))
-        self._cache[cache_key] = scaled
+        base = self.get(key)
+        if base.get_size() == (w, h):
+            scaled = base
+        else:
+            scaled = pygame.transform.smoothscale(base, (w, h))
+        if len(self._scaled_cache) >= self._max_scaled_cache:
+            # Remove a entrada mais antiga (ordem de inserção em dict Python 3.7+)
+            oldest = next(iter(self._scaled_cache))
+            del self._scaled_cache[oldest]
+        self._scaled_cache[cache_key] = scaled
         return scaled
+
+    def get_tinted(self, key: str, tint: tuple[int, int, int],
+                   width: int, height: int) -> pygame.Surface:
+        """Retorna versão redimensionada e tingida (cacheada) de um sprite UI."""
+        w = max(1, int(width))
+        h = max(1, int(height))
+        cache_key = (key, w, h, tint)
+        cached = self._scaled_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        base = self.get_scaled(key, w, h).copy()
+        base.fill((*tint[:3], 255), special_flags=pygame.BLEND_RGBA_MULT)
+        if len(self._scaled_cache) >= self._max_scaled_cache:
+            oldest = next(iter(self._scaled_cache))
+            del self._scaled_cache[oldest]
+        self._scaled_cache[cache_key] = base
+        return base
+
+    def get_tinted_rotated(self, key: str, tint: tuple[int, int, int],
+                           width: int, height: int, angle_deg: int) -> pygame.Surface:
+        """Retorna sprite redimensionado, tingido e rotacionado (0, 90, 180, -90) em cache."""
+        w = max(1, int(width))
+        h = max(1, int(height))
+        ang = int(angle_deg) % 360
+        cache_key = (key, w, h, tint, ang)
+        cached = self._scaled_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        tinted = self.get_tinted(key, tint, w, h)
+        surf = tinted if ang == 0 else pygame.transform.rotate(tinted, ang)
+        if len(self._scaled_cache) >= self._max_scaled_cache:
+            oldest = next(iter(self._scaled_cache))
+            del self._scaled_cache[oldest]
+        self._scaled_cache[cache_key] = surf
+        return surf
+
+    def clear_scaled_cache(self) -> None:
+        self._scaled_cache.clear()
 
 
     def preload(self, keys: List[str]) -> None:

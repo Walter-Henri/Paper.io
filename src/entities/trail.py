@@ -27,11 +27,28 @@ _JITTER_DIST:     float = 6.0   # px — distância abaixo da qual aplica o filt
 
 
 class Trail:
+    __slots__ = ("owner_id", "color", "points", "active",
+                 "min_x", "min_y", "max_x", "max_y")
+
     def __init__(self, owner_id: int, color: Tuple[int, int, int]):
         self.owner_id = owner_id
         self.color    = color
         self.points:  List[Point] = []
         self.active   = True
+        self.min_x    = 0.0
+        self.min_y    = 0.0
+        self.max_x    = 0.0
+        self.max_y    = 0.0
+
+    def _expand_bbox(self, x: float, y: float) -> None:
+        if len(self.points) == 1:
+            self.min_x = self.max_x = x
+            self.min_y = self.max_y = y
+        else:
+            if x < self.min_x: self.min_x = x
+            elif x > self.max_x: self.max_x = x
+            if y < self.min_y: self.min_y = y
+            elif y > self.max_y: self.max_y = y
 
     def add_point(self, x: float, y: float,
                   min_dist: float = 3.5) -> None:
@@ -42,6 +59,8 @@ class Trail:
         """
         if not self.points:
             self.points.append((x, y))
+            self.min_x = self.max_x = x
+            self.min_y = self.max_y = y
             return
 
         last = self.points[-1]
@@ -71,13 +90,16 @@ class Trail:
                     # Deflexão excessiva em distância curta → serrote
                     # Substitui o último ponto pela posição atual (mantém suavidade)
                     self.points[-1] = (x, y)
+                    self._expand_bbox(x, y)
                     return
 
         self.points.append((x, y))
+        self._expand_bbox(x, y)
 
     def clear(self) -> None:
         self.points.clear()
         self.active = True
+        self.min_x = self.min_y = self.max_x = self.max_y = 0.0
 
     def is_near_start(self, x: float, y: float,
                       threshold: float = 22.0) -> bool:

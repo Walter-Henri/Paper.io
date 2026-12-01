@@ -1,5 +1,56 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.3.23 (2026-12-01)
+
+### Desempenho e Memória
+- Renderização do mapa e Eagle View migrada para superfícies 32-bit cacheadas (`surfarray.blit_array`) atualizadas apenas no `dirty_bbox` quando o grid muda (ganho de **3,0×** no tempo total de frame e **8,9×** na média de `update()`).
+- Grade `World` migrada para `numpy.ndarray` (`int16`/`uint8`), vetorizando `transfer_owner`, `clear_owner` e `claim_enclosed_area`, e pré-calculando segmentos do contorno do estado (`_outline_segs`).
+- Cache de superfícies no `HUD` (barra superior, ranking, painel `COLETADOS`, badge, minimapa, pausa, escudo), nos menus (`MainMenu`, `SkinSelect`, `GameOverScreen`), nas entidades (`_glow_cache`, `_tag_surf`) e culling de viewport em partículas, itens e entidades.
+- `main.py` alterado de `clock.tick_busy_loop(FPS)` para `clock.tick(FPS)` (reduz uso ocioso de CPU) e adicionado `GameSession.cleanup()` ao sair da partida.
+
+### Assets, Sprites e Áudio
+- Corrigido `_ROOT` em `assets.py` e `audio.py` (subia 3 níveis em vez de 2), restaurando o carregamento das fontes `Kenney Future` e de todos os 6 arquivos `.ogg` em `assets/audio/`.
+- Corrigidos os caminhos dos power-ups em `sprites.json` e `sprite_config.py` de `.png` para `.svg`, adicionando `sprite_manager.is_real()` e `get_tinted_rotated()`.
+- Criados sprites SVG coesos: `player_default.svg`, `bot_default.svg`, `magnet.svg` e `star.svg`.
+- Integrados botões Kenney UI (`ui_kenney/green` e `yellow`) nos menus e SFX completos (`claim`, `claim2`, `kill`, `death`, `powerup`, `bomb`, `shield_hit`, `respawn`, `tap`, `switch`) em toda a partida.
+
+### Mecânicas, IA e Correções de Bugs
+- Corrigido crash ao pressionar seta direita (`K_RIGHT: DIR_RIGHT` em `player.py`) e tratamento de exceções no loop de `main.py`.
+- Novo coletável **`ÍMÃ` (`PU_MAGNET`)**: atrai itens próximos (`240 px`) e amplia o fechamento rápido de trilha (`1,6×`) para Player e Bots.
+- Corrigido **`EXPANSÃO` (`PU_SIZE_UP`)** para Player e Bots: escala visual suave (`_vis_radius`), hitbox/alcance de corte (`head.radius + 2`) e restauração limpa ao expirar ou morrer.
+- Auto-fill de território fiel ao Paper.io (`find_enclosed_territory_holes` + flood-fill por scanline) fechando quaisquer lacunas internas no perímetro conquistado.
+- IA dos bots aprimorada: avaliação dinâmica de perigo (distância do inimigo vs. distância até casa), caça ao ponto mais próximo da trilha inimiga e retorno de longo alcance.
+
+## 1.3.22 (2026-12-01)
+
+### Conquista de territorio
+- Bug critico NumPy: mascara `uint8` em `claim[mask]=1` era tratada como indexacao inteira, nao boolean — interior quase nao pintava.
+- Barreira da trilha espessada; ponte aos endpoints ate 32 celulas com caminho completo.
+- Flood com parede = trilha + territorio proprio; trilha sempre vira do dono (conexao com base).
+- Fechamento de buracos em varias passagens.
+
+## 1.3.21 (2026-12-01)
+
+- Dificuldade fixa no maximo: perfil facil/medio removidos; bots sempre usam `dificil` (+ evolve por nivel).
+- Sistema de vidas: 4 vidas para player e bots; perde 1 por morte; 0 vidas = eliminado permanente / GAME OVER do player.
+- HUD: coracoes/vidas do player na barra superior; ranking mostra vidas restantes.
+
+## 1.3.20 (2026-11-30)
+
+- Removida a mecanica Titulo do Predador (badge, stats, notificacao, texto de ajuda e game over).
+- Minimapa sempre ativo na partida (independente de kills).
+- Minimapa mais leve: passo 16, menos Surfaces e sem painel Predador.
+
+## 1.3.19 (2026-11-30)
+
+### Recursos
+- Contadores individuais de coleta do player (`PowerUpManager.collected_counts`) + painel HUD "COLETADOS".
+- Mapa com **75% da area** da grade 882×882 (escala linear √0.75 → 764×764 células).
+- Mais spawners: `PU_MAX_ITEMS=14`, lote de 2 a cada 2.6s, seed inicial, separação mínima e só em área jogável.
+
+### Arquivos
+- `src/config/game_config.py`, `src/systems/powerups.py`, `src/core/game.py`, `src/ui/hud.py`
+
 ## 1.3.18 (2026-11-30)
 
 ### Captura de territorio (auditoria)

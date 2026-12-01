@@ -28,7 +28,7 @@ from src.config.difficulty import DEFAULT_DIFFICULTY, DifficultyProfile, get_pro
 from src.config.game_config import (
     AI_DANGER_RANGE, AI_HUNT_RANGE,
     BOT_SPEED_BASE, CELL_SIZE,
-    DIRECTIONS, PLAYER_RADIUS, TRAIL_WIDTH,
+    DIRECTIONS, PLAYER_RADIUS, SCREEN_HEIGHT, SCREEN_WIDTH, TRAIL_WIDTH,
 )
 from src.entities.player import Entity
 from src.systems.sprite_manager import sprite_manager
@@ -44,7 +44,7 @@ class Bot(Entity):
         x, y                — posição inicial no mundo
         skin                — dicionário de skin (primary, secondary, accent)
         name                — nome exibido na HUD
-        difficulty_profile  — DifficultyProfile ou string "facil"/"medio"/"dificil"
+        difficulty_profile  — DifficultyProfile (sempre perfil dificil no jogo)
 
     Estados da FSM:
         evade       — fuga quando trilha própria está ameaçada (maior prioridade)
@@ -87,14 +87,13 @@ class Bot(Entity):
         speed = BOT_SPEED_BASE * self._profile.speed_multiplier
         super().__init__(
             x, y,
-            self._profile.name,   # nome do perfil não sobrescreve o nome do bot
+            skin["primary"],
             speed,
             name=name or "Bot",
             secondary=skin["secondary"],
             accent=skin["accent"],
         )
-        # Sobrescreve a cor principal com a skin
-        self.color = skin["primary"]
+        self.base_speed = speed
 
         # Valor numérico legado (usado em alguns cálculos internos)
         self.difficulty = self._profile.speed_multiplier
@@ -106,6 +105,11 @@ class Bot(Entity):
         self._stuck_timer    = 0.0
         self._pu_target: Optional[Any] = None
         self.bot_effects: dict = {}     # efeitos de power-up ativos
+
+    def kill(self) -> None:
+        super().kill()
+        self.bot_effects.clear()
+        self.speed = self.base_speed
 
     #
     # Propriedade de perfil
@@ -161,13 +165,13 @@ class Bot(Entity):
         trail_len = len(self.trail.points)
         own       = world.is_own_territory(self.x, self.y, self.id)
 
-        # Prioridade 1: Evade (sobrevivência)
-        if self._assess_danger(entities) and trail_len > 6:
+        # Prioridade 1: Evade (sobrevivência — compara distância do inimigo à trilha vs distância até casa)
+        if trail_len > 4 and self._assess_danger(entities, world):
             self.state = "evade"
             self._do_evade(world, entities)
             return
 
-        # Prioridade 2: Return (trilha longa)
+        # Prioridade 2: Return (trilha longa ou loop pronto para fechar)
         max_trail = int(16 + 32 * self._profile.max_trail_factor)
         if not own and trail_len > max_trail:
             self.state = "return"
@@ -229,7 +233,7 @@ class Bot(Entity):
         Usa busca lookahead em 4 direções candidatas, penalizando bordas
         e preferindo caminhos que cruzem o próprio território rapidamente.
         """
-        best = self._best_direction_toward_own(world, lookahead=20)
+        best = self._best_direction_toward_own(world, lookahead=28)
         if best:
             self.set_direction(*best)
         else:
@@ -278,7 +282,7 @@ class Bot(Entity):
         """
         trail_len = len(self.trail.points)
         # Não desviar em situação de perigo ou trilha muito longa
-        if trail_len > 60 or self._assess_danger(entities):
+        if trail_len > 55 or self._assess_danger(entities):
             return None
 
         priority: List[str] = self._profile.priority_types or list(
@@ -318,31 +322,25 @@ class Bot(Entity):
         self, entities: List[Entity]
     ) -> Optional[Tuple[float, float]]:
         """
-        Localiza o ponto mais vulnerável de uma trilha inimiga.
-
-        Alvo preferencial: meio da trilha (ponto mais difícil de defender,
-        pois exige que o inimigo percorra toda a distância até o território).
-
-        Retorna:
-            Coordenadas do ponto alvo, ou None se não houver alvo adequado.
+        Localiza o ponto mais próximo e vulnerável de uma trilha inimiga.
         """
-        hunt_range = AI_HUNT_RANGE * self._profile.hunt_range_factor
-        best_dist  = hunt_range
+        hunt_range = AI_HUNT_RANGE * self._profile.hunt_range_factor * 1.25
+        best_dist2 = hunt_range * hunt_range
         best_pt: Optional[Tuple[float, float]] = None
 
         for e in entities:
             if e is self or not e.alive or not e.drawing:
                 continue
             pts = e.trail.points
-            if len(pts) < 8:
+            if len(pts) < 6:
                 continue
-            mid   = len(pts) // 2
-            chunk = pts[max(0, mid - 3): mid + 4]
-            for pt in chunk:
-                dist = math.hypot(pt[0] - self.x, pt[1] - self.y)
-                if dist < best_dist:
-                    best_dist = dist
-                    best_pt   = pt
+            for pt in pts[::2]:
+                dx = pt[0] - self.x
+                dy = pt[1] - self.y
+                d2 = dx * dx + dy * dy
+                if d2 < best_dist2:
+                    best_dist2 = d2
+                    best_pt    = pt
 
         return best_pt
 
@@ -388,24 +386,43 @@ class Bot(Entity):
     #
     # Avaliação de perigo
     #
-    def _assess_danger(self, entities: List[Entity]) -> bool:
+    def _assess_danger(self, entities: List[Entity], world=None) -> bool:
         """
-        Verifica se algum inimigo está dentro do raio de perigo da trilha.
-
-        Pontos da trilha verificados a cada 3 índices para reduzir custo.
-
-        Retorna:
-            True se pelo menos um inimigo estiver ameaçando a trilha.
+        Verifica se algum inimigo ameaça a trilha ou está mais perto dela
+        do que o bot está do próprio território.
         """
-        pts         = self.trail.points
-        danger_r    = AI_DANGER_RANGE * self._profile.danger_range_factor
-        if len(pts) < 5:
+        pts = self.trail.points
+        if len(pts) < 4:
             return False
+        danger_r = AI_DANGER_RANGE * self._profile.danger_range_factor
+        danger_r2 = danger_r * danger_r
+
+        # Distância estimada até o próprio território
+        own_dist = 9999.0
+        if world is not None:
+            step_size = CELL_SIZE * 2
+            for d in DIRECTIONS:
+                px, py = self.x, self.y
+                for step in range(1, 22):
+                    px += d[0] * step_size
+                    py += d[1] * step_size
+                    if not world.is_playable_point(px, py):
+                        break
+                    if world.is_own_territory(px, py, self.id):
+                        d_own = step * step_size
+                        if d_own < own_dist:
+                            own_dist = d_own
+                        break
+
         for e in entities:
             if e is self or not e.alive:
                 continue
+            # Alcance dinâmico: se o inimigo está mais perto da trilha do que nós de casa, foge!
+            thresh2 = max(danger_r2, (own_dist * 1.15) ** 2) if own_dist < 400.0 else danger_r2
             for pt in pts[::3]:
-                if math.hypot(e.x - pt[0], e.y - pt[1]) < danger_r:
+                dx = e.x - pt[0]
+                dy = e.y - pt[1]
+                if dx * dx + dy * dy < thresh2:
                     return True
         return False
 
@@ -472,9 +489,14 @@ class Bot(Entity):
         for d in candidates:
             score = random.uniform(0.0, 0.08)
             px, py = self.x, self.y
+            blocked = False
             for step in range(1, 7):
                 px += d[0] * CELL_SIZE * step
                 py += d[1] * CELL_SIZE * step
+                if not world.is_playable_point(px, py):
+                    score -= 0.70 / step
+                    blocked = True
+                    break
                 owner = world.get_owner(px, py)
                 if owner == 0:
                     score += 0.50 / step
@@ -482,8 +504,8 @@ class Bot(Entity):
                     score += 0.30 / step
                 else:
                     score -= 0.10 / step
-            if not world.is_playable_point(px, py):
-                score -= 0.60
+            if blocked and score < 0.0:
+                score -= 0.25
             scored.append((score, d))
         scored.sort(key=lambda t: t[0], reverse=True)
         self.set_direction(*scored[0][1])
@@ -555,46 +577,58 @@ class Bot(Entity):
 
         Usa sprite configurado em sprites.json ou fallback procedural.
         Exibe indicador visual de estado (ponto colorido acima do bot).
-
-        Parâmetros:
-            surface       — pygame.Surface de destino
-            camera_offset — tupla (ox, oy) do offset da câmera
         """
         ox, oy = camera_offset
 
-        # Trilha com cor modificada por estado
-        if len(self.trail.points) >= 2 and (self.alive or self.death_timer > 0):
-            pts = [(int(p[0] - ox), int(p[1] - oy)) for p in self.trail.points]
-            pygame.draw.lines(surface, self.secondary, False, pts, TRAIL_WIDTH + 4)
-            trail_col = self._trail_color_by_state()
-            pygame.draw.lines(surface, trail_col, False, pts, TRAIL_WIDTH)
-            core = tuple(min(255, c + 50) for c in trail_col)
-            pygame.draw.lines(surface, core, False, pts, max(1, TRAIL_WIDTH - 2))
+        # Trilha com cor modificada por estado (apenas enquanto vivo)
+        if self.alive and len(self.trail.points) >= 2:
+            t = self.trail
+            pad = TRAIL_WIDTH + 8
+            if (t.max_x >= ox - pad and t.min_x <= ox + SCREEN_WIDTH + pad
+                    and t.max_y >= oy - pad and t.min_y <= oy + SCREEN_HEIGHT + pad):
+                pts = [(int(p[0] - ox), int(p[1] - oy)) for p in t.points]
+                pygame.draw.lines(surface, self.secondary, False, pts, TRAIL_WIDTH + 4)
+                trail_col = self._trail_color_by_state()
+                pygame.draw.lines(surface, trail_col, False, pts, TRAIL_WIDTH)
+                core = tuple(min(255, c + 50) for c in trail_col)
+                pygame.draw.lines(surface, core, False, pts, max(1, TRAIL_WIDTH - 2))
 
         if not self.alive:
             return
 
         sx = int(self.x - ox)
         sy = int(self.y - oy)
-        r  = PLAYER_RADIUS
+        r  = max(1, int(round(self._vis_radius)))
+        if sx < -r - 40 or sx > SCREEN_WIDTH + r + 40 or sy < -r - 40 or sy > SCREEN_HEIGHT + r + 40:
+            return
 
-        sprite     = sprite_manager.get("bot.default")
-        use_sprite = sprite.get_width() > 2
+        if self.size_multiplier > 1.0:
+            pygame.draw.circle(surface, (255, 175, 40), (sx, sy), r + 6, 2)
+        if self.magnet_active:
+            pygame.draw.circle(surface, (255, 110, 220), (sx, sy), r + 9, 1)
 
-        if use_sprite:
+        if sprite_manager.is_real("bot.default"):
             diam   = r * 2 + 6
-            scaled = sprite_manager.get_scaled("bot.default", diam, diam)
+            ang    = self._dir_angle(self.direction)
+            scaled = sprite_manager.get_tinted_rotated("bot.default", self.color, diam, diam, ang)
             surface.blit(scaled, (sx - diam // 2, sy - diam // 2))
         else:
-            gr    = r + 6
-            gsurf = pygame.Surface((gr * 2 + 2, gr * 2 + 2), pygame.SRCALPHA)
-            pygame.draw.circle(gsurf, (*self.color[:3], 50), (gr + 1, gr + 1), gr)
-            surface.blit(gsurf, (sx - gr - 1, sy - gr - 1),
+            gr = r + 6
+            surface.blit(self._get_glow_surf(r, 50), (sx - gr - 1, sy - gr - 1),
                          special_flags=pygame.BLEND_ALPHA_SDL2)
             pygame.draw.circle(surface, self.secondary, (sx, sy), r + 3)
             pygame.draw.circle(surface, self.color,     (sx, sy), r)
             pygame.draw.circle(surface, self.accent,    (sx, sy), r,     2)
-            pygame.draw.circle(surface, self.accent,    (sx - 2, sy - 2), 3)
+            pygame.draw.circle(surface, self.accent,    (sx - 2, sy - 2), max(2, r // 3))
+            dx, dy = self.direction
+            offset = max(4, int(r * 0.55))
+            pygame.draw.circle(surface, (255, 255, 255),
+                               (sx + int(dx * offset), sy + int(dy * offset)), 3)
+
+        if self.shield_active:
+            ring = self._get_shield_ring(r)
+            rw, rh = ring.get_size()
+            surface.blit(ring, (sx - rw // 2, sy - rh // 2))
 
         # Indicador de estado (ponto colorido)
         state_colors = {
@@ -607,11 +641,6 @@ class Bot(Entity):
         }
         sc = state_colors.get(self.state, (200, 200, 200))
         pygame.draw.circle(surface, sc, (sx, sy - r - 5), 3)
-
-        # Indicador de direção
-        dx, dy = self.direction
-        pygame.draw.circle(surface, (255, 255, 255),
-                           (sx + int(dx * 5), sy + int(dy * 5)), 3)
         self.draw_name_tag(surface, sx, sy, r, extra_lift=6)
 
     def _trail_color_by_state(self) -> Tuple[int, int, int]:

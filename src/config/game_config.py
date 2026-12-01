@@ -1,18 +1,31 @@
 # Constantes e configuracoes do jogo.
+import os
+
+_PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 # Janela
 SCREEN_WIDTH  = 1280
 SCREEN_HEIGHT = 720
 FPS           = 60
 WINDOW_TITLE  = "PAPERWORLDS"
-GAME_VERSION  = "1.3.18"
+GAME_VERSION  = "1.3.23"
 
-# Mundo: largura e altura * 1.5 em relacao a 588 (area * 2.25)
+# Mundo: area = 75% de 882x882 ( -25% area ). Escala linear = sqrt(0.75).
 CELL_SIZE    = 6
-WORLD_COLS   = 882
-WORLD_ROWS   = 882
-WORLD_WIDTH  = WORLD_COLS * CELL_SIZE   # 5292 px
-WORLD_HEIGHT = WORLD_ROWS * CELL_SIZE   # 5292 px
+_WORLD_BASE   = 882
+_LINEAR_SCALE = (0.75) ** 0.5
+WORLD_COLS   = int(round(_WORLD_BASE * _LINEAR_SCALE))  # 764
+WORLD_ROWS   = int(round(_WORLD_BASE * _LINEAR_SCALE))  # 764
+WORLD_WIDTH  = WORLD_COLS * CELL_SIZE
+WORLD_HEIGHT = WORLD_ROWS * CELL_SIZE
+
+# Power-ups / spawners
+PU_MAX_ITEMS      = 14
+PU_SPAWN_INTERVAL = 2.6
+PU_SPAWN_BATCH    = 2
+PU_MIN_SEPARATION = 88.0
+PU_SPAWN_MARGIN   = 72.0
+PU_SPAWN_ATTEMPTS = 16
 
 # Jogador
 PLAYER_SPEED      = 155.0
@@ -26,6 +39,9 @@ CLOSE_THRESHOLD   = 22.0
 # O disco inteiro precisa estar jogavel e sem dono.
 RESPAWN_CLEAR_RADIUS_CELLS = 4
 RESPAWN_SEED_RADIUS_CELLS  = 4
+
+# Vidas (player e bots)
+STARTING_LIVES = 4
 
 # Bots
 BOT_SPEED_BASE  = 125.0
@@ -79,5 +95,5 @@ SKINS = [
     {"id": 9, "name": "Lime",    "primary": (160, 255, 50),  "secondary": (90,  160, 20),  "accent": (220, 255, 180)},
 ]
 
-# Persistencia
-SAVE_FILE = "territorio_save.json"
+# Persistencia (sempre relativo a raiz do projeto, independente do CWD)
+SAVE_FILE = os.path.join(_PROJECT_ROOT, "territorio_save.json")

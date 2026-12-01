@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import math
 from collections import deque
-from typing import List, Set, Tuple
+from typing import List, Optional, Set, Tuple
 
 import numpy as np
 
@@ -46,6 +46,7 @@ from src.systems.territory_fill import (
     barrier_to_local,
     closed_polygon,
     compute_claim_mask,
+    find_enclosed_territory_holes,
     polygon_mask_world,
 )
 
@@ -76,18 +77,36 @@ class World:
         self.cols        = WORLD_COLS
         self.rows        = WORLD_ROWS
         self.cell        = CELL_SIZE
-        self.grid:  List[int] = [0] * (self.cols * self.rows)
+        self._grid_np    = np.zeros((self.rows, self.cols), dtype=np.int16)
+        self.grid        = self._grid_np.ravel()
         self.total_cells = self.cols * self.rows
         self.arena_cells = self.total_cells
-        self.playable    = bytearray(b"\x01") * self.total_cells
+        self._play_np    = np.ones((self.rows, self.cols), dtype=np.uint8)
+        self.playable    = self._play_np.ravel()
         self.has_mask    = False
         self.outline:    List[Tuple[float, float]] = []
+        self._outline_segs: List[Tuple[float, float, float, float, float, float, float, float, float, float, float]] = []
+        self._outline_lengths: List[float] = []
         self._counts:    dict = {}
+        self.version:    int = 0
+        self._dirty_bbox: Optional[Tuple[int, int, int, int]] = (0, 0, self.cols - 1, self.rows - 1)
+        self.last_claimed_cells: Set[Tuple[int, int]] = set()
 
-        # Buffers reutilizáveis para flood-fill (evita alocação por claim)
-        self._buf_a = bytearray(self.total_cells)   # reach (flood exterior)
-        self._buf_b = bytearray(self.total_cells)   # wall_flood
-        self._buf_c = bytearray(self.total_cells)   # wall_paint (pré-alocado v1.3.16)
+    def _mark_dirty(self, min_x: int, min_y: int, max_x: int, max_y: int) -> None:
+        self.version += 1
+        if self._dirty_bbox is None:
+            self._dirty_bbox = (min_x, min_y, max_x, max_y)
+        else:
+            ox0, oy0, ox1, oy1 = self._dirty_bbox
+            self._dirty_bbox = (
+                min(ox0, min_x), min(oy0, min_y),
+                max(ox1, max_x), max(oy1, max_y),
+            )
+
+    def consume_dirty_bbox(self) -> Optional[Tuple[int, int, int, int]]:
+        bbox = self._dirty_bbox
+        self._dirty_bbox = None
+        return bbox
 
     # ------------------------------------------------------------------ #
     #  Acesso à grade                                                     #
@@ -106,25 +125,25 @@ class World:
         cx, cy = self.world_to_cell(x, y)
         if not self.in_bounds_cell(cx, cy):
             return -1
-        return self.grid[self._idx(cx, cy)]
+        return int(self._grid_np[cy, cx])
 
     def set_owner_cell(self, cx: int, cy: int, owner_id: int) -> None:
         if not self.in_bounds_cell(cx, cy):
             return
-        idx = self._idx(cx, cy)
-        if not self.playable[idx]:
+        if not self._play_np[cy, cx]:
             return
-        old = self.grid[idx]
+        old = int(self._grid_np[cy, cx])
         if old != owner_id:
-            self.grid[idx] = owner_id
+            self._grid_np[cy, cx] = owner_id
             self._counts[old]      = self._counts.get(old,      0) - 1
             self._counts[owner_id] = self._counts.get(owner_id, 0) + 1
+            self._mark_dirty(cx, cy, cx, cy)
 
     def is_playable_point(self, x: float, y: float) -> bool:
         cx, cy = self.world_to_cell(x, y)
         if not self.in_bounds_cell(cx, cy):
             return False
-        return bool(self.playable[self._idx(cx, cy)])
+        return bool(self._play_np[cy, cx])
 
     def is_own_territory(self, x: float, y: float, owner_id: int) -> bool:
         return self.get_owner(x, y) == owner_id
@@ -139,15 +158,14 @@ class World:
     def transfer_owner(self, from_id: int, to_id: int) -> int:
         if from_id == to_id or from_id == 0 or to_id == 0:
             return 0
-        moved = 0
-        grid = self.grid
-        for i, owner in enumerate(grid):
-            if owner == from_id:
-                grid[i] = to_id
-                moved += 1
+        mask = self._grid_np == from_id
+        ys, xs = np.nonzero(mask)
+        moved = int(ys.size)
         if moved:
+            self._grid_np[mask] = to_id
             self._counts[from_id] = 0
             self._counts[to_id]   = self._counts.get(to_id, 0) + moved
+            self._mark_dirty(int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
         return moved
 
     # ------------------------------------------------------------------ #
@@ -258,42 +276,35 @@ class World:
         return px, py, prefer
 
     def _outline_hit(self, x: float, y: float):
-        outline = self.outline
-        n = len(outline)
+        segs = self._outline_segs
+        if not segs:
+            return (0, 0.0, 1.0, 0.0, 0.0, 1.0, x, y)
         best_d2 = 1e18
         best = (0, 0.0, 1.0, 0.0, 0.0, 1.0, x, y)
-        for i in range(n):
-            ax, ay = outline[i]
-            bx, by = outline[(i + 1) % n]
-            ex, ey = bx - ax, by - ay
-            len2 = ex * ex + ey * ey
+        for i, (ax, ay, ex, ey, len2, seg_len, _inv, tx, ty, ix, iy) in enumerate(segs):
             if len2 < 1e-6:
                 continue
-            t = max(0.0, min(1.0, ((x - ax) * ex + (y - ay) * ey) / len2))
+            t = ((x - ax) * ex + (y - ay) * ey) / len2
+            if t < 0.0:
+                t = 0.0
+            elif t > 1.0:
+                t = 1.0
             qx = ax + ex * t
             qy = ay + ey * t
-            d2 = (x - qx) ** 2 + (y - qy) ** 2
+            dx = x - qx
+            dy = y - qy
+            d2 = dx * dx + dy * dy
             if d2 < best_d2:
                 best_d2 = d2
-                inv = 1.0 / math.sqrt(len2)
-                tx, ty = ex * inv, ey * inv
-                n1x, n1y = -ty, tx
-                if self.is_playable_point(qx + n1x * 12.0, qy + n1y * 12.0):
-                    ix, iy = n1x, n1y
-                else:
-                    ix, iy = -n1x, -n1y
-                best = (i, t * math.sqrt(len2), tx, ty, ix, iy, qx, qy)
+                best = (i, t * seg_len, tx, ty, ix, iy, qx, qy)
         return best
 
     def _outline_travel(self, seg: int, along: float, delta: float):
         outline = self.outline
         n = len(outline)
-        # Comprimentos dos segmentos
-        lengths = []
-        for i in range(n):
-            ax, ay = outline[i]
-            bx, by = outline[(i + 1) % n]
-            lengths.append(math.hypot(bx - ax, by - ay))
+        lengths = self._outline_lengths
+        if not lengths:
+            return outline[0] if outline else (0.0, 0.0)
         guard = 0
         while delta > 1e-4 and guard < n * 2:
             guard += 1
@@ -559,11 +570,38 @@ class World:
         arr, count = polygon_mask_world(self.cols, self.rows, float(self.cell), points)
         if count < 32:
             return
-        flat = np.ascontiguousarray(arr, dtype=np.uint8).reshape(-1)
-        self.playable = bytearray(flat.tobytes())
+        self._play_np = np.ascontiguousarray(arr, dtype=np.uint8)
+        self.playable = self._play_np.ravel()
         self.arena_cells = int(count)
         self.has_mask = True
         self.outline = list(points)
+
+        # Pré-calcula segmentos e comprimentos do contorno (evita alocação por frame)
+        segs = []
+        lengths = []
+        n = len(self.outline)
+        for i in range(n):
+            ax, ay = self.outline[i]
+            bx, by = self.outline[(i + 1) % n]
+            ex, ey = bx - ax, by - ay
+            len2 = ex * ex + ey * ey
+            seg_len = math.sqrt(len2)
+            lengths.append(seg_len)
+            if len2 < 1e-6:
+                segs.append((ax, ay, ex, ey, len2, seg_len, 0.0, 1.0, 0.0, 0.0, 1.0))
+                continue
+            inv = 1.0 / seg_len
+            tx, ty = ex * inv, ey * inv
+            n1x, n1y = -ty, tx
+            mx, my = ax + ex * 0.5, ay + ey * 0.5
+            if self.is_playable_point(mx + n1x * 12.0, my + n1y * 12.0):
+                ix, iy = n1x, n1y
+            else:
+                ix, iy = -n1x, -n1y
+            segs.append((ax, ay, ex, ey, len2, seg_len, inv, tx, ty, ix, iy))
+        self._outline_segs = segs
+        self._outline_lengths = lengths
+        self._mark_dirty(0, 0, self.cols - 1, self.rows - 1)
 
     def random_playable_point(self, rng, margin: float = 48.0,
                                attempts: int = 80) -> Tuple[float, float]:
@@ -661,9 +699,11 @@ class World:
         return None
 
     def clear_owner(self, owner_id: int) -> None:
-        for i in range(len(self.grid)):
-            if self.grid[i] == owner_id:
-                self.grid[i] = 0
+        mask = self._grid_np == owner_id
+        ys, xs = np.nonzero(mask)
+        if ys.size:
+            self._grid_np[mask] = 0
+            self._mark_dirty(int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
         self._counts[owner_id] = 0
 
     # ------------------------------------------------------------------ #
@@ -715,13 +755,17 @@ class World:
     def _bridge_endpoints(self, barrier: Set[Tuple[int, int]],
                           trail_points: List[Tuple[float, float]],
                           owner_id: int) -> None:
+        """Liga extremos da trilha ao territorio proprio (ate 32 celulas)."""
         cell = self.cell
-        max_steps = 4
+        max_steps = 32
         for px, py in (trail_points[0], trail_points[-1]):
             ecx, ecy = int(px // cell), int(py // cell)
+            if self.in_bounds_cell(ecx, ecy):
+                barrier.add((ecx, ecy))
             found = None
             queue: deque = deque([(ecx, ecy, 0)])
             seen = {(ecx, ecy)}
+            parent = {(ecx, ecy): None}
             while queue:
                 cx, cy, dist = queue.popleft()
                 if not self.in_bounds_cell(cx, cy):
@@ -735,12 +779,15 @@ class World:
                     nxt = (cx + ddx, cy + ddy)
                     if nxt not in seen:
                         seen.add(nxt)
+                        parent[nxt] = (cx, cy)
                         queue.append((nxt[0], nxt[1], dist + 1))
-            if found is None or found == (ecx, ecy):
+            if found is None:
                 continue
-            ax2 = (ecx + 0.5) * cell; ay2 = (ecy + 0.5) * cell
-            bx2 = (found[0] + 0.5) * cell; by2 = (found[1] + 0.5) * cell
-            barrier |= self._rasterize_segment(ax2, ay2, bx2, by2)
+            # Rasteriza o caminho inteiro ate o territorio (conexao solida)
+            cur = found
+            while cur is not None:
+                barrier.add(cur)
+                cur = parent.get(cur)
 
     def _reachable_local(self, wall: bytearray,
                           min_x: int, min_y: int,
@@ -808,7 +855,7 @@ class World:
         self._seal_diagonal_gaps(barrier, owner_id)
         self._bridge_endpoints(barrier, trail_points, owner_id)
 
-        pad = 10
+        pad = 14
         min_x = max(0, min(c[0] for c in barrier) - pad)
         min_y = max(0, min(c[1] for c in barrier) - pad)
         max_x = min(self.cols - 1, max(c[0] for c in barrier) + pad)
@@ -818,16 +865,9 @@ class World:
         if w <= 1 or h <= 1:
             return 0
 
-        cols = self.cols
-        play_full = np.frombuffer(self.playable, dtype=np.uint8).reshape(self.rows, self.cols)
-        playable_local = np.array(play_full[min_y:max_y + 1, min_x:max_x + 1], dtype=np.uint8, copy=True)
-        owner_local = np.zeros((h, w), dtype=np.uint8)
-        for ly, cy in enumerate(range(min_y, max_y + 1)):
-            base = cy * cols
-            row = self.grid[base + min_x: base + max_x + 1]
-            for lx, val in enumerate(row):
-                if val == owner_id:
-                    owner_local[ly, lx] = 1
+        playable_local = self._play_np[min_y:max_y + 1, min_x:max_x + 1].copy()
+        grid_slice = self._grid_np[min_y:max_y + 1, min_x:max_x + 1]
+        owner_local = (grid_slice == owner_id).astype(np.uint8)
 
         barrier_local = barrier_to_local(barrier, min_x, min_y, h, w)
         poly = closed_polygon(trail_points, eps=float(self.cell))
@@ -841,16 +881,46 @@ class World:
             origin_y=min_y,
             cell=float(self.cell),
         )
+        # Garante tinta em TODA a trilha (conexao com territorio antigo)
+        claim[barrier_local != 0] = 1
 
-        claimed = 0
-        ys, xs = np.nonzero(claim)
-        for ly, lx in zip(ys.tolist(), xs.tolist()):
-            cx = min_x + lx
-            cy = min_y + ly
-            i = cy * cols + cx
-            if self.grid[i] != owner_id and self.playable[i]:
-                self.set_owner_cell(cx, cy, owner_id)
-                claimed += 1
+        self.last_claimed_cells.clear()
+        apply_mask = (claim != 0) & (playable_local != 0) & (grid_slice != owner_id)
+        claimed = int(np.count_nonzero(apply_mask))
+        if claimed > 0:
+            c_ys, c_xs = np.nonzero(apply_mask)
+            self.last_claimed_cells.update(
+                zip((min_x + c_xs).tolist(), (min_y + c_ys).tolist())
+            )
+            old_vals = grid_slice[apply_mask]
+            vals, cnts = np.unique(old_vals, return_counts=True)
+            for ov, cnt in zip(vals.tolist(), cnts.tolist()):
+                self._counts[ov] = self._counts.get(ov, 0) - cnt
+            self._counts[owner_id] = self._counts.get(owner_id, 0) + claimed
+            grid_slice[apply_mask] = owner_id
+            self._mark_dirty(min_x, min_y, max_x, max_y)
+
+        # Auto-fill fiel ao Paper.io: fecha quaisquer lacunas internas
+        # completamente contidas no perímetro do território conquistado.
+        hole_res = find_enclosed_territory_holes(self._grid_np, self._play_np, owner_id)
+        if hole_res is not None:
+            enclosed, hx0, hy0 = hole_res
+            hh, hw = enclosed.shape
+            h_slice = self._grid_np[hy0:hy0 + hh, hx0:hx0 + hw]
+            extra = int(np.count_nonzero(enclosed))
+            if extra > 0:
+                e_ys, e_xs = np.nonzero(enclosed)
+                self.last_claimed_cells.update(
+                    zip((hx0 + e_xs).tolist(), (hy0 + e_ys).tolist())
+                )
+                old_vals = h_slice[enclosed]
+                vals, cnts = np.unique(old_vals, return_counts=True)
+                for ov, cnt in zip(vals.tolist(), cnts.tolist()):
+                    self._counts[ov] = self._counts.get(ov, 0) - cnt
+                self._counts[owner_id] = self._counts.get(owner_id, 0) + extra
+                h_slice[enclosed] = owner_id
+                self._mark_dirty(hx0, hy0, hx0 + hw - 1, hy0 + hh - 1)
+                claimed += extra
         return claimed
 
     def claim_polygon(self, points: List[Tuple[float, float]],

@@ -4,11 +4,14 @@
 # Não contém lógica de jogo, sprites (ver sprite_manager) ou áudio (ver audio.py).
 
 from __future__ import annotations
+import logging
 import os
 import pygame
 from typing import Dict
 
-_ROOT      = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+logger = logging.getLogger(__name__)
+
+_ROOT      = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 _FONTS_DIR = os.path.join(_ROOT, "assets", "fonts")
 
 
@@ -23,6 +26,7 @@ class Assets:
             ("title_sm", "Kenney Future.ttf",        36),
             ("body",     "Kenney Future Narrow.ttf", 28),
             ("small",    "Kenney Future Narrow.ttf", 18),
+            ("tag",      "Kenney Future Narrow.ttf", 15),
             ("tiny",     "Kenney Future Narrow.ttf", 14),
         ]
         for name, filename, size in specs:
@@ -31,9 +35,11 @@ class Assets:
                 if os.path.isfile(path):
                     self.fonts[name] = pygame.font.Font(path, size)
                 else:
+                    logger.warning("Assets: fonte não encontrada: %s", path)
                     self.fonts[name] = pygame.font.SysFont(
                         "Arial", size, bold=name.startswith("title"))
-            except Exception:
+            except (pygame.error, OSError) as exc:
+                logger.warning("Assets: erro ao carregar fonte %s — %s", path, exc)
                 self.fonts[name] = pygame.font.SysFont("Arial", size)
 
     def font(self, name: str) -> pygame.font.Font:

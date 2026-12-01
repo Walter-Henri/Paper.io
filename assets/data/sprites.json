@@ -3,8 +3,8 @@
   "_instrucoes": "Para adicionar um sprite: (1) coloque o PNG na pasta correta, (2) adicione uma entrada aqui, (3) use a chave no código via sprite_manager.get('sua.chave'). Nenhum outro arquivo precisa ser modificado.",
 
   "player.default": {
-    "descricao": "Sprite padrão do jogador (fallback procedural se ausente)",
-    "path": "assets/sprites/players/player_default.png",
+    "descricao": "Sprite padrão do jogador",
+    "path": "assets/sprites/players/player_default.svg",
     "scale": 1.0,
     "width": null,
     "height": null,
@@ -29,8 +29,8 @@
   },
 
   "bot.default": {
-    "descricao": "Sprite padrão dos bots adversários (fallback procedural se ausente)",
-    "path": "assets/sprites/bots/bot_default.png",
+    "descricao": "Sprite padrão dos bots adversários",
+    "path": "assets/sprites/bots/bot_default.svg",
     "scale": 1.0,
     "width": null,
     "height": null,
@@ -43,7 +43,7 @@
 
   "powerup.size_up": {
     "descricao": "Ícone do power-up Expansão (dobra tamanho)",
-    "path": "assets/sprites/powerups/size_up.png",
+    "path": "assets/sprites/powerups/size_up.svg",
     "scale": 1.0,
     "width": 32,
     "height": 32,
@@ -56,7 +56,7 @@
 
   "powerup.speed": {
     "descricao": "Ícone do power-up Turbo (dobra velocidade)",
-    "path": "assets/sprites/powerups/speed.png",
+    "path": "assets/sprites/powerups/speed.svg",
     "scale": 1.0,
     "width": 32,
     "height": 32,
@@ -69,7 +69,7 @@
 
   "powerup.bomb": {
     "descricao": "Ícone do power-up Bomba de Tinta (explosão circular)",
-    "path": "assets/sprites/powerups/bomb.png",
+    "path": "assets/sprites/powerups/bomb.svg",
     "scale": 1.0,
     "width": 32,
     "height": 32,
@@ -82,7 +82,7 @@
 
   "powerup.shield": {
     "descricao": "Ícone do power-up Escudo (imunidade temporária)",
-    "path": "assets/sprites/powerups/shield.png",
+    "path": "assets/sprites/powerups/shield.svg",
     "scale": 1.0,
     "width": 32,
     "height": 32,
@@ -95,7 +95,20 @@
 
   "powerup.eagle": {
     "descricao": "Ícone do power-up Visão de Águia (zoom out temporário)",
-    "path": "assets/sprites/powerups/eagle.png",
+    "path": "assets/sprites/powerups/eagle.svg",
+    "scale": 1.0,
+    "width": 32,
+    "height": 32,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "powerup"
+  },
+
+  "powerup.magnet": {
+    "descricao": "Ícone do power-up Ímã (atrai itens próximos e facilita fechar trilhas)",
+    "path": "assets/sprites/powerups/magnet.svg",
     "scale": 1.0,
     "width": 32,
     "height": 32,
@@ -158,6 +171,19 @@
     "categoria": "ui"
   },
 
+  "ui.btn_green_hover": {
+    "descricao": "Botão verde hover/selecionado da interface (Kenney UI Pack CC0)",
+    "path": "assets/sprites/ui_kenney/green/button_rectangle_depth_gloss.png",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "ui"
+  },
+
   "ui.btn_red": {
     "descricao": "Botão vermelho da interface (Kenney UI Pack CC0)",
     "path": "assets/sprites/ui_kenney/red/button_rectangle_depth_gradient.png",
@@ -184,9 +210,22 @@
     "categoria": "ui"
   },
 
+  "ui.btn_yellow_hover": {
+    "descricao": "Botão amarelo hover/selecionado da interface (Kenney UI Pack CC0)",
+    "path": "assets/sprites/ui_kenney/yellow/button_rectangle_depth_gloss.png",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "ui"
+  },
+
   "ui.star": {
-    "descricao": "Ícone de estrela para ranking (Kenney UI Pack CC0)",
-    "path": "assets/sprites/ui_kenney/star.png",
+    "descricao": "Ícone de estrela para ranking e vitória",
+    "path": "assets/sprites/ui_kenney/star.svg",
     "scale": 1.0,
     "width": 32,
     "height": 32,

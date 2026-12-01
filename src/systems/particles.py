@@ -4,10 +4,13 @@
 # Não contém lógica de jogo, colisão ou comportamento de entidades.
 
 from __future__ import annotations
-from typing import List, Tuple
+from collections import deque
+from typing import Deque, List, Tuple
 import random
 import math
 import pygame
+
+from src.config.game_config import SCREEN_WIDTH, SCREEN_HEIGHT
 
 
 class Particle:
@@ -35,24 +38,35 @@ class Particle:
         return self.life > 0
 
     def draw(self, surface: pygame.Surface, ox: float, oy: float) -> None:
-        t  = max(0.0, self.life / self.max_life)
-        s  = max(1, int(self.size * (0.4 + 0.6 * t)))
         sx = int(self.x - ox)
         sy = int(self.y - oy)
+        if sx < -12 or sx > SCREEN_WIDTH + 12 or sy < -12 or sy > SCREEN_HEIGHT + 12:
+            return
+        t = max(0.0, self.life / self.max_life)
+        s = max(1, int(self.size * (0.4 + 0.6 * t)))
         pygame.draw.circle(surface, self.color, (sx, sy), s)
 
 
 class ParticleSystem:
     def __init__(self, max_particles: int = 800):
-        self.particles: List[Particle] = []
         self.max_particles = max_particles
+        self.particles: Deque[Particle] = deque(maxlen=max_particles)
+        self.rings: Deque[dict] = deque(maxlen=24)
 
     def clear(self) -> None:
         self.particles.clear()
+        self.rings.clear()
+
+    def emit_ring(self, x: float, y: float,
+                  color: Tuple[int, int, int],
+                  max_radius: float = 48.0,
+                  life: float = 0.35) -> None:
+        self.rings.append({
+            "x": x, "y": y, "color": color,
+            "max_r": max_radius, "life": life, "max_life": life,
+        })
 
     def _add(self, p: Particle) -> None:
-        if len(self.particles) >= self.max_particles:
-            self.particles.pop(0)
         self.particles.append(p)
 
     def emit_burst(self, x: float, y: float,
@@ -85,13 +99,36 @@ class ParticleSystem:
 
     def emit_death(self, x: float, y: float,
                    color: Tuple[int, int, int]) -> None:
-        self.emit_burst(x, y, color,          count=35, speed=180, life=0.85)
+        self.emit_burst(x, y, color,           count=35, speed=180, life=0.85)
         self.emit_burst(x, y, (255, 255, 255), count=12, speed=100, life=0.5)
 
     def update(self, dt: float) -> None:
-        self.particles = [p for p in self.particles if p.update(dt)]
+        if self.particles:
+            for _ in range(len(self.particles)):
+                p = self.particles.popleft()
+                if p.update(dt):
+                    self.particles.append(p)
+        if self.rings:
+            for _ in range(len(self.rings)):
+                r = self.rings.popleft()
+                r["life"] -= dt
+                if r["life"] > 0:
+                    self.rings.append(r)
 
     def draw(self, surface: pygame.Surface,
              ox: float, oy: float) -> None:
+        if self.rings:
+            for rg in self.rings:
+                sx = int(rg["x"] - ox)
+                sy = int(rg["y"] - oy)
+                mr = int(rg["max_r"])
+                if sx < -mr or sx > SCREEN_WIDTH + mr or sy < -mr or sy > SCREEN_HEIGHT + mr:
+                    continue
+                t = 1.0 - (rg["life"] / rg["max_life"])
+                rad = max(4, int(rg["max_r"] * t))
+                w = max(1, int(3 * (1.0 - t)))
+                pygame.draw.circle(surface, rg["color"], (sx, sy), rad, w)
+        if not self.particles:
+            return
         for p in self.particles:
             p.draw(surface, ox, oy)

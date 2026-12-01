@@ -1,27 +1,20 @@
 """
 territory_fill.py — preenchimento de territorio (PAPERWORLDS)
 
-Camada isolada: so processa mascaras/grade. Pygame nao entra aqui.
+Algoritmo Paper.io (retorno a base):
+  parede = trilha (espessada) + territorio proprio + nao-jogavel
+  flood exterior a partir da borda do bbox
+  celulas inalcancaveis + trilha = conquista
+  fechamento de buracos de 1 celula (varias passagens)
 
-Biblioteca escolhida: NumPy (ja no projeto).
-- OpenCV: pesado demais para uma mascara de ownership.
-- Shapely: bom em vetor continuo; a grade do jogo e discreta.
-- Pillow: fill de imagem, sem integracao natural com grid de donos.
-- NumPy: mascaras locais, scanline e flood vetorizaveis, pouca RAM.
-
-Algoritmo (Paper.io):
-1. Raster da trilha (barreira) ja vem pronta do World.
-2. Parede local = nao-jogavel | barreira | territorio do dono no bbox.
-3. Flood exterior 4-conectado a partir da borda do bbox.
-4. Celulas jogaveis inalcancaveis e ainda nao do dono = conquista.
-5. Scanline do poligono da trilha como uniao (cobre falhas de ponte).
-6. Fechamento morfologico de buracos de 1 celula.
+A trilha e sempre pintada, garantindo conexao visual e de grade
+com o territorio ja conquistado.
 """
 
 from __future__ import annotations
 
 from collections import deque
-from typing import Iterable, List, Sequence, Set, Tuple
+from typing import Iterable, List, Sequence, Tuple
 
 import numpy as np
 
@@ -35,7 +28,7 @@ def closed_polygon(points: Sequence[Point], eps: float = 1.0) -> List[Point]:
     poly = list(points)
     x0, y0 = poly[0]
     x1, y1 = poly[-1]
-    if (x0 - x1) * (x0 - x1) + (y0 - y1) * (y0 - y1) > eps * eps:
+    if (x0 - x1) ** 2 + (y0 - y1) ** 2 > eps * eps:
         poly.append(poly[0])
     else:
         poly[-1] = poly[0]
@@ -43,14 +36,8 @@ def closed_polygon(points: Sequence[Point], eps: float = 1.0) -> List[Point]:
 
 
 def scanline_fill_local(
-    h: int,
-    w: int,
-    origin_x: int,
-    origin_y: int,
-    cell: float,
-    poly: Sequence[Point],
+    h: int, w: int, origin_x: int, origin_y: int, cell: float, poly: Sequence[Point],
 ) -> np.ndarray:
-    """Mascara uint8 (h,w) com 1 no interior do poligono (even-odd), coords globais de celula."""
     mask = np.zeros((h, w), dtype=np.uint8)
     if len(poly) < 3:
         return mask
@@ -85,43 +72,111 @@ def scanline_fill_local(
 
 
 def flood_exterior_local(wall: np.ndarray) -> np.ndarray:
-    """
-    wall: uint8 (h,w) — 1 = bloqueado.
-    Retorna reach uint8: 1 = alcancavel a partir da borda (exterior).
-    """
+    """Flood-fill 4-conectado por scanlines a partir das bordas da janela."""
     h, w = wall.shape
-    reach = np.zeros((h, w), dtype=np.uint8)
+    if h == 0 or w == 0:
+        return np.zeros((h, w), dtype=np.uint8)
+    w_list = wall.tolist()
+    r_list = [[0] * w for _ in range(h)]
     q: deque = deque()
 
-    def push(y: int, x: int) -> None:
-        if x < 0 or y < 0 or x >= w or y >= h:
-            return
-        if wall[y, x] or reach[y, x]:
-            return
-        reach[y, x] = 1
-        q.append((y, x))
-
     for x in range(w):
-        push(0, x)
-        push(h - 1, x)
-    for y in range(h):
-        push(y, 0)
-        push(y, w - 1)
+        if not w_list[0][x]:
+            q.append((0, x))
+        if h > 1 and not w_list[h - 1][x]:
+            q.append((h - 1, x))
+    for y in range(1, h - 1):
+        if not w_list[y][0]:
+            q.append((y, 0))
+        if w > 1 and not w_list[y][w - 1]:
+            q.append((y, w - 1))
 
     while q:
         y, x = q.popleft()
-        push(y + 1, x)
-        push(y - 1, x)
-        push(y, x + 1)
-        push(y, x - 1)
-    return reach
+        if r_list[y][x] or w_list[y][x]:
+            continue
+        row_w = w_list[y]
+        row_r = r_list[y]
+        lx = x
+        while lx > 0 and not row_w[lx - 1] and not row_r[lx - 1]:
+            lx -= 1
+        rx = x
+        while rx + 1 < w and not row_w[rx + 1] and not row_r[rx + 1]:
+            rx += 1
+        row_r[lx:rx + 1] = [1] * (rx - lx + 1)
+
+        if y > 0:
+            up_w = w_list[y - 1]
+            up_r = r_list[y - 1]
+            in_span = False
+            for cx in range(lx, rx + 1):
+                if not up_w[cx] and not up_r[cx]:
+                    if not in_span:
+                        q.append((y - 1, cx))
+                        in_span = True
+                else:
+                    in_span = False
+        if y + 1 < h:
+            dn_w = w_list[y + 1]
+            dn_r = r_list[y + 1]
+            in_span = False
+            for cx in range(lx, rx + 1):
+                if not dn_w[cx] and not dn_r[cx]:
+                    if not in_span:
+                        q.append((y + 1, cx))
+                        in_span = True
+                else:
+                    in_span = False
+
+    return np.asarray(r_list, dtype=np.uint8)
+
+
+def find_enclosed_territory_holes(
+    grid_np: np.ndarray,
+    play_np: np.ndarray,
+    owner_id: int,
+) -> Tuple[np.ndarray, int, int] | None:
+    """
+    Identifica todas as lacunas/buracos internos completamente cercados pelo
+    território de `owner_id` (comportamento fiel ao Paper.io original).
+    Retorna (mascara_booleana_local, x0, y0) ou None se não houver território.
+    """
+    ys, xs = np.nonzero(grid_np == owner_id)
+    if ys.size == 0:
+        return None
+    x0 = int(xs.min())
+    y0 = int(ys.min())
+    x1 = int(xs.max())
+    y1 = int(ys.max())
+    w = x1 - x0 + 1
+    h = y1 - y0 + 1
+    if w < 3 or h < 3:
+        return None
+
+    # Borda externa de 1 célula livre ao redor da bbox garante entrada do flood exterior
+    padded_wall = np.zeros((h + 2, w + 2), dtype=np.uint8)
+    g_slice = grid_np[y0:y1 + 1, x0:x1 + 1]
+    p_slice = play_np[y0:y1 + 1, x0:x1 + 1]
+    padded_wall[1:-1, 1:-1] = ((g_slice == owner_id) | (p_slice == 0)).astype(np.uint8)
+
+    reach = flood_exterior_local(padded_wall)[1:-1, 1:-1]
+    enclosed = (reach == 0) & (g_slice != owner_id) & (p_slice != 0)
+    if not np.any(enclosed):
+        return None
+    return enclosed, x0, y0
+
+
+def thicken_barrier_local(barrier: np.ndarray) -> np.ndarray:
+    """Espessa a barreira 1 celula em 4 direcoes (evita vazamento diagonal)."""
+    out = barrier.copy()
+    out[1:, :] |= barrier[:-1, :]
+    out[:-1, :] |= barrier[1:, :]
+    out[:, 1:] |= barrier[:, :-1]
+    out[:, :-1] |= barrier[:, 1:]
+    return out
 
 
 def fill_one_cell_holes(owner_mask: np.ndarray, playable: np.ndarray) -> np.ndarray:
-    """Marca celulas jogaveis vazias cercadas por >=3 vizinhos dono (4-conexos)."""
-    h, w = owner_mask.shape
-    extra = np.zeros((h, w), dtype=np.uint8)
-    # Vizinhanca por shift
     up = np.zeros_like(owner_mask)
     down = np.zeros_like(owner_mask)
     left = np.zeros_like(owner_mask)
@@ -132,8 +187,7 @@ def fill_one_cell_holes(owner_mask: np.ndarray, playable: np.ndarray) -> np.ndar
     right[:, :-1] = owner_mask[:, 1:]
     neigh = up.astype(np.int16) + down + left + right
     empty = (playable != 0) & (owner_mask == 0)
-    extra[empty & (neigh >= 3)] = 1
-    return extra
+    return ((empty) & (neigh >= 3)).astype(np.uint8)
 
 
 def compute_claim_mask(
@@ -147,75 +201,79 @@ def compute_claim_mask(
     cell: float,
 ) -> np.ndarray:
     """
-    playable/owner/barrier_local: uint8 (h,w) na janela do bbox.
-    owner: 1 se ja e do jogador.
-    Retorna claim uint8: 1 = deve virar do dono.
+    claim = interior fechado pela trilha+territorio proprio, unido a trilha.
+    Garante que a trilha conecte o novo bloco ao territorio existente.
     """
-    h, w = playable.shape
-    # Parede do flood: nao jogavel, trilha, territorio proprio
-    wall = np.zeros((h, w), dtype=np.uint8)
+    # Barreira solida
+    barrier = thicken_barrier_local(barrier_local)
+
+    wall = np.zeros_like(playable)
     wall[playable == 0] = 1
-    wall[barrier_local != 0] = 1
+    wall[barrier != 0] = 1
     wall[owner != 0] = 1
 
     reach = flood_exterior_local(wall)
-    # Interior pelo flood: jogavel, nao alcancavel, nao dono
     by_flood = (playable != 0) & (reach == 0) & (owner == 0)
 
-    scan = scanline_fill_local(h, w, origin_x, origin_y, cell, poly)
-    by_scan = (playable != 0) & (scan != 0) & (owner == 0)
+    # Scanline so como reforco em loops auto-fechados (sem territorio no bbox)
+    has_own = bool(owner.any())
+    if has_own:
+        by_scan = np.zeros_like(playable)
+    else:
+        scan = scanline_fill_local(
+            playable.shape[0], playable.shape[1],
+            origin_x, origin_y, cell, poly,
+        )
+        by_scan = (playable != 0) & (scan != 0) & (owner == 0)
 
-    claim = np.zeros((h, w), dtype=np.uint8)
-    claim[by_flood | by_scan] = 1
-    # Trilha sempre pinta
-    claim[barrier_local != 0] = 1
-    claim[playable == 0] = 0
+    # Importante: mascara precisa ser bool — uint8 vira indexacao inteira no NumPy
+    fill_mask = by_flood | (by_scan.astype(bool))
+    claim = np.zeros_like(playable)
+    claim[fill_mask] = 1
 
-    # Buracos de 1 celula dentro da area recem-marcada
+    # Trilha SEMPRE vira do dono (conexao com territorio antigo)
+    trail_mask = (barrier != 0) & (playable != 0) & (owner == 0)
+    claim[trail_mask] = 1
+
+    # Fecha buracos internos (ate 4 passagens)
     tentative = owner.copy()
     tentative[claim != 0] = 1
-    holes = fill_one_cell_holes(tentative, playable)
-    claim[holes != 0] = 1
-    claim[owner != 0] = 0  # nao recontar dono
+    for _ in range(4):
+        holes = fill_one_cell_holes(tentative, playable)
+        if not holes.any():
+            break
+        hm = holes.astype(bool)
+        claim[hm] = 1
+        tentative[hm] = 1
+
+    claim[owner != 0] = 0
     claim[playable == 0] = 0
     return claim
 
 
 def barrier_to_local(
-    barrier: Iterable[Cell],
-    min_x: int,
-    min_y: int,
-    h: int,
-    w: int,
+    barrier: Iterable[Cell], min_x: int, min_y: int, h: int, w: int,
 ) -> np.ndarray:
     local = np.zeros((h, w), dtype=np.uint8)
     for cx, cy in barrier:
-        lx = cx - min_x
-        ly = cy - min_y
+        lx, ly = cx - min_x, cy - min_y
         if 0 <= lx < w and 0 <= ly < h:
             local[ly, lx] = 1
     return local
 
 
 def polygon_mask_world(
-    cols: int,
-    rows: int,
-    cell: float,
-    poly: Sequence[Point],
+    cols: int, rows: int, cell: float, poly: Sequence[Point],
 ) -> Tuple[np.ndarray, int]:
-    """Mascara completa (rows, cols) para arena do estado — otimiza carregamento."""
     poly_c = closed_polygon(poly)
     mask = scanline_fill_local(rows, cols, 0, 0, cell, poly_c)
-    # Garante borda do poligono (scanline pode falhar na aresta)
-    # Raster grossa dos segmentos em celulas
     n = len(poly_c)
-    for i in range(n - 1):
+    for i in range(max(0, n - 1)):
         x0, y0 = poly_c[i]
         x1, y1 = poly_c[i + 1]
         cx0, cy0 = int(x0 // cell), int(y0 // cell)
         cx1, cy1 = int(x1 // cell), int(y1 // cell)
-        dx = abs(cx1 - cx0)
-        dy = abs(cy1 - cy0)
+        dx, dy = abs(cx1 - cx0), abs(cy1 - cy0)
         sx = 1 if cx0 < cx1 else -1
         sy = 1 if cy0 < cy1 else -1
         err = dx - dy
@@ -232,5 +290,4 @@ def polygon_mask_world(
             if e2 < dx:
                 err += dx
                 y += sy
-    count = int(mask.sum())
-    return mask, count
+    return mask, int(mask.sum())

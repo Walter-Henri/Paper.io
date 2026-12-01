@@ -6,36 +6,86 @@
 from __future__ import annotations
 import random
 import math
+from typing import Dict, Optional
 import pygame
 
 from src.config.game_config import (
     SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW, GREEN, SKINS, GAME_VERSION,
 )
+from src.systems.sprite_manager import sprite_manager
 
+
+def _draw_kenney_button(surface: pygame.Surface, rect: pygame.Rect,
+                        normal_key: str, hover_key: str,
+                        hovered: bool,
+                        tint: Optional[tuple[int, int, int]] = None) -> bool:
+    """Desenha botão usando sprite real Kenney UI Pack quando disponível."""
+    key = hover_key if hovered else normal_key
+    if not sprite_manager.is_real(key):
+        return False
+    if tint is not None:
+        surf = sprite_manager.get_tinted(key, tint, rect.width, rect.height)
+    else:
+        surf = sprite_manager.get_scaled(key, rect.width, rect.height)
+    surface.blit(surf, rect.topleft)
+    return True
 
 
 # Menu Principal
 class MainMenu:
-    def __init__(self, assets):
+    def __init__(self, assets, audio=None):
         self.assets     = assets
+        self.audio      = audio
         self.show_help  = False
         self._pulse     = 0.0
-        self._particles = [
-            {
-                "x":    random.uniform(0, SCREEN_WIDTH),
-                "y":    random.uniform(0, SCREEN_HEIGHT),
-                "vx":   random.uniform(-18, 18),
-                "vy":   random.uniform(-18, 18),
-                "r":    random.randint(3, 8),
-                "color":SKINS[i % len(SKINS)]["primary"],
-                "alpha":random.randint(35, 100),
-            }
-            for i in range(55)
-        ]
+        self._particles = []
+        for i in range(55):
+            r = random.randint(3, 8)
+            color = SKINS[i % len(SKINS)]["primary"]
+            alpha = random.randint(35, 100)
+            ps = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
+            pygame.draw.circle(ps, (*color, alpha), (r, r), r)
+            self._particles.append({
+                "x": random.uniform(0, SCREEN_WIDTH),
+                "y": random.uniform(0, SCREEN_HEIGHT),
+                "vx": random.uniform(-18, 18),
+                "vy": random.uniform(-18, 18),
+                "surf": ps,
+            })
         self._selected  = 0
         self._options   = ["Jogar", "Tela Cheia", "Como Jogar", "Sair"]
         self.fullscreen = False
         self._btn_rects = []
+
+        # Cache estático do fundo + grade + textos fixos
+        self._bg_surf = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        self._bg_surf.fill((18, 20, 30))
+        for i in range(10):
+            sh = 18 + i * 2
+            pygame.draw.rect(
+                self._bg_surf, (sh, sh + 3, sh + 9),
+                (0, i * (SCREEN_HEIGHT // 10), SCREEN_WIDTH, SCREEN_HEIGHT // 10 + 2),
+            )
+        for x in range(0, SCREEN_WIDTH, 44):
+            pygame.draw.line(self._bg_surf, (28, 32, 46), (x, 0), (x, SCREEN_HEIGHT))
+        for y in range(0, SCREEN_HEIGHT, 44):
+            pygame.draw.line(self._bg_surf, (28, 32, 46), (0, y), (SCREEN_WIDTH, y))
+
+        self._title_shadow = self.assets.font("title").render("PAPERWORLDS", True, (20, 15, 5))
+        self._sub_surf = self.assets.font("small").render(
+            "Estados do Brasil  ·  Python  ·  Pygame  ·  27 mapas",
+            True, (145, 158, 185),
+        )
+        self._ver_surf = self.assets.font("tiny").render(
+            f"versão {GAME_VERSION}", True, (170, 190, 220),
+        )
+        self._hint_surf = self.assets.font("tiny").render(
+            "Setas / WASD  ·  Enter para confirmar  ·  M mute", True, (100, 110, 130),
+        )
+        self._btn_shadow = pygame.Surface((296, 64), pygame.SRCALPHA)
+        pygame.draw.rect(self._btn_shadow, (0, 0, 0, 80), self._btn_shadow.get_rect(), border_radius=14)
+        self._label_cache: Dict[tuple, pygame.Surface] = {}
+        self._help_panel: Optional[pygame.Surface] = None
 
     def update(self, dt: float) -> None:
         self._pulse += dt * 2.2
@@ -47,17 +97,25 @@ class MainMenu:
         if self.show_help:
             if event.type in (pygame.KEYDOWN, pygame.MOUSEBUTTONDOWN):
                 self.show_help = False
+                if self.audio:
+                    self.audio.play("click2")
             return ""
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_UP, pygame.K_w):
                 self._selected = (self._selected - 1) % len(self._options)
+                if self.audio:
+                    self.audio.play("tap")
             elif event.key in (pygame.K_DOWN, pygame.K_s):
                 self._selected = (self._selected + 1) % len(self._options)
+                if self.audio:
+                    self.audio.play("tap")
             elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
                 return self._activate(self._selected)
         if event.type == pygame.MOUSEMOTION:
             for i, r in enumerate(self._btn_rects):
                 if r.collidepoint(event.pos):
+                    if self._selected != i and self.audio:
+                        self.audio.play("tap2")
                     self._selected = i
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             for i, r in enumerate(self._btn_rects):
@@ -70,204 +128,244 @@ class MainMenu:
         if opt == "Jogar":        return "play"
         if opt == "Sair":         return "quit"
         if opt == "Tela Cheia":   return "fullscreen"
-        if opt == "Como Jogar":   self.show_help = True
+        if opt == "Como Jogar":
+            if self.audio:
+                self.audio.play("click")
+            self.show_help = True
         return ""
 
     def draw(self, surface: pygame.Surface) -> None:
-        surface.fill((18, 20, 30))
-        for i in range(10):
-            sh = 18 + i*2
-            pygame.draw.rect(surface, (sh, sh+3, sh+9),
-                             (0, i*(SCREEN_HEIGHT//10), SCREEN_WIDTH, SCREEN_HEIGHT//10+2))
-        for x in range(0, SCREEN_WIDTH, 44):
-            pygame.draw.line(surface, (28,32,46),(x,0),(x,SCREEN_HEIGHT))
-        for y in range(0, SCREEN_HEIGHT, 44):
-            pygame.draw.line(surface, (28,32,46),(0,y),(SCREEN_WIDTH,y))
+        surface.blit(self._bg_surf, (0, 0))
         for p in self._particles:
-            ps = pygame.Surface((p["r"]*2, p["r"]*2), pygame.SRCALPHA)
-            pygame.draw.circle(ps, (*p["color"],p["alpha"]), (p["r"],p["r"]), p["r"])
-            surface.blit(ps, (int(p["x"]), int(p["y"])))
+            surface.blit(p["surf"], (int(p["x"]), int(p["y"])))
         if self.show_help:
             self._draw_help(surface)
             self._btn_rects = []
             return
-        t  = math.sin(self._pulse)*0.5+0.5
-        tc = (int(60+180*t), int(130+80*(1-t)), int(220+35*t))
-        font_title = self.assets.font("title")
-        title  = font_title.render("PAPERWORLDS", True, tc)
-        shadow = font_title.render("PAPERWORLDS", True, (20,15,5))
-        tr = title.get_rect(center=(SCREEN_WIDTH//2, 148))
-        surface.blit(shadow, (tr.x+3, tr.y+3))
-        surface.blit(title,  tr)
-        sub = self.assets.font("small").render(
-            "Estados do Brasil  ·  Python  ·  Pygame  ·  27 mapas",
-            True, (145,158,185))
-        surface.blit(sub, sub.get_rect(center=(SCREEN_WIDTH//2, 200)))
-        ver = self.assets.font("tiny").render(
-            f"versão {GAME_VERSION}", True, (170, 190, 220))
-        surface.blit(ver, ver.get_rect(center=(SCREEN_WIDTH//2, 228)))
+        t  = math.sin(self._pulse) * 0.5 + 0.5
+        tc = (int(60 + 180 * t), int(130 + 80 * (1 - t)), int(220 + 35 * t))
+        title = self.assets.font("title").render("PAPERWORLDS", True, tc)
+        tr = title.get_rect(center=(SCREEN_WIDTH // 2, 148))
+        surface.blit(self._title_shadow, (tr.x + 3, tr.y + 3))
+        surface.blit(title, tr)
+        surface.blit(self._sub_surf, self._sub_surf.get_rect(center=(SCREEN_WIDTH // 2, 200)))
+        surface.blit(self._ver_surf, self._ver_surf.get_rect(center=(SCREEN_WIDTH // 2, 228)))
+
         self._btn_rects = []
-        btn_colors = {
-            "Jogar":      ((30,150,70),  (50,200,100)),
-            "Tela Cheia": ((40,90,140),  (70,140,200)),
-            "Como Jogar": ((50,90,160),  (80,130,210)),
-            "Sair":       ((150,40,40),  (200,60,60)),
+        btn_styles = {
+            "Jogar":      ("ui.btn_green",  "ui.btn_green_hover",  None,            (30, 150, 70),  (50, 200, 100)),
+            "Tela Cheia": ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
+            "Como Jogar": ("ui.btn_yellow", "ui.btn_yellow_hover", None,            (50, 90, 160),  (80, 130, 210)),
+            "Sair":       ("ui.btn_yellow", "ui.btn_yellow_hover", (255, 130, 130), (150, 40, 40),  (200, 60, 60)),
         }
         mouse = pygame.mouse.get_pos()
         for i, opt in enumerate(self._options):
-            cy  = 318 + i*80
-            box = pygame.Rect(0,0,290,58)
-            box.center = (SCREEN_WIDTH//2, cy)
+            cy  = 318 + i * 80
+            box = pygame.Rect(0, 0, 290, 58)
+            box.center = (SCREEN_WIDTH // 2, cy)
             self._btn_rects.append(box)
             hov = box.collidepoint(mouse) or i == self._selected
-            norm, hi = btn_colors[opt]
-            bg_col = hi if hov else norm
-            bd_col = tuple(min(255,c+70) for c in bg_col)
-            sh = box.inflate(6,6)
-            ss = pygame.Surface((sh.width,sh.height),pygame.SRCALPHA)
-            pygame.draw.rect(ss,(0,0,0,80),ss.get_rect(),border_radius=14)
-            surface.blit(ss,sh.topleft)
-            pygame.draw.rect(surface, bg_col, box, border_radius=12)
-            pygame.draw.rect(surface, bd_col, box, 3 if hov else 2, border_radius=12)
-            label = "Tela Cheia: ON" if self.fullscreen else "Tela Cheia: OFF"
-            text = label if opt == "Tela Cheia" else opt
-            lbl = self.assets.font("body").render(text,True,YELLOW if hov else WHITE)
-            surface.blit(lbl, lbl.get_rect(center=box.center))
-        hint = self.assets.font("tiny").render(
-            "Setas / WASD  ·  Enter para confirmar  ·  M mute", True, (100,110,130))
-        surface.blit(hint, hint.get_rect(center=(SCREEN_WIDTH//2, SCREEN_HEIGHT-36)))
+            nkey, hkey, tint, norm, hi = btn_styles[opt]
+            surface.blit(self._btn_shadow, (box.x - 3, box.y - 3))
+            if not _draw_kenney_button(surface, box, nkey, hkey, hov, tint=tint):
+                bg_col = hi if hov else norm
+                bd_col = tuple(min(255, c + 70) for c in bg_col)
+                pygame.draw.rect(surface, bg_col, box, border_radius=12)
+                pygame.draw.rect(surface, bd_col, box, 3 if hov else 2, border_radius=12)
+
+            label = ("Tela Cheia: ON" if self.fullscreen else "Tela Cheia: OFF") if opt == "Tela Cheia" else opt
+            col = YELLOW if hov else WHITE
+            lkey = (label, col)
+            lbl = self._label_cache.get(lkey)
+            if lbl is None:
+                lbl = self.assets.font("body").render(label, True, col)
+                self._label_cache[lkey] = lbl
+            # Sombra leve no texto para legibilidade sobre sprites claros
+            skey = (label, (15, 20, 30))
+            slbl = self._label_cache.get(skey)
+            if slbl is None:
+                slbl = self.assets.font("body").render(label, True, (15, 20, 30))
+                self._label_cache[skey] = slbl
+            lr = lbl.get_rect(center=(box.centerx, box.centery - 2))
+            surface.blit(slbl, (lr.x + 1, lr.y + 2))
+            surface.blit(lbl, lr)
+        surface.blit(self._hint_surf, self._hint_surf.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 36)))
 
     def _draw_help(self, surface: pygame.Surface) -> None:
-        pw, ph = 640, 460
-        px = SCREEN_WIDTH//2  - pw//2
-        py = SCREEN_HEIGHT//2 - ph//2
-        panel = pygame.Surface((pw,ph),pygame.SRCALPHA)
-        panel.fill((14,16,26,230))
-        surface.blit(panel,(px,py))
-        pygame.draw.rect(surface,(60,80,150),(px,py,pw,ph),2,border_radius=10)
-        lines = [
-            ("COMO JOGAR",True,YELLOW),("",False,WHITE),
-            ("Mova com Setas ou WASD",False,WHITE),
-            ("Saia do território para traçar uma trilha",False,WHITE),
-            ("Feche o loop para conquistar a área",False,WHITE),
-            ("Corte a trilha inimiga para eliminá-los",False,WHITE),
-            ("O território do eliminado passa para quem cortou",False,WHITE),
-            ("NÃO deixe ninguém cortar SUA trilha",False,(255,120,80)),
-            ("",False,WHITE),
-            ("Power-ups coletáveis:",True,(200,200,255)),
-            ("✦ EXPANSÃO — dobra tamanho por 4s",False,(255,165,0)),
-            ("▶ TURBO — dobra velocidade por 3s",False,(0,220,255)),
-            ("● BOMBA — explosão de tinta ao redor",False,(255,80,80)),
-            ("◈ ESCUDO — imunidade por 3s",False,(100,255,100)),
-            ("◉ VISÃO — zoom out por 5s",False,(200,150,255)),
-            ("",False,WHITE),
-            ("4+ eliminações → PREDADOR + minimapa",False,(255,200,80)),
-            ("",False,WHITE),
-            ("Clique ou ESC para voltar",False,(140,140,160)),
-        ]
-        y = py+22
-        for text,big,color in lines:
-            if not text:
-                y+=16; continue
-            font = self.assets.font("body") if big else self.assets.font("small")
-            surf = font.render(text,True,color)
-            surface.blit(surf, surf.get_rect(center=(SCREEN_WIDTH//2,y)))
-            y += 34 if big else 26
+        pw, ph = 700, 560
+        px = SCREEN_WIDTH // 2 - pw // 2
+        py = SCREEN_HEIGHT // 2 - ph // 2
+        if self._help_panel is None:
+            panel = pygame.Surface((pw, ph), pygame.SRCALPHA)
+            panel.fill((14, 16, 26, 240))
+            pygame.draw.rect(panel, (60, 80, 150), (0, 0, pw, ph), 2, border_radius=10)
+            lines = [
+                ("COMO JOGAR", True, YELLOW, None),
+                ("Mova com Setas ou WASD  ·  Saia da base para traçar trilha", False, WHITE, None),
+                ("Volte à sua área ou feche o loop para conquistar território", False, WHITE, None),
+                ("Corte trilhas inimigas ou engula rivais na nova área fechada", False, WHITE, None),
+                ("NÃO deixe ninguém cortar SUA trilha (você tem 4 vidas)", False, (255, 120, 80), None),
+                ("", False, WHITE, None),
+                ("VITÓRIA E DERROTA", True, (120, 235, 150), None),
+                ("Vitória: conquiste >= 99,5% do estado OU elimine todos os bots", False, (180, 255, 190), None),
+                ("Derrota: perca as 4 vidas ou fique sem espaço para renascer", False, (255, 150, 140), None),
+                ("Progresso: veja % no topo, Ranking (#1) e Minimapa", False, (160, 195, 235), None),
+                ("", False, WHITE, None),
+                ("POWER-UPS COLETÁVEIS", True, (200, 200, 255), None),
+                ("EXPANSÃO — dobra tamanho e alcance de corte por 4s", False, (255, 165, 0), "powerup.size_up"),
+                ("TURBO — dobra velocidade por 3s", False, (0, 220, 255), "powerup.speed"),
+                ("BOMBA — explosão de tinta ao redor", False, (255, 80, 80), "powerup.bomb"),
+                ("ESCUDO — imunidade contra trilhas por 3s", False, (100, 255, 100), "powerup.shield"),
+                ("VISÃO — zoom afastado do mapa por 5s", False, (200, 150, 255), "powerup.eagle"),
+                ("ÍMÃ — atrai itens e facilita fechar trilhas por 5s", False, (255, 110, 220), "powerup.magnet"),
+                ("", False, WHITE, None),
+                ("Clique ou pressione qualquer tecla para voltar", False, (140, 140, 160), None),
+            ]
+            y = 26
+            for text, big, color, icon_key in lines:
+                if not text:
+                    y += 10
+                    continue
+                font = self.assets.font("body") if big else self.assets.font("small")
+                surf = font.render(text, True, color)
+                rect = surf.get_rect(center=(pw // 2 + (12 if icon_key else 0), y))
+                if icon_key and sprite_manager.is_real(icon_key):
+                    icon = sprite_manager.get_scaled(icon_key, 20, 20)
+                    panel.blit(icon, (rect.x - 26, rect.centery - 10))
+                panel.blit(surf, rect)
+                y += 32 if big else 23
+            self._help_panel = panel
+        surface.blit(self._help_panel, (px, py))
 
 
 # Seleção de Skin
 class SkinSelect:
-    def __init__(self, assets):
+    def __init__(self, assets, audio=None):
         self.assets      = assets
+        self.audio       = audio
         self.selected    = 0
         self._card_rects = []
         self._pulse      = 0.0
 
+        self._bg_surf = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+        self._bg_surf.fill((14, 16, 26))
+        for x in range(0, SCREEN_WIDTH, 44):
+            pygame.draw.line(self._bg_surf, (22, 25, 36), (x, 0), (x, SCREEN_HEIGHT))
+        for y in range(0, SCREEN_HEIGHT, 44):
+            pygame.draw.line(self._bg_surf, (22, 25, 36), (0, y), (SCREEN_WIDTH, y))
+
+        self._title_surf = self.assets.font("title_sm").render("Escolha seu Personagem", True, YELLOW)
+        self._hint_surf = self.assets.font("tiny").render(
+            "Setas para navegar  ·  Enter ou clique duplo para confirmar  ·  ESC para voltar",
+            True, (110, 115, 140),
+        )
+        self._badge_surf = self.assets.font("tiny").render("✔ SELECIONADO", True, (100, 255, 120))
+        self._card_shadow = pygame.Surface((144, 166), pygame.SRCALPHA)
+        pygame.draw.rect(self._card_shadow, (0, 0, 0, 90), self._card_shadow.get_rect(), border_radius=14)
+        self._glow_layers = [
+            pygame.Surface((136 + w * 4, 158 + w * 4), pygame.SRCALPHA)
+            for w in range(4, 0, -1)
+        ]
+        self._name_cache = {
+            (i, sel): self.assets.font("small").render(
+                skin["name"], True, YELLOW if sel else WHITE
+            )
+            for i, skin in enumerate(SKINS)
+            for sel in (False, True)
+        }
+
+    def update(self, dt: float) -> None:
+        self._pulse += dt * 2.4
+
     def handle_event(self, event: pygame.event.Event) -> str:
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_LEFT,  pygame.K_a): self.selected=(self.selected-1)%len(SKINS)
-            if event.key in (pygame.K_RIGHT, pygame.K_d): self.selected=(self.selected+1)%len(SKINS)
-            if event.key in (pygame.K_UP,    pygame.K_w): self.selected=(self.selected-5)%len(SKINS)
-            if event.key in (pygame.K_DOWN,  pygame.K_s): self.selected=(self.selected+5)%len(SKINS)
-            if event.key in (pygame.K_RETURN,pygame.K_SPACE): return "confirm"
+            moved = False
+            if event.key in (pygame.K_LEFT,  pygame.K_a): self.selected = (self.selected - 1) % len(SKINS); moved = True
+            if event.key in (pygame.K_RIGHT, pygame.K_d): self.selected = (self.selected + 1) % len(SKINS); moved = True
+            if event.key in (pygame.K_UP,    pygame.K_w): self.selected = (self.selected - 5) % len(SKINS); moved = True
+            if event.key in (pygame.K_DOWN,  pygame.K_s): self.selected = (self.selected + 5) % len(SKINS); moved = True
+            if moved and self.audio:
+                self.audio.play("switch")
+            if event.key in (pygame.K_RETURN, pygame.K_SPACE): return "confirm"
             if event.key == pygame.K_ESCAPE: return "back"
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button==1:
-            for i,r in enumerate(self._card_rects):
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for i, r in enumerate(self._card_rects):
                 if r.collidepoint(event.pos):
-                    if self.selected==i: return "confirm"
-                    self.selected=i; return ""
-            if event.pos[1]>SCREEN_HEIGHT-70: return "back"
+                    if self.selected == i: return "confirm"
+                    self.selected = i
+                    if self.audio:
+                        self.audio.play("switch")
+                    return ""
+            if event.pos[1] > SCREEN_HEIGHT - 70: return "back"
         if event.type == pygame.MOUSEMOTION:
-            for i,r in enumerate(self._card_rects):
-                if r.collidepoint(event.pos): self.selected=i; break
+            for i, r in enumerate(self._card_rects):
+                if r.collidepoint(event.pos):
+                    if self.selected != i and self.audio:
+                        self.audio.play("tap2")
+                    self.selected = i
+                    break
         return ""
 
     def get_skin(self) -> dict:
         return SKINS[self.selected]
 
     def draw(self, surface: pygame.Surface) -> None:
-        self._pulse += 0.04
-        surface.fill((14,16,26))
-        for x in range(0,SCREEN_WIDTH,44):
-            pygame.draw.line(surface,(22,25,36),(x,0),(x,SCREEN_HEIGHT))
-        for y in range(0,SCREEN_HEIGHT,44):
-            pygame.draw.line(surface,(22,25,36),(0,y),(SCREEN_WIDTH,y))
-        title = self.assets.font("title_sm").render("Escolha seu Personagem",True,YELLOW)
-        surface.blit(title,title.get_rect(center=(SCREEN_WIDTH//2,55)))
-        self._card_rects=[]
-        cols=5; card_w=136; card_h=158; gap=18
-        total_w=cols*(card_w+gap)-gap
-        sx_start=SCREEN_WIDTH//2-total_w//2; sy_start=110
-        mouse=pygame.mouse.get_pos()
-        for i,skin in enumerate(SKINS):
-            col,row = i%cols, i//cols
-            x = sx_start+col*(card_w+gap)
-            y = sy_start+row*(card_h+gap+10)
-            rect=pygame.Rect(x,y,card_w,card_h)
+        surface.blit(self._bg_surf, (0, 0))
+        surface.blit(self._title_surf, self._title_surf.get_rect(center=(SCREEN_WIDTH // 2, 55)))
+        self._card_rects = []
+        cols = 5; card_w = 136; card_h = 158; gap = 18
+        total_w = cols * (card_w + gap) - gap
+        sx_start = SCREEN_WIDTH // 2 - total_w // 2; sy_start = 110
+        mouse = pygame.mouse.get_pos()
+        for i, skin in enumerate(SKINS):
+            col, row = i % cols, i // cols
+            x = sx_start + col * (card_w + gap)
+            y = sy_start + row * (card_h + gap + 10)
+            rect = pygame.Rect(x, y, card_w, card_h)
             self._card_rects.append(rect)
-            hov = rect.collidepoint(mouse) or i==self.selected
-            sel = i==self.selected
-            bg_col=(55,60,80) if hov else (32,36,50)
-            sh=rect.inflate(8,8)
-            ss=pygame.Surface((sh.width,sh.height),pygame.SRCALPHA)
-            pygame.draw.rect(ss,(0,0,0,90),ss.get_rect(),border_radius=14)
-            surface.blit(ss,sh.topleft)
-            pygame.draw.rect(surface,bg_col,rect,border_radius=12)
+            hov = rect.collidepoint(mouse) or i == self.selected
+            sel = i == self.selected
+            bg_col = (55, 60, 80) if hov else (32, 36, 50)
+            surface.blit(self._card_shadow, (rect.x - 4, rect.y - 4))
+            pygame.draw.rect(surface, bg_col, rect, border_radius=12)
             if sel:
-                t=math.sin(self._pulse)*0.5+0.5
-                bc=tuple(int(c*0.7+255*0.3*t) for c in skin["primary"])
-                for w in range(4,0,-1):
-                    gs=pygame.Surface((rect.width+w*4,rect.height+w*4),pygame.SRCALPHA)
-                    pygame.draw.rect(gs,(*bc,40*w),gs.get_rect(),w*2,border_radius=14)
-                    surface.blit(gs,(rect.x-w*2,rect.y-w*2))
-                pygame.draw.rect(surface,bc,rect,3,border_radius=12)
+                t = math.sin(self._pulse) * 0.5 + 0.5
+                bc = tuple(int(c * 0.7 + 255 * 0.3 * t) for c in skin["primary"])
+                for idx_w, w in enumerate(range(4, 0, -1)):
+                    gs = self._glow_layers[idx_w]
+                    gs.fill((0, 0, 0, 0))
+                    pygame.draw.rect(gs, (*bc, 40 * w), gs.get_rect(), w * 2, border_radius=14)
+                    surface.blit(gs, (rect.x - w * 2, rect.y - w * 2))
+                pygame.draw.rect(surface, bc, rect, 3, border_radius=12)
             elif hov:
-                pygame.draw.rect(surface,(140,145,170),rect,2,border_radius=12)
+                pygame.draw.rect(surface, (140, 145, 170), rect, 2, border_radius=12)
             else:
-                pygame.draw.rect(surface,(55,60,80),rect,1,border_radius=12)
-            cx=rect.centerx; cy=rect.y+58
-            r_out=30 if sel else 26
-            pygame.draw.circle(surface,skin["secondary"],(cx,cy),r_out+3)
-            pygame.draw.circle(surface,skin["primary"],  (cx,cy),r_out)
-            pygame.draw.circle(surface,skin["accent"],   (cx,cy),r_out,2)
-            hi=tuple(min(255,c+90) for c in skin["primary"])
-            pygame.draw.circle(surface,hi,(cx-r_out//3,cy-r_out//3),r_out//3)
-            pygame.draw.circle(surface,skin["accent"],(cx+8,cy),5)
-            nm=self.assets.font("small").render(skin["name"],True,WHITE if not sel else YELLOW)
-            surface.blit(nm,nm.get_rect(center=(cx,rect.bottom-32)))
+                pygame.draw.rect(surface, (55, 60, 80), rect, 1, border_radius=12)
+            cx = rect.centerx; cy = rect.y + 58
+            r_out = 30 if sel else 26
+            if sprite_manager.is_real("player.default"):
+                diam = r_out * 2 + 6
+                sp = sprite_manager.get_tinted_rotated("player.default", skin["primary"], diam, diam, 0)
+                surface.blit(sp, (cx - diam // 2, cy - diam // 2))
+            else:
+                pygame.draw.circle(surface, skin["secondary"], (cx, cy), r_out + 3)
+                pygame.draw.circle(surface, skin["primary"],   (cx, cy), r_out)
+                pygame.draw.circle(surface, skin["accent"],    (cx, cy), r_out, 2)
+                hi = tuple(min(255, c + 90) for c in skin["primary"])
+                pygame.draw.circle(surface, hi, (cx - r_out // 3, cy - r_out // 3), r_out // 3)
+                pygame.draw.circle(surface, skin["accent"], (cx + 8, cy), 5)
+            nm = self._name_cache[(i, sel)]
+            surface.blit(nm, nm.get_rect(center=(cx, rect.bottom - 32)))
             if sel:
-                badge=self.assets.font("tiny").render("✔ SELECIONADO",True,(100,255,120))
-                surface.blit(badge,badge.get_rect(center=(cx,rect.bottom-14)))
-        hint=self.assets.font("tiny").render(
-            "Setas para navegar  ·  Enter ou clique duplo para confirmar  ·  ESC para voltar",
-            True,(110,115,140))
-        surface.blit(hint,hint.get_rect(center=(SCREEN_WIDTH//2,SCREEN_HEIGHT-30)))
+                surface.blit(self._badge_surf, self._badge_surf.get_rect(center=(cx, rect.bottom - 14)))
+        surface.blit(self._hint_surf, self._hint_surf.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 30)))
 
 
 # Game Over / Vitória
 class GameOverScreen:
-    def __init__(self, assets):
+    def __init__(self, assets, audio=None):
         self.assets      = assets
+        self.audio       = audio
         self.score       = 0.0
         self.kills       = 0
         self.won         = False
@@ -275,15 +373,22 @@ class GameOverScreen:
         self.state_name  = ""
         self.reason      = ""
         self._confetti   = [
-            {"x":random.uniform(0,SCREEN_WIDTH),"y":random.uniform(-SCREEN_HEIGHT,0),
-             "vy":random.uniform(80,200),"vx":random.uniform(-30,30),
-             "color":SKINS[i%len(SKINS)]["primary"],"size":random.randint(5,11)}
+            {"x": random.uniform(0, SCREEN_WIDTH), "y": random.uniform(-SCREEN_HEIGHT, 0),
+             "vy": random.uniform(80, 200), "vx": random.uniform(-30, 30),
+             "color": SKINS[i % len(SKINS)]["primary"], "size": random.randint(5, 11)}
             for i in range(80)
         ]
-        self._last = None
-        self._next_rect    = None
-        self._retry_rect   = None
-        self._menu_rect    = None
+        self._pulse      = 0.0
+        self._selected   = 0
+        self._next_rect  = None
+        self._retry_rect = None
+        self._menu_rect  = None
+        self._brand_surf = self.assets.font("small").render("PAPERWORLDS", True, (180, 200, 230))
+        self._go_title   = self.assets.font("title").render("GAME OVER", True, (255, 70, 70))
+        self._stats_bg   = pygame.Surface((420, 112), pygame.SRCALPHA)
+        self._stats_bg.fill((16, 20, 32, 200))
+        pygame.draw.rect(self._stats_bg, (70, 85, 130), (0, 0, 420, 112), 1, border_radius=10)
+        self._label_cache: Dict[tuple, pygame.Surface] = {}
 
     def set_stats(self, score: float, kills: int,
                   won: bool, level: int, state_name: str,
@@ -294,71 +399,128 @@ class GameOverScreen:
         self.level      = level
         self.state_name = state_name
         self.reason     = reason
+        self._pulse     = 0.0
+        self._selected  = 0
+
+    def update(self, dt: float) -> None:
+        self._pulse += dt * 2.0
+        if self.won:
+            for c in self._confetti:
+                c["x"] += c["vx"] * dt
+                c["y"] += c["vy"] * dt
+                if c["y"] > SCREEN_HEIGHT:
+                    c["y"] = -20
+                    c["x"] = random.uniform(0, SCREEN_WIDTH)
+
+    def _actions_list(self) -> list[str]:
+        return ["next_level", "restart", "menu"] if self.won else ["restart", "menu"]
 
     def handle_event(self, event: pygame.event.Event) -> str:
+        actions = self._actions_list()
         if event.type == pygame.KEYDOWN:
-            if event.key in (pygame.K_RETURN,pygame.K_SPACE,pygame.K_r): return "restart"
-            if event.key == pygame.K_ESCAPE: return "menu"
-            if self.won and event.key == pygame.K_n: return "next_level"
-        if event.type == pygame.MOUSEBUTTONDOWN and event.button==1:
+            if event.key in (pygame.K_UP, pygame.K_w):
+                self._selected = (self._selected - 1) % len(actions)
+                if self.audio:
+                    self.audio.play("tap")
+            elif event.key in (pygame.K_DOWN, pygame.K_s):
+                self._selected = (self._selected + 1) % len(actions)
+                if self.audio:
+                    self.audio.play("tap")
+            elif event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                return actions[self._selected]
+            elif event.key == pygame.K_r:
+                return "restart"
+            elif event.key == pygame.K_ESCAPE:
+                return "menu"
+            elif self.won and event.key == pygame.K_n:
+                return "next_level"
+        if event.type == pygame.MOUSEMOTION:
+            rects = [r for r in (self._next_rect, self._retry_rect, self._menu_rect) if r is not None]
+            for i, r in enumerate(rects):
+                if r.collidepoint(event.pos):
+                    if self._selected != i and self.audio:
+                        self.audio.play("tap2")
+                    self._selected = i
+                    break
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self._next_rect  and self._next_rect.collidepoint(event.pos):  return "next_level"
             if self._retry_rect and self._retry_rect.collidepoint(event.pos): return "restart"
             if self._menu_rect  and self._menu_rect.collidepoint(event.pos):  return "menu"
         return ""
 
+    def _lbl(self, font_key: str, text: str, color: tuple) -> pygame.Surface:
+        key = (font_key, text, color)
+        s = self._label_cache.get(key)
+        if s is None:
+            if len(self._label_cache) >= 64:
+                self._label_cache.clear()
+            s = self.assets.font(font_key).render(text, True, color)
+            self._label_cache[key] = s
+        return s
+
     def draw(self, surface: pygame.Surface) -> None:
-        now = pygame.time.get_ticks()/1000.0
-        dt  = 0.016 if self._last is None else min(0.05, now-self._last)
-        self._last = now
-        surface.fill((15,5,5) if not self.won else (5,15,5))
+        surface.fill((15, 5, 5) if not self.won else (5, 15, 5))
         if self.won:
             for c in self._confetti:
-                c["x"]+=c["vx"]*dt; c["y"]+=c["vy"]*dt
-                if c["y"]>SCREEN_HEIGHT:
-                    c["y"]=-20; c["x"]=random.uniform(0,SCREEN_WIDTH)
-                pygame.draw.rect(surface,c["color"],
-                    (int(c["x"]),int(c["y"]),c["size"],c["size"]))
-            t=math.sin(now*2)*0.5+0.5
-            tc=(int(60+180*t),230,int(80+100*t))
-            title=self.assets.font("title").render("VITÓRIA!",True,tc)
-            sub  =self.assets.font("body").render(
-                f"Nível {self.level-1} concluído  •  {self.state_name}",True,YELLOW)
+                pygame.draw.rect(
+                    surface, c["color"],
+                    (int(c["x"]), int(c["y"]), c["size"], c["size"]),
+                )
+            t = math.sin(self._pulse) * 0.5 + 0.5
+            tc = (int(60 + 180 * t), 230, int(80 + 100 * t))
+            title = self.assets.font("title").render("VITÓRIA!", True, tc)
+            sub = self._lbl("body", f"Nível {self.level - 1} concluído  •  {self.state_name}", YELLOW)
         else:
-            title=self.assets.font("title").render("GAME OVER",True,(255,70,70))
+            title = self._go_title
             msg = self.reason or "Sua trilha foi cortada."
-            sub  =self.assets.font("body").render(msg,True,(200,150,150))
-        brand = self.assets.font("small").render("PAPERWORLDS", True, (180, 200, 230))
-        surface.blit(brand, brand.get_rect(center=(SCREEN_WIDTH//2, 72)))
-        surface.blit(title, title.get_rect(center=(SCREEN_WIDTH//2, 130)))
-        surface.blit(sub,  sub.get_rect(center=(SCREEN_WIDTH//2,200)))
-        s1=self.assets.font("body").render(f"Território: {self.score:.1f}%",True,YELLOW)
-        s2=self.assets.font("body").render(f"Eliminações: {self.kills}",True,WHITE)
-        surface.blit(s1,s1.get_rect(center=(SCREEN_WIDTH//2,268)))
-        surface.blit(s2,s2.get_rect(center=(SCREEN_WIDTH//2,318)))
-        if self.kills>=4:
-            pred=self.assets.font("small").render("⚡ PREDADOR ⚡",True,(255,80,80))
-            surface.blit(pred,pred.get_rect(center=(SCREEN_WIDTH//2,355)))
-        mouse=pygame.mouse.get_pos(); btn_y=400
+            sub = self._lbl("body", msg, (200, 150, 150))
+
+        surface.blit(self._brand_surf, self._brand_surf.get_rect(center=(SCREEN_WIDTH // 2, 68)))
+        tr = title.get_rect(center=(SCREEN_WIDTH // 2, 126))
+        surface.blit(title, tr)
+        if self.won and sprite_manager.is_real("ui.star"):
+            star = sprite_manager.get_scaled("ui.star", 34, 34)
+            surface.blit(star, (tr.left - 46, tr.centery - 17))
+            surface.blit(star, (tr.right + 12, tr.centery - 17))
+        surface.blit(sub, sub.get_rect(center=(SCREEN_WIDTH // 2, 188)))
+
+        surface.blit(self._stats_bg, (SCREEN_WIDTH // 2 - 210, 232))
+        s1 = self._lbl("body", f"Território: {self.score:.1f}%", YELLOW)
+        s2 = self._lbl("body", f"Eliminações: {self.kills}", WHITE)
+        surface.blit(s1, s1.get_rect(center=(SCREEN_WIDTH // 2, 266)))
+        surface.blit(s2, s2.get_rect(center=(SCREEN_WIDTH // 2, 312)))
+
+        mouse = pygame.mouse.get_pos(); btn_y = 398
+        btn_idx = 0
+        self._next_rect = None
         if self.won:
-            self._next_rect=pygame.Rect(0,0,230,52)
-            self._next_rect.center=(SCREEN_WIDTH//2,btn_y)
-            h=self._next_rect.collidepoint(mouse)
-            pygame.draw.rect(surface,(30,120,55) if h else (20,80,38),self._next_rect,border_radius=10)
-            pygame.draw.rect(surface,GREEN if h else (40,140,70),self._next_rect,2,border_radius=10)
-            t=self.assets.font("body").render("Próximo Nível  ▶",True,GREEN if h else WHITE)
-            surface.blit(t,t.get_rect(center=self._next_rect.center)); btn_y+=66
-        self._retry_rect=pygame.Rect(0,0,230,50); self._retry_rect.center=(SCREEN_WIDTH//2,btn_y)
-        h=self._retry_rect.collidepoint(mouse)
-        pygame.draw.rect(surface,(55,100,55) if h else (40,60,40),self._retry_rect,border_radius=10)
-        pygame.draw.rect(surface,YELLOW if h else (80,140,80),self._retry_rect,2,border_radius=10)
-        surface.blit(self.assets.font("body").render("Jogar Novamente",True,YELLOW if h else WHITE),
-            self.assets.font("body").render("Jogar Novamente",True,WHITE).get_rect(center=self._retry_rect.center))
-        self._menu_rect=pygame.Rect(0,0,230,50); self._menu_rect.center=(SCREEN_WIDTH//2,btn_y+66)
-        h=self._menu_rect.collidepoint(mouse)
-        pygame.draw.rect(surface,(55,55,90) if h else (40,40,55),self._menu_rect,border_radius=10)
-        pygame.draw.rect(surface,YELLOW if h else (90,90,130),self._menu_rect,2,border_radius=10)
-        surface.blit(self.assets.font("body").render("Menu Principal",True,YELLOW if h else WHITE),
-            self.assets.font("body").render("Menu Principal",True,WHITE).get_rect(center=self._menu_rect.center))
-        hint_txt="N = próximo nível  ·  R = jogar  ·  ESC = menu" if self.won else "R = jogar novamente  ·  ESC = menu"
-        hint=self.assets.font("tiny").render(hint_txt,True,(110,110,130))
-        surface.blit(hint,hint.get_rect(center=(SCREEN_WIDTH//2,SCREEN_HEIGHT-30)))
+            self._next_rect = pygame.Rect(0, 0, 250, 52)
+            self._next_rect.center = (SCREEN_WIDTH // 2, btn_y)
+            h = self._next_rect.collidepoint(mouse) or self._selected == btn_idx
+            btn_idx += 1
+            if not _draw_kenney_button(surface, self._next_rect, "ui.btn_green", "ui.btn_green_hover", h):
+                pygame.draw.rect(surface, (30, 120, 55) if h else (20, 80, 38), self._next_rect, border_radius=10)
+                pygame.draw.rect(surface, GREEN if h else (40, 140, 70), self._next_rect, 2, border_radius=10)
+            t = self._lbl("body", "Próximo Nível  ▶", YELLOW if h else WHITE)
+            surface.blit(t, t.get_rect(center=self._next_rect.center)); btn_y += 66
+
+        self._retry_rect = pygame.Rect(0, 0, 250, 52); self._retry_rect.center = (SCREEN_WIDTH // 2, btn_y)
+        h = self._retry_rect.collidepoint(mouse) or self._selected == btn_idx
+        btn_idx += 1
+        if not _draw_kenney_button(surface, self._retry_rect, "ui.btn_green", "ui.btn_green_hover", h):
+            pygame.draw.rect(surface, (55, 100, 55) if h else (40, 60, 40), self._retry_rect, border_radius=10)
+            pygame.draw.rect(surface, YELLOW if h else (80, 140, 80), self._retry_rect, 2, border_radius=10)
+        rlbl = self._lbl("body", "Jogar Novamente", YELLOW if h else WHITE)
+        surface.blit(rlbl, rlbl.get_rect(center=self._retry_rect.center))
+
+        self._menu_rect = pygame.Rect(0, 0, 250, 52); self._menu_rect.center = (SCREEN_WIDTH // 2, btn_y + 66)
+        h = self._menu_rect.collidepoint(mouse) or self._selected == btn_idx
+        if not _draw_kenney_button(surface, self._menu_rect, "ui.btn_yellow", "ui.btn_yellow_hover", h, tint=(180, 190, 240)):
+            pygame.draw.rect(surface, (55, 55, 90) if h else (40, 40, 55), self._menu_rect, border_radius=10)
+            pygame.draw.rect(surface, YELLOW if h else (90, 90, 130), self._menu_rect, 2, border_radius=10)
+        mlbl = self._lbl("body", "Menu Principal", YELLOW if h else WHITE)
+        surface.blit(mlbl, mlbl.get_rect(center=self._menu_rect.center))
+
+        hint_txt = "Setas + Enter  ·  N = próximo nível  ·  R = jogar  ·  ESC = menu" if self.won else "Setas + Enter  ·  R = jogar novamente  ·  ESC = menu"
+        hint = self._lbl("tiny", hint_txt, (110, 110, 130))
+        surface.blit(hint, hint.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 30)))
