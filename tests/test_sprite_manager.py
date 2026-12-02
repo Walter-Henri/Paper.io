@@ -1,16 +1,19 @@
 """
-test_sprite_manager.py — TerritórIO: Edição Brasil
------------------------------------------------------
-Testes para src/systems/sprite_manager.py.
+test_sprite_manager.py — TerritórIO: Edição Brasil (v1.3.23)
+--------------------------------------------------------------
+Testes unitários para src/systems/sprite_manager.py.
+
+Objetivo:
+    Validar o carregamento de sprites, fallbacks, escalonamento, tingimento
+    e gerenciamento de cache do SpriteManager em ambiente headless
+    (SDL_VIDEODRIVER=dummy e SDL_AUDIODRIVER=dummy).
 
 Cobre:
-    - Carregamento do arquivo JSON de configuração
+    - Carregamento idempotente do arquivo JSON de configuração
     - Retorno de fallback para chaves inexistentes
-    - Cache: segunda chamada não relê arquivo
-    - Escalonamento com get_scaled
-    - Invalidação de cache
-    - Listagem de sprites por categoria
-    - Inicialização segura sem display pygame
+    - Cache de superfícies escalonadas (get_scaled e clear_scaled_cache)
+    - Pré-carregamento (preload), verificação (is_real) e tingimento (get_tinted)
+    - Inicialização segura sem janela gráfica visível
 
 Execute com:
     python -m pytest tests/test_sprite_manager.py -v

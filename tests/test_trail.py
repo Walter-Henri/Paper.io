@@ -1,13 +1,17 @@
 """
-test_trail.py — TerritórIO: Edição Brasil
--------------------------------------------
-Testes para src/entities/trail.py.
+test_trail.py — TerritórIO: Edição Brasil (v1.3.23)
+-----------------------------------------------------
+Testes unitários para src/entities/trail.py.
+
+Objetivo:
+    Verificar o comportamento da trilha (Trail) deixada pelas entidades
+    durante a movimentação fora de seu território, sem dependências gráficas.
 
 Cobre:
-    - Adição de pontos (com distância mínima respeitada)
-    - Limpeza da trilha
-    - Cálculo de comprimento
-    - Detecção de aproximação ao ponto inicial
+    - Estado inicial vazio e ativo da trilha
+    - Adição de pontos respeitando a distância mínima entre amostras
+    - Limpeza da trilha (clear) e reativação
+    - Cálculo de comprimento e detecção de aproximação ao ponto inicial (is_near_start)
 
 Execute com:
     python -m pytest tests/test_trail.py -v

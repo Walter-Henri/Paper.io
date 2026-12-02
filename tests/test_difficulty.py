@@ -1,13 +1,18 @@
 """
-test_difficulty.py — TerritórIO: Edição Brasil
--------------------------------------------------
-Testes para src/config/difficulty.py.
+test_difficulty.py — TerritórIO: Edição Brasil (v1.3.23)
+----------------------------------------------------------
+Testes unitários para src/config/difficulty.py.
+
+Objetivo:
+    Garantir a integridade dos perfis de dificuldade dos bots (DifficultyProfile),
+    a coerência dos parâmetros numéricos e o comportamento determinístico de
+    get_profile() e promote_tier() na versão atual.
 
 Cobre:
-    - Existência dos três níveis obrigatórios
-    - Coerência dos parâmetros (tipos, intervalos válidos)
-    - Função get_profile com nome válido e inválido
-    - Ordenação lógica: fácil < médio < difícil em agressividade
+    - Existência do perfil 'dificil' em DIFFICULTIES
+    - Tipos e intervalos válidos (speed_multiplier, think_interval, probabilidades)
+    - Estrutura de priority_types e nome não vazio
+    - Retorno de get_profile() e promote_tier()
 
 Execute com:
     python -m pytest tests/test_difficulty.py -v

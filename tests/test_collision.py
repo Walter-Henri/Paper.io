@@ -1,14 +1,19 @@
 """
-test_collision.py — TerritórIO: Edição Brasil
------------------------------------------------
-Testes para src/systems/collision.py.
+test_collision.py — TerritórIO: Edição Brasil (v1.3.23)
+---------------------------------------------------------
+Testes unitários para src/systems/collision.py.
+
+Objetivo:
+    Validar a matemática de distância ponto-segmento e as regras de colisão
+    cabeça × trilha usando entidades simuladas (_FakeEntity com radius e trail),
+    sem necessidade de inicializar o loop principal ou display do Pygame.
 
 Cobre:
-    - Distância ponto-segmento
-    - Colisão cabeça × trilha inimiga
-    - Autocolisão do jogador (removida — deve ser ignorada)
-    - Proteção do escudo
-    - Imunidade parcial dos bots na própria trilha
+    - Distância ponto-segmento (_point_to_segment_dist)
+    - Colisão cabeça × trilha inimiga (geração de kill)
+    - Autocolisão ignorada para jogador e bots
+    - Proteção do escudo (shield_active)
+    - Ignorar entidades mortas e evitar vítimas duplicadas
 
 Execute com:
     python -m pytest tests/test_collision.py -v

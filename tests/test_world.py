@@ -1,17 +1,19 @@
 """
-test_world.py — TerritórIO: Edição Brasil
--------------------------------------------
-Testes automatizados para src/entities/world.py.
+test_world.py — TerritórIO: Edição Brasil (v1.3.23)
+-----------------------------------------------------
+Testes unitários para src/entities/world.py.
+
+Objetivo:
+    Validar a grade de território (World), operações de posse de células,
+    transferência e limpeza de territórios, além da captura por polígono.
 
 Cobre:
-    - Inicialização da grade
-    - Leitura e escrita de ownership
-    - Verificação de território próprio
-    - Contagem e porcentagem de território
-    - Seed de território inicial
-    - Limpeza de dono
+    - Dimensões da grade (WORLD_COLS × WORLD_ROWS) e inicialização vazia
+    - Leitura e escrita de ownership (get_owner / set_owner_cell) e limites
+    - Verificação de território próprio (is_own_territory)
+    - Contagem, porcentagem de território e consulta de líder
+    - Seed de território inicial, limpeza (clear_owner) e transferência (transfer_owner)
     - Captura de polígono (claim_polygon)
-    - Consulta de líder
 
 Execute com:
     python -m pytest tests/test_world.py -v

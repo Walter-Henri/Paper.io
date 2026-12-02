@@ -1,4 +1,4 @@
-name: Executar Testes (5 min após push)
+name: Executar Testes (3 min após push)
 
 on:
   push:
@@ -10,8 +10,8 @@ jobs:
   delayed-tests:
     runs-on: ubuntu-latest
     steps:
-      - name: Aguardar 5 minutos após o push
-        run: sleep 300
+      - name: Aguardar 3 minutos após o push
+        run: sleep 180
 
       - name: Baixar repositório
         uses: actions/checkout@v4

@@ -1,13 +1,19 @@
 """
-run_tests.py — TerritórIO: Edição Brasil
-------------------------------------------
-Runner de testes que funciona sem pytest instalado.
-Executa todos os testes que não dependem de display pygame.
+run_tests.py — TerritórIO: Edição Brasil (v1.3.23)
+----------------------------------------------------
+Runner de testes standalone que funciona sem pytest instalado.
+Executa verificações unitárias e de integração leve que não dependem
+de inicialização de display Pygame (World, Trail, DifficultyProfile,
+Brazil Maps, Collision, Game Config e sprites.json).
+
+Objetivo:
+    Garantir validação rápida da lógica central e das configurações do jogo
+    em qualquer ambiente Python 3.12+.
 
 Execute da raiz do projeto:
     python tests/run_tests.py
 
-Para testes completos (incluindo SpriteManager e colisão pygame):
+Para testes completos (incluindo SpriteManager e suíte pytest):
     pip install pytest
     python -m pytest tests/ -v
 """
