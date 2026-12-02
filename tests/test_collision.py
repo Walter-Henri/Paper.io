@@ -43,6 +43,7 @@ class _FakeEntity:
         self.id         = _FakeEntity._counter
         self.x          = float(x)
         self.y          = float(y)
+        self.radius     = 12.0
         self.alive      = alive
         self.drawing    = drawing
         self.direction  = (1, 0)

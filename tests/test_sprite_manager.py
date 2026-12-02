@@ -121,43 +121,30 @@ class TestGetScaled:
 
 
 # ---------------------------------------------------------------------------
-# invalidate() e clear_cache()
+# clear_scaled_cache() e preload() / is_real() / get_tinted()
 # ---------------------------------------------------------------------------
 
 class TestCacheManagement:
-    def test_invalidate_forces_reload(self, sm: SpriteManager):
-        """Após invalidate, get() deve retornar novo objeto."""
-        s1 = sm.get("player.default")
-        sm.invalidate("player.default")
-        s2 = sm.get("player.default")
-        # Podem ser iguais em conteúdo, mas devem ser objetos distintos
+    def test_clear_scaled_cache_forces_new_surface(self, sm: SpriteManager):
+        """Após clear_scaled_cache, get_scaled() deve gerar nova Surface."""
+        s1 = sm.get_scaled("player.default", 32, 32)
+        sm.clear_scaled_cache()
+        s2 = sm.get_scaled("player.default", 32, 32)
         assert s1 is not s2
 
-    def test_clear_cache_empties_all(self, sm: SpriteManager):
-        """clear_cache deve esvaziar completamente o cache."""
-        sm.get("player.default")
-        sm.get("bot.default")
-        sm.clear_cache()
-        assert len(sm._cache) == 0
+    def test_preload_does_not_raise(self, sm: SpriteManager):
+        """preload() deve carregar sprites sem lançar exceção."""
+        sm.preload(["player.default", "inexistente.xyz"])
+        assert isinstance(sm.get("player.default"), pygame.Surface)
 
 
-# ---------------------------------------------------------------------------
-# list_sprites()
-# ---------------------------------------------------------------------------
+class TestSpriteHelpers:
+    def test_is_real_returns_bool(self, sm: SpriteManager):
+        """is_real() deve retornar bool para chaves válidas e inválidas."""
+        assert isinstance(sm.is_real("player.default"), bool)
+        assert sm.is_real("chave.que.nao.existe") is False
 
-class TestListSprites:
-    def test_list_all_returns_list(self, sm: SpriteManager):
-        """list_sprites() sem argumento deve retornar lista."""
-        result = sm.list_sprites()
-        assert isinstance(result, list)
-        assert len(result) > 0
-
-    def test_list_by_category(self, sm: SpriteManager):
-        """list_sprites('powerup') deve retornar apenas chaves de powerup."""
-        result = sm.list_sprites("powerup")
-        assert all("powerup." in key for key in result)
-
-    def test_list_sorted(self, sm: SpriteManager):
-        """Resultado deve estar em ordem alfabética."""
-        result = sm.list_sprites()
-        assert result == sorted(result)
+    def test_get_tinted_returns_surface(self, sm: SpriteManager):
+        """get_tinted() deve retornar uma Surface."""
+        surf = sm.get_tinted("player.default", (255, 0, 0), 32, 32)
+        assert isinstance(surf, pygame.Surface)
