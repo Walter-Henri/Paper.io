@@ -99,4 +99,9 @@ echo   (feche a janela do jogo ou pressione ESC - Sair para encerrar)
 echo.
 
 "%VENV_PYTHON%" "%SCRIPT_DIR%\main.py"
+if !errorlevel! neq 0 (
+    echo.
+    echo   [ERRO] O jogo encerrou com erro (codigo !errorlevel!).
+    pause
+)
 endlocal
