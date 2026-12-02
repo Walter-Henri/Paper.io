@@ -171,7 +171,15 @@ fi
 echo -e "  ${GREEN}✔${NC} Tudo pronto!"
 echo ""
 
-# ── 8. Iniciar o jogo ─────────────────────────────────────────────────────────
+# ── 8. Limpeza opcional de __pycache__ ────────────────────────────────────────
+read -r -p "  Limpar pastas __pycache__ antes de iniciar? [s/N]: " CLEAN_CACHE
+if [[ "$CLEAN_CACHE" =~ ^[sS]$ ]]; then
+    find "$SCRIPT_DIR" -path "$VENV_DIR" -prune -o -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+    echo -e "  ${GREEN}✔${NC} Pastas __pycache__ removidas."
+fi
+echo ""
+
+# ── 9. Iniciar o jogo ─────────────────────────────────────────────────────────
 echo -e "  ${BOLD}${GREEN}▶  Iniciando Paper.io 2 — Edição Brasil...${NC}"
 echo -e "  ${CYAN}  (feche a janela do jogo ou pressione ESC → Sair para encerrar)${NC}"
 echo ""
@@ -182,6 +190,3 @@ cd "$SCRIPT_DIR"
 exec "$VENV_PYTHON" main.py
 # exec substitui o processo shell pelo Python — o terminal volta ao prompt
 # apenas depois que o jogo encerrar completamente.
-PYEOF
-chmod +x /home/claude/refactor/iniciar.sh
-echo "iniciar.sh criado e marcado como executável"
