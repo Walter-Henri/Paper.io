@@ -86,11 +86,8 @@ REM ── 5. Limpeza opcional de __pycache__ ───────────�
 set "CLEAN_CACHE="
 set /p "CLEAN_CACHE=  Limpar pastas __pycache__ antes de iniciar? [s/N]: "
 if /i "%CLEAN_CACHE%"=="s" (
-    for /d /r "%SCRIPT_DIR%" %%D in (__pycache__) do (
-        echo "%%D" | findstr /i /c:"\.venv\\" >nul
-        if !errorlevel! neq 0 (
-            if exist "%%D" rd /s /q "%%D"
-        )
+    for /f "delims=" %%D in ('dir /b /s /ad "__pycache__" 2^>nul ^| findstr /i /v "\\.venv\\"') do (
+        if exist "%%D" rd /s /q "%%D" 2>nul
     )
     echo   [OK] Pastas __pycache__ removidas.
 )
