@@ -156,17 +156,17 @@ class GameSession:
         self._overlay_pal = np.zeros(max_id + 2, dtype=np.uint32)
         self._overlay_pal[0] = 0  # transparente (exibe fundo + grade)
         self._eagle_pal = np.zeros(max_id + 2, dtype=np.uint32)
-        self._eagle_pal[0] = np.uint32(self._eagle_surf.map_rgb(BG_COLOR))
+        self._eagle_pal[0] = np.uint32(self._eagle_surf.map_rgb(BG_COLOR) & 0xFFFFFFFF)
 
-        self._void_overlay_px = np.uint32(self._world_overlay.map_rgb((8, 10, 16, 255)))
-        self._void_eagle_px = np.uint32(self._eagle_surf.map_rgb((8, 10, 16)))
+        self._void_overlay_px = np.uint32(self._world_overlay.map_rgb((8, 10, 16, 255)) & 0xFFFFFFFF)
+        self._void_eagle_px = np.uint32(self._eagle_surf.map_rgb((8, 10, 16)) & 0xFFFFFFFF)
 
         for eid, col in self._color_map.items():
             if 0 < eid < len(self._overlay_pal):
                 fc = (max(0, col[0] - 35), max(0, col[1] - 35), max(0, col[2] - 35), 255)
-                self._overlay_pal[eid] = np.uint32(self._world_overlay.map_rgb(fc))
+                self._overlay_pal[eid] = np.uint32(self._world_overlay.map_rgb(fc) & 0xFFFFFFFF)
                 ec = (max(0, col[0] - 30), max(0, col[1] - 30), max(0, col[2] - 30))
-                self._eagle_pal[eid] = np.uint32(self._eagle_surf.map_rgb(ec))
+                self._eagle_pal[eid] = np.uint32(self._eagle_surf.map_rgb(ec) & 0xFFFFFFFF)
 
         self._sync_render_caches()
 
