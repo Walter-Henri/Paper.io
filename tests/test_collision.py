@@ -37,6 +37,15 @@ class _FakeTrail:
     def __init__(self, points, active=True):
         self.points = points
         self.active = active
+        if points:
+            xs = [p[0] for p in points]
+            ys = [p[1] for p in points]
+            self.min_x = min(xs)
+            self.max_x = max(xs)
+            self.min_y = min(ys)
+            self.max_y = max(ys)
+        else:
+            self.min_x = self.max_x = self.min_y = self.max_y = 0.0
 
 
 class _FakeEntity:
