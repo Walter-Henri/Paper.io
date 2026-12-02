@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PAPERWORLDS — Arquitetura Interativa</title>
+<style>
+:root {
+  /* 60% dominante — base do site */
+  --bg:      #060a12;
+  --bg-b:    #0a0f1a;
+  /* 30% secundária — painéis, cards */
+  --panel:   #111d33;
+  --card:    #1a2744;
+  --hover:   #243355;
+  /* 10% destaque — interações, seleções */
+  --accent:  #38bdf8;
+  --accent-d:#0ea5e9;
+  --accent-l:#7dd3fc;
+  /* semânticas (dentro do orçamento 10%) */
+  --dep:  #f87171;
+  --cfg:  #a78bfa;
+  --mod:  #60a5fa;
+  --cls:  #34d399;
+  --mth:  #fbbf24;
+  --pkg:  #818cf8;
+  --trg:  #fb923c;
+  --evt:  #e879f9;
+  --sys:  #7dd3fc;
+  --ast:  #4ade80;
+  /* texto */
+  --t1: #e2e8f0; --t2: #94a3b8; --t3: #475569;
+  --border: #1e3a5f;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--t1);font-family:'Segoe UI',system-ui,-apple-system,sans-serif;font-size:14px;overflow:hidden}
+/* ── LAYOUT ── */
+#app{display:grid;grid-template-rows:52px 1fr;grid-template-columns:252px 1fr 320px;height:100vh;grid-template-areas:"h h h" "s m d"}
+/* ── HEADER ── */
+#hdr{grid-area:h;background:var(--panel);border-bottom:1px solid var(--border);display:flex;align-items:center;padding:0 18px;gap:20px;z-index:10}
+.logo{font-size:16px;font-weight:800;letter-spacing:2px;color:var(--accent);text-transform:uppercase;flex-shrink:0;white-space:nowrap}
+.logo sub{font-size:9px;color:var(--t3);letter-spacing:0;font-weight:400;text-transform:none;vertical-align:baseline;margin-left:4px}
+.nav{display:flex;gap:2px;flex:1;overflow:hidden}
+.ntab{padding:5px 11px;border-radius:6px;cursor:pointer;font-size:11px;font-weight:500;color:var(--t2);border:1px solid transparent;transition:.12s;white-space:nowrap;background:none}
+.ntab:hover{color:var(--t1);background:var(--hover)}
+.ntab.on{color:var(--accent);background:rgba(56,189,248,.1);border-color:rgba(56,189,248,.28)}
+.vbadge{font-size:10px;color:var(--t3);background:var(--hover);padding:3px 8px;border-radius:999px;border:1px solid var(--border);flex-shrink:0}
+/* ── SIDEBAR ── */
+#sb{grid-area:s;background:var(--bg-b);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+.srch{padding:10px;border-bottom:1px solid var(--border)}
+.sinput{width:100%;background:var(--panel);border:1px solid var(--border);border-radius:7px;padding:7px 11px;color:var(--t1);font-size:12px;outline:none;transition:.12s}
+.sinput::placeholder{color:var(--t3)}
+.sinput:focus{border-color:var(--accent)}
+.frow{padding:7px 10px;display:flex;gap:5px;flex-wrap:wrap;border-bottom:1px solid var(--border)}
+.fbtn{font-size:9px;padding:2px 7px;border-radius:999px;cursor:pointer;border:1px solid;transition:.12s;font-weight:600;background:none}
+.stree{flex:1;overflow-y:auto;padding:4px 0}
+.stree::-webkit-scrollbar{width:3px}
+.stree::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+/* ── TREE NODES ── */
+.tn{user-select:none}
+.nh{display:flex;align-items:center;gap:5px;padding:4px 0;cursor:pointer;transition:background .08s;position:relative}
+.nh:hover{background:var(--hover)}
+.nh.sel{background:rgba(56,189,248,.1)}
+.nh.sel::before{content:'';position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--accent)}
+.ntog{width:12px;height:12px;flex-shrink:0;color:var(--t3);font-size:9px;display:flex;align-items:center;justify-content:center;transition:transform .12s}
+.ntog.op{transform:rotate(90deg)}
+.tdot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.tlbl{font-size:11px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--t1)}
+.tlbl.dm{color:var(--t2)}
+.tc{display:none}
+.tc.op{display:block}
+/* ── MAIN ── */
+#main{grid-area:m;background:var(--bg);overflow:auto}
+#main::-webkit-scrollbar{width:5px}
+#main::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+.view{display:none;padding:22px;animation:fi .18s ease}
+.view.on{display:block}
+@keyframes fi{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+/* ── OVERVIEW ── */
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin-bottom:22px}
+.scard{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:18px 16px}
+.sv{font-size:28px;font-weight:800;color:var(--accent);line-height:1;margin-bottom:3px}
+.sl{font-size:11px;color:var(--t2)}
+.sh{font-size:14px;font-weight:600;color:var(--t1);margin-bottom:14px;padding-bottom:8px;border-bottom:1px solid var(--border)}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:22px}
+.tc2{background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:12px}
+.tn2{font-weight:600;font-size:12px;color:var(--t1);margin-bottom:3px}
+.tv{font-size:10px;color:var(--accent);margin-bottom:5px}
+.td2{font-size:10px;color:var(--t2);line-height:1.5}
+.lgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:22px}
+.lcard{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:14px}
+.lt{font-weight:700;font-size:12px;margin-bottom:7px}
+.lc{font-size:11px;color:var(--t2);line-height:1.8}
+/* ── MODULES TABLE ── */
+.mt{width:100%;border-collapse:collapse;font-size:11px}
+.mt th{text-align:left;padding:7px 10px;background:var(--card);color:var(--t3);font-size:10px;text-transform:uppercase;letter-spacing:.06em;border-bottom:1px solid var(--border)}
+.mt td{padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.03);vertical-align:top;line-height:1.5}
+.mt tr:hover td{background:var(--hover)}
+.mn{font-family:monospace;color:var(--mod)}
+.mbadge{font-size:9px;padding:2px 6px;border-radius:4px;white-space:nowrap}
+/* ── FLOW ── */
+.fstep{background:var(--panel);border:1px solid var(--border);border-radius:9px;padding:12px 14px;margin-bottom:3px;cursor:pointer;transition:.12s;border-left-width:3px}
+.fstep:hover{background:var(--card)}
+.ftitle{font-size:12px;font-weight:600;color:var(--t1);margin-bottom:3px}
+.fdesc{font-size:11px;color:var(--t2);line-height:1.5}
+.farr{text-align:center;color:var(--border);font-size:16px;line-height:1.2;margin:1px 0}
+.substeps{margin-top:10px;display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.ss{background:var(--bg);border:1px solid var(--border);border-radius:7px;padding:7px 9px}
+.sslbl{font-size:10px;font-weight:600;color:var(--accent);font-family:monospace;margin-bottom:2px}
+.ssdesc{font-size:10px;color:var(--t3);line-height:1.4}
+/* ── WIN/LOSS ── */
+.wcard{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:18px;margin-bottom:14px}
+.wtitle{font-size:14px;font-weight:700;color:var(--cls);margin-bottom:7px}
+.lcard2{border-color:rgba(248,113,113,.25)}
+.ltitle{color:var(--dep)}
+.cflow{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-top:11px}
+.cstep{background:var(--card);border:1px solid var(--border);border-radius:7px;padding:5px 11px;font-size:11px}
+.carr{color:var(--accent);font-size:14px}
+.fsm-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.fsmcard{background:var(--hover);border:1px solid;border-radius:8px;padding:9px}
+.fsmlbl{font-size:11px;font-weight:700;font-family:monospace;margin-bottom:3px}
+.fsmdesc{font-size:10px;color:var(--t2)}
+/* ── DEPS ── */
+.depgraph{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:18px;overflow-x:auto}
+.drow{display:flex;align-items:center;gap:10px;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.03)}
+.dsrc{font-size:11px;font-family:monospace;color:var(--mod);min-width:150px;flex-shrink:0}
+.dtag{font-size:10px;font-family:monospace;padding:2px 7px;border-radius:4px;background:var(--hover);border:1px solid var(--border);color:var(--t2)}
+.dtags{display:flex;flex-wrap:wrap;gap:5px}
+/* ── DETAIL ── */
+#det{grid-area:d;background:var(--bg-b);border-left:1px solid var(--border);overflow-y:auto;padding:18px}
+#det::-webkit-scrollbar{width:3px}
+#det::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+.dempty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:200px;color:var(--t3);font-size:12px;text-align:center;gap:7px}
+.dname{font-size:16px;font-weight:700;color:var(--t1);margin-bottom:3px}
+.dbadge{display:inline-flex;align-items:center;gap:5px;font-size:10px;padding:2px 9px;border-radius:999px;border:1px solid;margin-bottom:11px}
+.ddesc{font-size:12px;color:var(--t2);line-height:1.6;margin-bottom:14px}
+.dsect{margin-bottom:13px}
+.dstitle{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--t3);margin-bottom:6px}
+.drow2{display:flex;gap:7px;font-size:11px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.03)}
+.dkey{color:var(--t3);min-width:90px;flex-shrink:0}
+.dval{color:var(--t1);font-family:monospace;font-size:10px;word-break:break-all}
+.tags{display:flex;flex-wrap:wrap;gap:5px}
+.tag{font-size:9px;padding:2px 7px;border-radius:999px;border:1px solid var(--border);color:var(--t2)}
+.codebox{background:var(--panel);border:1px solid var(--border);border-radius:7px;padding:10px;font-size:10px;font-family:'Cascadia Code','JetBrains Mono',Consolas,monospace;color:var(--t2);line-height:1.6;overflow-x:auto;white-space:pre}
+/* ── TREE MAIN ── */
+#tmv{background:var(--panel);border:1px solid var(--border);border-radius:11px;padding:16px;min-height:120px;font-size:12px;color:var(--t2)}
+.tmv-child{background:var(--card);border:1px solid var(--border);border-radius:7px;padding:8px 12px;cursor:pointer;transition:.12s;display:flex;align-items:center;gap:7px}
+.tmv-child:hover{border-color:var(--accent)}
+/* ── PIPELINE ── */
+.pipe-row{display:flex;align-items:flex-start;gap:10px;margin-bottom:7px}
+.pipe-line{display:flex;flex-direction:column;align-items:center;flex-shrink:0}
+.pipe-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;margin-top:3px}
+.pipe-vline{width:1px;flex:1;background:var(--border);margin:3px 0;min-height:12px}
+.pipe-label{font-size:11px;font-family:monospace;font-weight:600;margin-bottom:2px}
+.pipe-desc{font-size:10px;color:var(--t3)}
+/* ── RESP TABLE ── */
+.rtable{width:100%;border-collapse:collapse;font-size:11px;margin-top:12px}
+.rtable th{text-align:left;padding:5px 8px;background:var(--hover);color:var(--t3);font-size:10px;text-transform:uppercase;border-bottom:1px solid var(--border)}
+.rtable td{padding:5px 8px;border-bottom:1px solid rgba(255,255,255,.04)}
+/* ── DIFF GRID ── */
+.diffgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:11px}
+.diffcard{background:var(--panel);border:1px solid;border-radius:11px;padding:14px}
+.difflvl{font-size:13px;font-weight:800;margin-bottom:3px}
+.diffct{font-size:10px;color:var(--t3);margin-bottom:11px}
+.diffrow{display:flex;justify-content:space-between;font-size:10px;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.04)}
+.diffkey{color:var(--t3);font-family:monospace}
+/* ── MARK ── */
+mark{background:rgba(56,189,248,.25);color:var(--accent);border-radius:2px;padding:0 1px}
+code{font-family:monospace;color:var(--accent);font-size:.95em}
+@media(max-width:1100px){
+  #app{grid-template-columns:220px 1fr;grid-template-areas:"h h" "s m"}
+  #det{display:none}
+}
+@media(max-width:720px){
+  #app{grid-template-columns:1fr;grid-template-rows:52px 180px 1fr;grid-template-areas:"h" "s" "m"}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+<!-- ── HEADER ── -->
+<header id="hdr">
+  <div class="logo">PAPERWORLDS<sub>Arquitetura Interativa</sub></div>
+  <nav class="nav">
+    <button class="ntab on"  onclick="sv('overview')">Visão Geral</button>
+    <button class="ntab"     onclick="sv('tree')">Árvore</button>
+    <button class="ntab"     onclick="sv('modules')">Módulos</button>
+    <button class="ntab"     onclick="sv('flow')">Fluxo de Partida</button>
+    <button class="ntab"     onclick="sv('win')">Vitória & Derrota</button>
+    <button class="ntab"     onclick="sv('deps')">Dependências</button>
+  </nav>
+  <span class="vbadge">v1.3.23</span>
+</header>
+
+<!-- ── SIDEBAR ── -->
+<aside id="sb">
+  <div class="srch"><input id="sinput" class="sinput" type="text" placeholder="🔍 Buscar módulo, classe, função…" oninput="onSrch(this.value)"></div>
+  <div class="frow" id="frow"></div>
+  <div class="stree" id="stree"></div>
+</aside>
+
+<!-- ── MAIN ── -->
+<main id="main">
+
+  <!-- OVERVIEW -->
+  <div class="view on" id="view-overview">
+    <div class="sgrid">
+      <div class="scard"><div class="sv">20</div><div class="sl">Módulos Python</div></div>
+      <div class="scard"><div class="sv">12+</div><div class="sl">Classes</div></div>
+      <div class="scard"><div class="sv">60</div><div class="sl">FPS estáveis</div></div>
+      <div class="scard"><div class="sv">27</div><div class="sl">Mapas (estados BR)</div></div>
+      <div class="scard"><div class="sv">8</div><div class="sl">Bots por partida</div></div>
+      <div class="scard"><div class="sv">53</div><div class="sl">Testes automatizados</div></div>
+      <div class="scard"><div class="sv">8×</div><div class="sl">ganho claim (37→4ms)</div></div>
+      <div class="scard"><div class="sv">882²</div><div class="sl">Células do mundo</div></div>
+    </div>
+
+    <h2 class="sh">O que é o PAPERWORLDS?</h2>
+    <p style="color:var(--t2);line-height:1.7;font-size:12px;margin-bottom:20px;max-width:680px">
+      Jogo de captura de território em <strong style="color:var(--t1)">Python + Pygame</strong>.
+      Jogador e 8 bots traçam trilhas, fecham polígonos e pintam o mapa.
+      As arenas são os contornos geográficos reais dos <strong style="color:var(--t1)">27 estados brasileiros</strong>.
+      Vence quem dominar <strong style="color:var(--accent)">100% da área jogável</strong>.
+    </p>
+
+    <h2 class="sh">Stack Tecnológica</h2>
+    <div class="tgrid">
+      <div class="tc2"><div class="tn2">pygame</div><div class="tv">≥ 2.5.0</div><div class="td2">Janela, eventos, superfícies, fontes, mixer de áudio e controle de FPS</div></div>
+      <div class="tc2"><div class="tn2">numpy</div><div class="tv">≥ 1.24.0</div><div class="td2">Exclusivamente para síntese de áudio procedural em audio.py</div></div>
+      <div class="tc2"><div class="tn2">threading</div><div class="tv">stdlib</div><div class="td2">Claims assíncronos em thread daemon (_ClaimTask)</div></div>
+      <div class="tc2"><div class="tn2">math</div><div class="tv">stdlib</div><div class="td2">Geometria, scanline, projeção lon/lat→px</div></div>
+      <div class="tc2"><div class="tn2">json</div><div class="tv">stdlib</div><div class="td2">Saves (territorio_save.json) e config de sprites</div></div>
+      <div class="tc2"><div class="tn2">collections.deque</div><div class="tv">stdlib</div><div class="td2">Flood fill no sistema de conquista de território</div></div>
+    </div>
+
+    <h2 class="sh">Arquitetura em Camadas</h2>
+    <div class="lgrid">
+      <div class="lcard"><div class="lt" style="color:var(--dep)">🌱 Raízes</div><div class="lc">pygame • numpy • stdlib<br>game_config.py • sprite_config.py<br>difficulty.py • requirements.txt</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--mod)">🌳 Tronco</div><div class="lc">main.py (loop, estados)<br>core/game.py (GameSession)<br>core/brazil_maps.py</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--pkg)">🌿 Galhos</div><div class="lc">entities/ • systems/ • ui/<br>Player • Bot FSM 6 estados<br>World • Trail • Camera</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--mth)">🍃 Folhas</div><div class="lc">handle_input() • update_ai()<br>claim_polygon() • check_collisions()<br>_do_expand/return/evade()</div></div>
+    </div>
+
+    <h2 class="sh">Mecânicas Principais</h2>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px">
+      <div class="lcard"><div class="lt" style="color:var(--cls);font-size:11px">Conquista (Scanline)</div><div class="lc" style="font-size:10px">Fecha polígono da trilha → scanline preenche interior completo. Sem buracos, sem retalhos inimigos.</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--acc,#38bdf8);color:var(--accent);font-size:11px">Wall-Slide</div><div class="lc" style="font-size:10px">1.5× velocidade ao encostar no contorno. Histerese de 10px evita oscilação. Suave em todos os 27 estados.</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--trg);font-size:11px">Ressurreição</div><div class="lc" style="font-size:10px">Disco de r=4 células livre e jogável. Sem disco → Game Over individual. Partida continua para os demais.</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--pkg);font-size:11px">IA Adaptativa</div><div class="lc" style="font-size:10px">FSM de 6 estados. 3 perfis: fácil (2×/s), médio (3×/s), difícil (7×/s). Decisões, não velocidade artificial.</div></div>
+    </div>
+  </div>
+
+  <!-- TREE -->
+  <div class="view" id="view-tree">
+    <h2 class="sh">Árvore Arquitetural Interativa</h2>
+    <p style="font-size:11px;color:var(--t2);margin-bottom:14px">Use a barra lateral para navegar e expandir nós. Clique em qualquer elemento para explorar seus detalhes.</p>
+    <div id="tmv">Selecione um elemento na árvore à esquerda.</div>
+  </div>
+
+  <!-- MODULES -->
+  <div class="view" id="view-modules">
+    <h2 class="sh">Inventário de Módulos</h2>
+    <table class="mt"><thead><tr>
+      <th>Módulo</th><th>Tipo</th><th>Responsabilidade</th><th>Dependências</th>
+    </tr></thead><tbody id="mtbody"></tbody></table>
+  </div>
+
+  <!-- FLOW -->
+  <div class="view" id="view-flow">
+    <h2 class="sh">Fluxo de Execução — Partida Completa</h2>
+    <div id="flowcnt"></div>
+  </div>
+
+  <!-- WIN -->
+  <div class="view" id="view-win">
+    <h2 class="sh">Condições de Vitória e Derrota</h2>
+    <div id="wincnt"></div>
+  </div>
+
+  <!-- DEPS -->
+  <div class="view" id="view-deps">
+    <h2 class="sh">Grafo de Dependências</h2>
+    <div id="depcnt"></div>
+  </div>
+
+</main>
+
+<!-- ── DETAIL ── -->
+<aside id="det">
+  <div class="dempty" id="detempty">
+    <div style="font-size:28px">🌿</div>
+    <div>Selecione um elemento na árvore</div>
+  </div>
+  <div id="detcnt" style="display:none"></div>
+</aside>
+
+</div><!-- #app -->
+
+<script>
+// ════════════════════════════════════════════════════════════
+// TYPE SYSTEM
+// ════════════════════════════════════════════════════════════
+const TC={dependency:'#f87171',config:'#a78bfa',module:'#60a5fa',class:'#34d399',method:'#fbbf24',package:'#818cf8',trigger:'#fb923c',event:'#e879f9',system:'#7dd3fc',asset:'#4ade80',layer:'#38bdf8'};
+const TL={dependency:'Dependência',config:'Configuração',module:'Módulo',class:'Classe',method:'Método',package:'Pacote',trigger:'Gatilho',event:'Evento',system:'Sistema',asset:'Asset',layer:'Camada'};
+const tc=t=>TC[t]||'#94a3b8';
+const tl=t=>TL[t]||t;
+
+// ════════════════════════════════════════════════════════════
+// TREE DATA (baseado integralmente nos docs do projeto)
+// ════════════════════════════════════════════════════════════
+const T={
+id:'root',name:'PAPERWORLDS',type:'module',file:'territorIO/',
+description:'Jogo de captura de território em Python + Pygame. Arenas: 27 estados brasileiros. Vence quem dominar 100% da área jogável.',
+details:{Versão:'1.3.23',Linguagem:'Python ≥ 3.12',Engine:'pygame ≥ 2.5.0',Testes:'63 testes (pytest) + 49 (run_tests)'},
+children:[
+// ─── RAÍZES ───────────────────────────────────────────────
+{id:'roots',name:'🌱 Raízes',type:'layer',file:'',
+description:'Fundações do sistema: dependências externas, bibliotecas e todas as configurações.',
+children:[
+  {id:'pygame',name:'pygame ≥ 2.5.0',type:'dependency',file:'requirements.txt',
+   description:'Biblioteca principal. Janela, eventos, superfícies, fontes, mixer de áudio e controle de FPS via clock.tick_busy_loop.',
+   details:{Uso:'Engine de renderização e jogo',Subsistemas:'display, event, font, mixer, time'},
+   calledBy:['main.py','entities/player.py','entities/bot.py','systems/audio.py','systems/assets.py','ui/menus.py','ui/hud.py'],
+   children:[
+     {id:'pg_display',name:'pygame.display',type:'system',file:'pygame',description:'Janela 1280×720. set_mode, set_caption, flip. Suporta F11/Alt+Enter para fullscreen sem reiniciar.'},
+     {id:'pg_event',name:'pygame.event',type:'system',file:'pygame',description:'Fila de eventos: QUIT, KEYDOWN, KEYUP, MOUSEBUTTONDOWN. Processados no loop principal a cada frame.'},
+     {id:'pg_mixer',name:'pygame.mixer',type:'system',file:'pygame',description:'Mixer de áudio inicializado com frequency=44100. Toca SFX .ogg Kenney e sons procedurais NumPy.'},
+     {id:'pg_font',name:'pygame.font',type:'system',file:'pygame',description:'Renderização de texto TTF (Kenney Future / Kenney Future Narrow) com fallback SysFont.'},
+     {id:'pg_clock',name:'pygame.time.Clock',type:'system',file:'pygame',description:'tick_busy_loop(60): garante ±0.5ms de precisão por frame vs ±15ms do tick convencional.'},
+   ]},
+  {id:'numpy',name:'numpy ≥ 1.24.0',type:'dependency',file:'requirements.txt',
+   description:'Usado exclusivamente em systems/audio.py para sintetizar amostras de SFX procedurais. Não é usado na física, grid ou geometria.',
+   calledBy:['systems/audio.py']},
+  {id:'stdlib',name:'Python stdlib',type:'dependency',file:'Python 3.9+',
+   description:'Módulos da biblioteca padrão usados no projeto.',
+   children:[
+     {id:'std_thr',name:'threading',type:'system',file:'stdlib',description:'Thread daemon para _ClaimTask. Claims grandes (>60 pts) executados sem travar o game loop.'},
+     {id:'std_math',name:'math',type:'system',file:'stdlib',description:'Funções trigonométricas. Scanline, projeção lon/lat→px, colisão ponto-segmento.'},
+     {id:'std_json',name:'json',type:'system',file:'stdlib',description:'Save (territorio_save.json) e config de sprites (assets/data/sprites.json).'},
+     {id:'std_typing',name:'typing',type:'system',file:'stdlib',description:'Anotações: List, Dict, Optional, Tuple. Sem impacto em runtime.'},
+     {id:'std_deque',name:'collections.deque',type:'system',file:'stdlib',description:'Fila FIFO para flood fill. Acesso O(1) nas duas extremidades.'},
+     {id:'std_sys',name:'sys',type:'system',file:'stdlib',description:'sys.exit(0) no encerramento seguro. sys.argv para --debug flag.'},
+     {id:'std_log',name:'logging',type:'system',file:'stdlib',description:'Configurado em log_setup.py. Ativado com --debug; zero overhead em produção.'},
+   ]},
+  {id:'game_cfg',name:'config/game_config.py',type:'config',file:'src/config/game_config.py',
+   description:'Todas as constantes do jogo. Importado por praticamente todos os módulos. Nenhuma constante está hardcoded fora daqui.',
+   details:{SCREEN_W:'1280',SCREEN_H:'720',FPS:'60',WORLD_CELLS:'882',CELL_SIZE:'6 px',WORLD_SIZE:'5292 px',PLAYER_SPEED:'155',BOT_SPEED:'125',WALL_SLIDE_SPEED_MULT:'1.5×',SLIDE_RELEASE_PX:'10 px',RESPAWN_CLEAR_RADIUS_CELLS:'4',RESPAWN_SEED_RADIUS_CELLS:'4'},
+   calledBy:['main.py','core/game.py','entities/player.py','entities/bot.py','entities/world.py','systems/*','ui/*']},
+  {id:'sprite_cfg',name:'config/sprite_config.py',type:'config',file:'src/config/sprite_config.py',
+   description:'Fallback Python da configuração de sprites. Usado quando assets/data/sprites.json não pode ser carregado.',
+   calledBy:['systems/sprite_manager.py']},
+  {id:'diff_cfg',name:'config/difficulty.py',type:'config',file:'src/config/difficulty.py',
+   description:'Três perfis de dificuldade imutáveis. A diferença está na qualidade das decisões da IA, não em velocidade artificial.',
+   details:{facil:'think=0.55s, hunt=12%, intercept=8%, pu_range=110px',medio:'think=0.32s, hunt=28%, intercept=22%, pu_range=185px',dificil:'think=0.14s, hunt=45%, intercept=40%, pu_range=260px'},
+   calledBy:['core/game.py','entities/bot.py'],
+   children:[
+     {id:'diff_cls',name:'DifficultyProfile',type:'class',file:'src/config/difficulty.py',description:'Classe imutável (somente leitura). Instanciada em GameSession, passada para cada Bot como referência.'},
+   ]},
+]},
+
+// ─── TRONCO ───────────────────────────────────────────────
+{id:'trunk',name:'🌳 Tronco',type:'layer',
+description:'Núcleo do sistema. Ponto de entrada, loop principal e orquestrador da partida.',
+children:[
+  {id:'main',name:'main.py',type:'module',file:'main.py',
+   description:'Ponto de entrada. Loop 60 FPS, máquina de estados (menu/select/playing/gameover), integração de sistemas e encerramento seguro.',
+   calls:['configure_logging','pygame.init','Assets','AudioManager','sprite_manager.preload','MainMenu','SkinSelect','GameOverScreen','HUD','GameSession'],
+   calledBy:['python main.py (CLI)'],
+   children:[
+     {id:'main_init',name:'Inicialização',type:'method',file:'main.py',
+      description:'Executada uma vez. Inicializa sistemas, pré-carrega sprites, instancia todas as telas.',
+      code:`configure_logging(debug)   # log_setup.py
+pygame.init()
+pygame.mixer.init(frequency=44100)
+assets = Assets()
+audio  = AudioManager()
+sprite_manager.preload([...])
+menu     = MainMenu()
+skin     = SkinSelect()
+gameover = GameOverScreen()
+hud      = HUD()`},
+     {id:'main_loop',name:'Loop Principal (60 FPS)',type:'trigger',file:'main.py',
+      description:'Loop executado até sys.exit(). clock.tick_busy_loop(60) garante ±0.5ms por frame.',
+      code:`while True:
+    raw_dt = clock.tick_busy_loop(60) / 1000.0
+    dt = min(raw_dt, MAX_DT)        # clamp anti-spike
+
+    for ev in pygame.event.get():
+        if ev.type == QUIT: _write_save(); _quit()
+        if ev.key == K_m:   audio.toggle()
+        # dispatch por estado...
+
+    if state == 'playing':
+        session.update(dt, keys)
+        session.draw(screen, assets, paused)
+        hud.draw(screen, session, paused)
+
+    pygame.display.flip()`},
+     {id:'main_ev_quit',name:'QUIT / Alt+F4',type:'event',file:'main.py',description:'_write_save() → _quit() → sys.exit(0). Salva progresso antes de fechar.'},
+     {id:'main_ev_mute',name:'K_m → audio.toggle()',type:'event',file:'main.py',description:'Alterna mute em qualquer estado da aplicação.'},
+     {id:'main_save',name:'_write_save()',type:'method',file:'main.py',description:'Persiste recorde, skin e nível em territorio_save.json.'},
+   ]},
+  {id:'game_py',name:'core/game.py',type:'module',file:'src/core/game.py',
+   description:'Núcleo da partida. GameSession + _ClaimTask. Orquestra todos os subsistemas frame a frame.',
+   children:[
+     {id:'gamesession',name:'GameSession',type:'class',file:'src/core/game.py',
+      description:'Classe central da partida. Instancia e coordena World, Camera, ParticleSystem, PowerUpManager, Player e 8 Bots.',
+      parameters:['skin: str','level: int'],
+      calls:['World','Camera','ParticleSystem','PowerUpManager','Player','Bot ×8','_ClaimTask'],
+      children:[
+       {id:'gs_init',name:'__init__(skin, level)',type:'method',file:'src/core/game.py',
+        description:'Instancia World, Camera, ParticleSystem, PowerUpManager, Player e 8 Bots (2 fácil + 4 médio + 2 difícil). Distribui posições iniciais no mapa.'},
+       {id:'gs_update',name:'update(dt, keys)',type:'method',file:'src/core/game.py',
+        description:'Atualização principal. Ordem estrita garantida: join_claim → input → ai → position → trail/claim → collision → powerups → score → particles → camera → check_win.',
+        code:`def update(self, dt, keys):
+    self._join_pending_claim()          # aguarda thread anterior
+    self.player.handle_input(keys)
+    self.player.speed *= self.pu.speed_multiplier
+    for bot in self.bots:
+        bot.update_ai(dt, self.world, self.entities, self.pu.items)
+    for e in self.entities:
+        e.update_position(dt)
+        e.update_trail_and_claim(self.world)
+    collision.check_collisions(self.entities, self.player, self.shield)
+    self.pu.update(dt, ..., self.bots, self._bot_bomb_cb)
+    self.pu.update_bot_effects(dt, self.bots)
+    for e in self.entities:
+        e.score_percent = self.world.ownership_percent(e.id)
+    self.particles.update(dt)
+    self.camera.follow(self.player.x, self.player.y)
+    self._check_win()`},
+       {id:'gs_draw',name:'draw(screen, assets, paused)',type:'method',file:'src/core/game.py',
+        description:'Renderização: World → Entities → PowerUps → HUD.',
+        calls:['World.draw','Entity.draw','PowerUpManager.draw_world','HUD.draw']},
+       {id:'gs_check_win',name:'_check_win()',type:'trigger',file:'src/core/game.py',
+        description:'Verifica ownership_percent ≥ 100% para qualquer entidade. Se verdadeiro, transita para WinScreen.'},
+       {id:'gs_join',name:'_join_pending_claim()',type:'method',file:'src/core/game.py',
+        description:'Aguarda a thread _ClaimTask anterior finalizar antes de qualquer leitura do grid. Garante consistência entre frames.'},
+      ]},
+     {id:'claimtask',name:'_ClaimTask',type:'class',file:'src/core/game.py',
+      description:'Thread daemon para claims grandes (≥60 pontos). Trabalha sobre CÓPIA dos trail_points, sem race conditions com o grid.',
+      details:{Threshold:'< 60 pts → síncrono; ≥ 60 → thread daemon',Safety:'join() antes do próximo update()',Concorrência:'nunca dois claims simultâneos'}},
+   ]},
+  {id:'brazil_maps',name:'core/brazil_maps.py',type:'module',file:'src/core/brazil_maps.py',
+   description:'Polígonos dos 27 estados brasileiros com suavização em dois estágios para eliminar travamentos em pontas agudas.',
+   details:{Fonte:'state_outlines.json (lon/lat)',Projeção:'lon/lat → pixels (escala por bounding box)',Suavização:'_simplify_ring() + _chamfer_ring()',Variação_área:'< 0.1% em todos os 27 estados'},
+   children:[
+     {id:'bm_poly',name:'state_arena_polygon(state_id)',type:'method',file:'src/core/brazil_maps.py',description:'Retorna lista de pontos (px) do contorno do estado com suavização aplicada.',returns:'list[tuple[float,float]]'},
+     {id:'bm_simp',name:'_simplify_ring()',type:'method',file:'src/core/brazil_maps.py',description:'Elimina micro-segmentos < 10px por ponto médio. Remove ruído de quantização sem distorcer a forma.'},
+     {id:'bm_cham',name:'_chamfer_ring()',type:'method',file:'src/core/brazil_maps.py',description:'Chanfro single-pass em vértices com ângulo < 30°. Cria segmento de ~47px, eliminando travas em pontas agudas (v1.3.15).'},
+   ]},
+]},
+
+// ─── GALHOS ───────────────────────────────────────────────
+{id:'branches',name:'🌿 Galhos',type:'layer',
+description:'Módulos, subsistemas, classes e relacionamentos.',
+children:[
+  // entities
+  {id:'pkg_ent',name:'src/entities/',type:'package',file:'src/entities/',
+   description:'Pacote das entidades do jogo: jogador, bots, mundo e trilhas.',
+   children:[
+    {id:'ent_player',name:'entities/player.py',type:'module',file:'src/entities/player.py',
+     description:'Define Entity (classe base) e Player (controlado pelo usuário com WASD/setas).',
+     children:[
+       {id:'entity',name:'Entity',type:'class',file:'src/entities/player.py',
+        description:'Classe base para jogador e bots. Posição, velocidade, trilha, território, kills e renderização.',
+        details:{Atributos:'id, x, y, color, speed, direction, trail: Trail, alive, outside, drawing, kills, score_percent'},
+        children:[
+         {id:'e_dir',name:'set_direction(dx, dy)',type:'method',file:'src/entities/player.py',description:'Define direção sem permitir reversão de 180° (retorno imediato proibido pela mecânica).',parameters:['dx: float','dy: float']},
+         {id:'e_pos',name:'update_position(dt)',type:'method',file:'src/entities/player.py',description:'Move entidade por velocidade×dt. Aplica wall-slide (1.5×) se tocar contorno do estado com histerese de 10px.',parameters:['dt: float']},
+         {id:'e_trail',name:'update_trail_and_claim(world)',type:'method',file:'src/entities/player.py',description:'Adiciona ponto à trilha se fora da área própria. Fecha e dispara claim ao retornar à área.',calls:['Trail.add_point','Trail.is_near_start','World.claim_polygon']},
+         {id:'e_kill',name:'kill()',type:'method',file:'src/entities/player.py',description:'Marca entidade como morta. Incrementa kills do vencedor. Transfere território.'},
+         {id:'e_draw',name:'draw(surface, camera_offset)',type:'method',file:'src/entities/player.py',description:'Renderiza sprite, trilha e área conquistada com offset de câmera.',calls:['sprite_manager.get(key)']},
+         {id:'e_radius',name:'@property radius',type:'method',file:'src/entities/player.py',description:'Retorna PLAYER_RADIUS (game_config). Adicionado em v1.3.1 para corrigir AttributeError em Bot.',returns:'float'},
+        ]},
+       {id:'player_cls',name:'Player(Entity)',type:'class',file:'src/entities/player.py',
+        description:'Herda Entity. Adiciona controle por teclado e skin selecionada.',
+        children:[
+         {id:'p_input',name:'handle_input(keys)',type:'method',file:'src/entities/player.py',description:'Lê estado das teclas (WASD / Setas) e chama set_direction(). Permite curva de 180°.',parameters:['keys: pygame.key.ScancodeWrapper']},
+        ]},
+     ]},
+    {id:'ent_bot',name:'entities/bot.py',type:'module',file:'src/entities/bot.py',
+     description:'IA com FSM de 6 estados e DifficultyProfile.',
+     children:[
+       {id:'bot_cls',name:'Bot(Entity)',type:'class',file:'src/entities/bot.py',
+        description:'IA adversária com máquina de estados finitos. Avalia perigo, oportunidades e seleciona a próxima ação a cada think_interval.',
+        details:{Estados:'evade → return → collect_pu → intercept → hunt → expand',Profile:'DifficultyProfile (imutável, somente leitura)'},
+        children:[
+         {id:'b_ai',name:'update_ai(dt, world, entities, powerup_items)',type:'method',file:'src/entities/bot.py',description:'Tick principal da IA. Avalia danger, decide estado FSM, executa ação.',parameters:['dt: float','world: World','entities: list','powerup_items: list']},
+         {id:'b_expand',name:'_do_expand()',type:'method',file:'src/entities/bot.py',description:'Estado padrão. Sai da área e expande território de forma estratégica.'},
+         {id:'b_return',name:'_do_return()',type:'method',file:'src/entities/bot.py',description:'Retorna à área própria para fechar trilha e conquistar.'},
+         {id:'b_evade',name:'_do_evade()',type:'method',file:'src/entities/bot.py',description:'Foge de ameaça detectada. Alta prioridade — sobrepõe outros estados.'},
+         {id:'b_pu',name:'_best_powerup(items, entities)',type:'method',file:'src/entities/bot.py',description:'Calcula utilidade de cada power-up disponível e retorna o mais vantajoso dentro do alcance do perfil.'},
+         {id:'b_hunt',name:'_find_hunt_target()',type:'method',file:'src/entities/bot.py',description:'Identifica a entidade mais vulnerável para atacar (trilha visível).'},
+         {id:'b_inter',name:'_find_intercept()',type:'method',file:'src/entities/bot.py',description:'Calcula ponto de interceptação prevendo N passos à frente (N=1 fácil, N=4 difícil).'},
+         {id:'b_danger',name:'_assess_danger()',type:'method',file:'src/entities/bot.py',description:'Avalia risco atual: inimigos próximos da trilha, posição vulnerável.'},
+         {id:'b_steer',name:'_steer_to(tx, ty)',type:'method',file:'src/entities/bot.py',description:'Direciona o bot para coordenadas alvo evitando bordas.',parameters:['tx: float','ty: float']},
+         {id:'b_unstick',name:'_force_unstick()',type:'method',file:'src/entities/bot.py',description:'Detecta e resolve travamentos em cantos ou áreas sem saída.'},
+        ]},
+     ]},
+    {id:'ent_world',name:'entities/world.py',type:'module',file:'src/entities/world.py',
+     description:'Grade de ownership 882×882 células (6px = 5292px). Conquista e contagem de território.',
+     children:[
+       {id:'world_cls',name:'World',type:'class',file:'src/entities/world.py',
+        description:'Ownership grid. Cada célula pertence a uma entidade (ou é neutra/fora do mapa).',
+        children:[
+         {id:'w_claim',name:'claim_polygon(points, owner_id)',type:'method',file:'src/entities/world.py',description:'Rasteriza polígono fechado por scanline. Buffer pré-alocado: 37ms → 4ms (8×). Sem buracos, sem retalhos.',parameters:['points: list[tuple]','owner_id: int']},
+         {id:'w_pct',name:'ownership_percent(entity_id)',type:'method',file:'src/entities/world.py',description:'% de células pertencentes à entidade. Atualizado a cada frame.',returns:'float (0.0–100.0)'},
+         {id:'w_seed',name:'seed(entity_id, cx, cy)',type:'method',file:'src/entities/world.py',description:'Pinta disco inicial de raio RESPAWN_SEED_RADIUS_CELLS ao nascer ou renascer.'},
+         {id:'w_clear',name:'clear(entity_id)',type:'method',file:'src/entities/world.py',description:'Remove todo território da entidade ao morrer permanentemente.'},
+         {id:'w_smooth',name:'_outline_axes_smooth()',type:'method',file:'src/entities/world.py',description:'Interpola tangente de deslize próximo a canto agudo (<40°, <48px). Elimina enganchamento nas pontas (v1.3.15).'},
+        ]},
+     ]},
+    {id:'ent_trail',name:'entities/trail.py',type:'module',file:'src/entities/trail.py',
+     description:'Pontos da trilha com filtragem anti-serrote. Detecta retorno à área própria.',
+     children:[
+       {id:'trail_cls',name:'Trail',type:'class',file:'src/entities/trail.py',
+        description:'Lista de pontos da trilha ativa. Distância mínima entre pontos e filtro de deflexão.',
+        children:[
+         {id:'tr_add',name:'add_point(x, y)',type:'method',file:'src/entities/trail.py',description:'Adiciona ponto se dist > mínimo. Filtro: descarta se deflexão > 45° e dist < 6px. Pontos distantes nunca filtrados.',parameters:['x: float','y: float']},
+         {id:'tr_near',name:'is_near_start(x, y)',type:'method',file:'src/entities/trail.py',description:'True se a entidade está de volta à área própria. Gatilho para fechar trilha e conquistar.',returns:'bool'},
+         {id:'tr_clear',name:'clear()',type:'method',file:'src/entities/trail.py',description:'Limpa pontos após claim concluído ou morte.'},
+        ]},
+     ]},
+   ]},
+
+  // systems
+  {id:'pkg_sys',name:'src/systems/',type:'package',file:'src/systems/',
+   description:'Sistemas de suporte: colisão, câmera, áudio, partículas, power-ups e sprites.',
+   children:[
+    {id:'sys_col',name:'systems/collision.py',type:'module',file:'src/systems/collision.py',
+     description:'Detecção ponto-segmento trilha→cabeça. Autocolisão do jogador removida. Escudo protege.',
+     children:[
+       {id:'col_check',name:'check_collisions(entities, player, shield_active)',type:'method',file:'src/systems/collision.py',
+        description:'Para cada entidade, verifica se a cabeça toca a trilha de outro. Ponto-segmento. shield_active → imunidade ao jogador. Colisão → kill().',
+        parameters:['entities: list','player: Player','shield_active: bool']},
+     ]},
+    {id:'sys_cam',name:'systems/camera.py',type:'module',file:'src/systems/camera.py',
+     description:'Câmera suave com lerp e zoom Eagle Eye (power-up).',
+     children:[
+       {id:'cam_cls',name:'Camera',type:'class',file:'src/systems/camera.py',description:'Segue jogador com interpolação linear suave. Suporta zoom via power-up Eagle Eye.',
+        children:[
+         {id:'cam_fol',name:'follow(x, y, lerp)',type:'method',file:'src/systems/camera.py',description:'Atualiza offset interpolando para a posição do jogador.',parameters:['x: float','y: float','lerp: float']},
+        ]},
+     ]},
+    {id:'sys_part',name:'systems/particles.py',type:'module',file:'src/systems/particles.py',
+     description:'Partículas: burst de conquista, trilha capturada e morte.',
+     children:[
+       {id:'ps_cls',name:'ParticleSystem',type:'class',file:'src/systems/particles.py',description:'Gerencia todas as partículas visuais ativas.',
+        children:[
+         {id:'ps_upd',name:'update(dt)',type:'method',file:'src/systems/particles.py',description:'Atualiza posição, vida e alpha. Remove expiradas.',parameters:['dt: float']},
+         {id:'ps_emit',name:'emit_burst(x, y, color, count)',type:'method',file:'src/systems/particles.py',description:'Explosão de partículas ao conquistar território ou eliminar inimigo.'},
+        ]},
+     ]},
+    {id:'sys_pu',name:'systems/powerups.py',type:'module',file:'src/systems/powerups.py',
+     description:'Ciclo completo dos power-ups: spawn, coleta, efeitos, bomba e renderização.',
+     children:[
+       {id:'pu_cls',name:'PowerUpManager',type:'class',file:'src/systems/powerups.py',
+        description:'Gerencia todos os power-ups ativos. 5 tipos: size_up, speed, bomb, shield, eagle.',
+        details:{size_up:'Dobra área conquistada',speed:'Dobra velocidade (speed_multiplier)',bomb:'Explosão circular de tinta',shield:'Imunidade a colisões',eagle:'Zoom aéreo da câmera'},
+        children:[
+         {id:'pu_upd',name:'update(dt, entities, bots, bot_bomb_cb)',type:'method',file:'src/systems/powerups.py',description:'Timer de spawn, coleta pelo jogador → _apply(), coleta por bots → _apply_to_bot().'},
+         {id:'pu_beff',name:'update_bot_effects(dt, bots)',type:'method',file:'src/systems/powerups.py',description:'Atualiza duração dos efeitos nos bots. Remove expirados.'},
+         {id:'pu_dw',name:'draw_world(surface, ox, oy)',type:'method',file:'src/systems/powerups.py',description:'Renderiza ícones no mundo com offset de câmera.'},
+         {id:'pu_dh',name:'draw_hud(surface, ...)',type:'method',file:'src/systems/powerups.py',description:'Painel de power-ups ativos no HUD com cooldown visual.'},
+        ]},
+     ]},
+    {id:'sys_aud',name:'systems/audio.py',type:'module',file:'src/systems/audio.py',
+     description:'SFX .ogg Kenney + SFX procedurais NumPy.',
+     children:[
+       {id:'aud_cls',name:'AudioManager',type:'class',file:'src/systems/audio.py',description:'Reprodução de SFX. Fallback procedural NumPy quando .ogg indisponível.',
+        children:[
+         {id:'aud_tog',name:'toggle()',type:'method',file:'src/systems/audio.py',description:'Alterna mute geral. Chamado pelo evento K_m.'},
+         {id:'aud_play',name:'play(sound_key)',type:'method',file:'src/systems/audio.py',description:'Toca SFX pelo nome. Fallback procedural se .ogg não carregado.',parameters:['sound_key: str']},
+        ]},
+     ]},
+    {id:'sys_spm',name:'systems/sprite_manager.py',type:'module',file:'src/systems/sprite_manager.py',
+     description:'Gerenciador centralizado de sprites: JSON → cache → fallback. Suporta animações.',
+     children:[
+       {id:'spm_cls',name:'SpriteManager',type:'class',file:'src/systems/sprite_manager.py',
+        description:'Singleton global. Pipeline: sprites.json → sprite_config.py → círculo cinza 28×28px. Cache por chave e por dimensão.',
+        children:[
+         {id:'sm_get',name:'get(key)',type:'method',file:'src/systems/sprite_manager.py',description:'Surface pelo nome. Cache hit ou carregamento + cache. Fallback automático.',returns:'pygame.Surface',parameters:['key: str']},
+         {id:'sm_gs',name:'get_scaled(key, w, h)',type:'method',file:'src/systems/sprite_manager.py',description:'Surface redimensionada. Cache separado por (key, w, h).',returns:'pygame.Surface'},
+         {id:'sm_pre',name:'preload(keys)',type:'method',file:'src/systems/sprite_manager.py',description:'Pré-carrega lista antes do loop principal para evitar stutter no primeiro frame.'},
+         {id:'sm_rel',name:'reload_config()',type:'method',file:'src/systems/sprite_manager.py',description:'Relê sprites.json e limpa cache. Hot-reload em desenvolvimento.'},
+         {id:'sm_anim',name:'get_animation(key)',type:'method',file:'src/systems/sprite_manager.py',description:'AnimationState para sprites com múltiplos frames e FPS definido no JSON.',returns:'AnimationState'},
+        ]},
+     ]},
+    {id:'sys_ast',name:'systems/assets.py',type:'module',file:'src/systems/assets.py',
+     description:'Carregamento de fontes Kenney com fallback SysFont.',
+     children:[
+       {id:'ast_cls',name:'Assets',type:'class',file:'src/systems/assets.py',description:'Carrega Kenney Future.ttf e Kenney Future Narrow.ttf. Fallback automático para pygame.font.SysFont.'},
+     ]},
+   ]},
+
+  // ui
+  {id:'pkg_ui',name:'src/ui/',type:'package',file:'src/ui/',
+   description:'Interface do usuário: menus e HUD.',
+   children:[
+    {id:'ui_menus',name:'ui/menus.py',type:'module',file:'src/ui/menus.py',
+     description:'5 telas de interface: Menu principal, seleção de skin, pausa, game over e vitória.',
+     children:[
+       {id:'cls_menu',name:'MainMenu',type:'class',file:'src/ui/menus.py',description:'Tela inicial. Exibe versão, opções de jogo e navega para SkinSelect.'},
+       {id:'cls_skin',name:'SkinSelect',type:'class',file:'src/ui/menus.py',description:'Seleção de skin antes de iniciar a partida.'},
+       {id:'cls_go',name:'GameOverScreen',type:'class',file:'src/ui/menus.py',description:'Exibida ao jogador sem espaço para renascer. A partida continua para os demais.'},
+       {id:'cls_pause',name:'PauseMenu',type:'class',file:'src/ui/menus.py',description:'Sobreposição de pausa (tecla P). Continuar, reiniciar ou sair.'},
+       {id:'cls_win',name:'WinScreen',type:'class',file:'src/ui/menus.py',description:'Exibida ao atingir 100% do território. Mostra estatísticas da partida.'},
+     ]},
+    {id:'ui_hud',name:'ui/hud.py',type:'module',file:'src/ui/hud.py',
+     description:'HUD em overlay: barra superior, ranking, minimapa, power-ups e badge Predador.',
+     children:[
+       {id:'hud_cls',name:'HUD',type:'class',file:'src/ui/hud.py',description:'Renderização modular do HUD. Recebe a sessão e extrai dados para display.',
+        children:[
+         {id:'hud_draw',name:'draw(surface, session, paused)',type:'method',file:'src/ui/hud.py',description:'Ponto central do HUD. Chama sub-métodos para cada componente.'},
+         {id:'hud_mm',name:'_draw_minimap(session)',type:'method',file:'src/ui/hud.py',description:'Minimapa no canto. Posições de todas as entidades e coloração do território.'},
+         {id:'hud_rank',name:'_draw_ranking(session)',type:'method',file:'src/ui/hud.py',description:'Ranking em tempo real com % de território de cada entidade.'},
+         {id:'hud_pred',name:'_draw_predator_badge()',type:'method',file:'src/ui/hud.py',description:'Badge especial para a entidade com mais kills (Predador).'},
+        ]},
+     ]},
+   ]},
+]},
+
+// ─── FOLHAS ───────────────────────────────────────────────
+{id:'leaves',name:'🍃 Folhas',type:'layer',
+ description:'Funções individuais, eventos e operações. Exploradas via os galhos acima.',
+ children:[]},
+]};
+
+// ════════════════════════════════════════════════════════════
+// MODULES TABLE DATA
+// ════════════════════════════════════════════════════════════
+const MODS=[
+  {n:'main.py',t:'module',r:'Loop 60 FPS, máquina de estados, integração de sistemas, encerramento seguro',d:'pygame, log_setup, assets, audio, sprite_manager, menus, hud, game'},
+  {n:'config/game_config.py',t:'config',r:'Todas as constantes: resolução, velocidades, cores, dimensões do mundo',d:'(nenhuma — fonte de dados)'},
+  {n:'config/sprite_config.py',t:'config',r:'Configuração Python de fallback dos sprites',d:'(nenhuma)'},
+  {n:'config/difficulty.py',t:'config',r:'Três perfis imutáveis de dificuldade de bots (facil, medio, dificil)',d:'(nenhuma)'},
+  {n:'core/game.py',t:'module',r:'GameSession, _ClaimTask, update, draw, colisões, power-ups, fim de jogo',d:'world, player, bot, collision, powerups, particles, camera, hud, difficulty'},
+  {n:'core/brazil_maps.py',t:'module',r:'Polígonos dos 27 estados + suavização + projeção lon/lat→px',d:'json, math, game_config'},
+  {n:'core/log_setup.py',t:'module',r:'Configuração do módulo logging (ativado com --debug)',d:'logging, sys'},
+  {n:'entities/trail.py',t:'module',r:'Pontos da trilha, distância mínima, filtro deflexão, is_near_start',d:'game_config, math'},
+  {n:'entities/world.py',t:'module',r:'Grade de ownership, claim_polygon (scanline), seed, clear, wall-slide smooth',d:'game_config, math, threading'},
+  {n:'entities/player.py',t:'module',r:'Classe Entity base + Player controlado por teclado',d:'game_config, trail, sprite_manager, pygame'},
+  {n:'entities/bot.py',t:'module',r:'IA com FSM 6 estados + DifficultyProfile',d:'player (herda Entity), world, difficulty, game_config, math'},
+  {n:'systems/assets.py',t:'module',r:'Fontes Kenney com fallback SysFont',d:'pygame, game_config'},
+  {n:'systems/audio.py',t:'module',r:'SFX .ogg Kenney + SFX procedurais NumPy',d:'pygame, numpy, game_config'},
+  {n:'systems/camera.py',t:'module',r:'Seguimento suave (lerp) + zoom Eagle Eye',d:'game_config'},
+  {n:'systems/particles.py',t:'module',r:'Partículas de burst, trilha capturada e morte',d:'pygame, game_config, math'},
+  {n:'systems/collision.py',t:'module',r:'Ponto-segmento, autocolisão removida, proteção escudo',d:'game_config, math'},
+  {n:'systems/powerups.py',t:'module',r:'Spawn, coleta, efeitos ativos, bomba, renderização',d:'pygame, game_config, sprite_manager, particles'},
+  {n:'systems/sprite_manager.py',t:'module',r:'JSON + cache + fallback + escalonamento + animações',d:'pygame, json, sprite_config, game_config'},
+  {n:'ui/hud.py',t:'module',r:'Barra superior, ranking, minimapa, badge Predador, notificações',d:'pygame, game_config, assets, powerups'},
+  {n:'ui/menus.py',t:'module',r:'5 telas: MainMenu, SkinSelect, Pause, GameOver, WinScreen',d:'pygame, game_config, assets, sprite_manager, audio'},
+];
+
+// ════════════════════════════════════════════════════════════
+// STATE
+// ════════════════════════════════════════════════════════════
+let selId=null, filters=new Set(), srchQ='', curView='overview';
+
+// ════════════════════════════════════════════════════════════
+// FLATTEN TREE
+// ════════════════════════════════════════════════════════════
+function flat(node,arr=[]){arr.push(node);(node.children||[]).forEach(c=>flat(c,arr));return arr;}
+const ALL=flat(T);
+function byId(id){return ALL.find(n=>n.id===id);}
+
+// ════════════════════════════════════════════════════════════
+// HELPERS
+// ════════════════════════════════════════════════════════════
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function hlm(t,q){
+  if(!q)return esc(t);
+  const i=t.toLowerCase().indexOf(q.toLowerCase());
+  if(i<0)return esc(t);
+  return esc(t.slice(0,i))+'<mark>'+esc(t.slice(i,i+q.length))+'</mark>'+esc(t.slice(i+q.length));
+}
+function nodeVis(n){
+  const ms=!srchQ||n.name.toLowerCase().includes(srchQ)||(n.description||'').toLowerCase().includes(srchQ);
+  const mf=filters.size===0||filters.has(n.type);
+  if(ms&&mf)return true;
+  return(n.children||[]).some(c=>nodeVis(c));
+}
+
+// ════════════════════════════════════════════════════════════
+// TREE RENDER
+// ════════════════════════════════════════════════════════════
+function buildTree(n,depth=0){
+  const has=(n.children||[]).length>0;
+  const c=tc(n.type);
+  if(!nodeVis(n))return'';
+  const pl=10+depth*13;
+  const isOpen=srchQ||(depth<2);
+  const isSel=selId===n.id;
+  return`<div class="tn" id="tn-${n.id}">
+  <div class="nh${isSel?' sel':''}" style="padding-left:${pl}px" onclick="onNC('${n.id}',event)">
+    <span class="ntog${has&&isOpen?' op':''}" onclick="tog('${n.id}',event)">${has?'▶':''}</span>
+    <span class="tdot" style="background:${c}"></span>
+    <span class="tlbl" title="${esc(n.name)}">${hlm(n.name,srchQ)}</span>
+  </div>
+  ${has?`<div class="tc${isOpen?' op':''}" id="tc-${n.id}">${(n.children||[]).map(c=>buildTree(c,depth+1)).join('')}</div>`:''}</div>`;
+}
+function renderTree(){document.getElementById('stree').innerHTML=buildTree(T);}
+
+function tog(id,e){
+  e.stopPropagation();
+  const ch=document.getElementById('tc-'+id);
+  const tog=document.querySelector(`#tn-${id}>.nh .ntog`);
+  if(!ch)return;
+  ch.classList.toggle('op');
+  if(tog)tog.classList.toggle('op',ch.classList.contains('op'));
+}
+
+function onNC(id,e){
+  document.querySelectorAll('.nh.sel').forEach(el=>el.classList.remove('sel'));
+  const h=document.querySelector(`#tn-${id}>.nh`);
+  if(h)h.classList.add('sel');
+  selId=id;
+  const nd=byId(id);
+  if(nd){showDetail(nd);if(curView==='tree')showTMV(nd);}
+}
+
+// ════════════════════════════════════════════════════════════
+// DETAIL PANEL
+// ════════════════════════════════════════════════════════════
+function showDetail(n){
+  document.getElementById('detempty').style.display='none';
+  const el=document.getElementById('detcnt');
+  el.style.display='block';
+  const c=tc(n.type);
+  const tyl=tl(n.type);
+  const det=n.details?`<div class="dsect"><div class="dstitle">Propriedades</div>${Object.entries(n.details).map(([k,v])=>`<div class="drow2"><span class="dkey">${k}</span><span class="dval">${esc(v)}</span></div>`).join('')}</div>`:'';
+  const par=n.parameters?`<div class="dsect"><div class="dstitle">Parâmetros</div><div class="tags">${n.parameters.map(p=>`<span class="tag" style="color:var(--mth)">${esc(p)}</span>`).join('')}</div></div>`:'';
+  const ret=n.returns?`<div class="dsect"><div class="dstitle">Retorno</div><div class="tags"><span class="tag" style="color:var(--cls)">${esc(n.returns)}</span></div></div>`:'';
+  const cal=n.calls?`<div class="dsect"><div class="dstitle">Chama</div><div class="tags">${n.calls.map(c=>`<span class="tag">${esc(c)}</span>`).join('')}</div></div>`:'';
+  const cb=n.calledBy?`<div class="dsect"><div class="dstitle">Chamado por</div><div class="tags">${n.calledBy.map(c=>`<span class="tag">${esc(c)}</span>`).join('')}</div></div>`:'';
+  const cod=n.code?`<div class="dsect"><div class="dstitle">Código (simplificado)</div><div class="codebox">${esc(n.code)}</div></div>`:'';
+  const fil=n.file?`<div class="dsect"><div class="dstitle">Localização</div><div class="drow2"><span class="dkey">Arquivo</span><span class="dval" style="color:var(--mod)">${esc(n.file)}</span></div></div>`:'';
+  el.innerHTML=`
+    <div class="dname">${esc(n.name)}</div>
+    <div><span class="dbadge" style="color:${c};border-color:${c}40;background:${c}18"><span style="width:5px;height:5px;border-radius:50%;background:${c};display:inline-block"></span>${tyl}</span></div>
+    <p class="ddesc">${esc(n.description||'')}</p>
+    ${fil}${det}${par}${ret}${cal}${cb}${cod}`;
+}
+
+// ════════════════════════════════════════════════════════════
+// TREE MAIN VIEW
+// ════════════════════════════════════════════════════════════
+function showTMV(n){
+  const c=tc(n.type);
+  const kids=(n.children||[]);
+  const khtml=kids.length?`<div style="margin-top:14px"><div style="font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px">Filhos diretos (${kids.length})</div><div style="display:flex;flex-wrap:wrap;gap:9px">${kids.map(k=>`<div class="tmv-child" onclick="onNC('${k.id}',event)" onmouseover="this.style.borderColor='${tc(k.type)}'" onmouseout="this.style.borderColor='var(--border)'"><span style="width:7px;height:7px;border-radius:50%;background:${tc(k.type)};flex-shrink:0"></span><span style="font-size:11px;color:var(--t1)">${esc(k.name)}</span><span style="font-size:9px;color:var(--t3)">${tl(k.type)}</span></div>`).join('')}</div></div>`:'';
+  document.getElementById('tmv').innerHTML=`<div style="display:flex;align-items:center;gap:9px;margin-bottom:10px"><span style="width:9px;height:9px;border-radius:50%;background:${c}"></span><span style="font-size:16px;font-weight:700;color:var(--t1)">${esc(n.name)}</span><span style="font-size:9px;padding:1px 7px;border-radius:999px;background:${c}20;color:${c};border:1px solid ${c}40">${tl(n.type)}</span>${n.file?`<span style="font-size:9px;color:var(--t3);font-family:monospace">${esc(n.file)}</span>`:''}</div><p style="font-size:12px;color:var(--t2);line-height:1.6">${esc(n.description||'')}</p>${khtml}`;
+}
+
+// ════════════════════════════════════════════════════════════
+// FILTERS
+// ════════════════════════════════════════════════════════════
+const FTYPES=[
+  {t:'dependency',l:'Dep'},{t:'config',l:'Config'},{t:'module',l:'Módulo'},{t:'class',l:'Classe'},
+  {t:'method',l:'Método'},{t:'package',l:'Pacote'},{t:'trigger',l:'Gatilho'},{t:'event',l:'Evento'},{t:'system',l:'Sistema'},
+];
+function renderFilters(){
+  document.getElementById('frow').innerHTML=FTYPES.map(f=>{
+    const c=TC[f.t];const on=filters.has(f.t);
+    return`<button class="fbtn" style="color:${c};border-color:${on?c:c+'40'};background:${on?c+'28':'transparent'}" onclick="togF('${f.t}')">${f.l}</button>`;
+  }).join('');
+}
+function togF(t){if(filters.has(t))filters.delete(t);else filters.add(t);renderFilters();renderTree();}
+
+// ════════════════════════════════════════════════════════════
+// SEARCH
+// ════════════════════════════════════════════════════════════
+function onSrch(v){srchQ=v.trim().toLowerCase();renderTree();}
+
+// ════════════════════════════════════════════════════════════
+// VIEW SWITCHING
+// ════════════════════════════════════════════════════════════
+function sv(id){
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));
+  document.querySelectorAll('.ntab').forEach(t=>t.classList.remove('on'));
+  document.getElementById('view-'+id).classList.add('on');
+  const t=document.querySelector(`.ntab[onclick="sv('${id}')"]`);
+  if(t)t.classList.add('on');
+  curView=id;
+}
+
+// ════════════════════════════════════════════════════════════
+// MODULES TABLE
+// ════════════════════════════════════════════════════════════
+function renderMods(){
+  document.getElementById('mtbody').innerHTML=MODS.map(m=>{
+    const c=TC[m.t]||'#94a3b8';
+    return`<tr><td><span class="mn">${esc(m.n)}</span></td><td><span class="mbadge" style="background:${c}20;color:${c}">${tl(m.t)}</span></td><td style="color:var(--t2)">${esc(m.r)}</td><td style="font-size:10px;font-family:monospace;color:var(--t3)">${esc(m.d)}</td></tr>`;
+  }).join('');
+}
+
+// ════════════════════════════════════════════════════════════
+// FLOW VIEW
+// ════════════════════════════════════════════════════════════
+function renderFlow(){
+  const steps=[
+    {title:'1. Inicialização',desc:'python main.py → configure_logging → pygame.init() → Assets → AudioManager → sprite_manager.preload → instanciar todas as telas',type:'module'},
+    {title:'2. MainMenu → SkinSelect',desc:'Usuário navega pelo menu, seleciona dificuldade e skin do personagem.',type:'event'},
+    {title:'3. GameSession(skin, level)',desc:'World (882×882), Camera, ParticleSystem, PowerUpManager, Player + 8 Bots (2 fácil + 4 médio + 2 difícil) instanciados e posicionados no mapa.',type:'class'},
+    {title:'4. Contagem regressiva (3s)',desc:'Estado do mapa exibido com contagem antes da partida iniciar.',type:'trigger'},
+    {title:'5. Loop Principal — 60 FPS (por frame)',desc:'dt = clock.tick_busy_loop(60). Sequência de update executada a cada frame.',type:'method',subs:[
+      {l:'_join_pending_claim()',d:'Aguarda thread de claim anterior finalizar antes de qualquer leitura do grid.'},
+      {l:'Player.handle_input(keys)',d:'WASD/setas → set_direction(). Aplica speed_multiplier do power-up Speed.'},
+      {l:'Bot.update_ai() ×8',d:'FSM: evade→return→collect_pu→intercept→hunt→expand. Cada bot decide por DifficultyProfile.'},
+      {l:'Entity.update_position(dt)',d:'Move jogador e bots. Wall-slide 1.5× se tocar contorno do estado (histerese 10px).'},
+      {l:'update_trail_and_claim(world)',d:'Adiciona ponto à trilha se fora. Fecha ao retornar → claim_polygon (thread se ≥60 pts).'},
+      {l:'collision.check_collisions()',d:'Ponto-segmento: cabeça vs trilha de outro. Colisão → kill() + transferência de território.'},
+      {l:'PowerUpManager.update()',d:'Spawn, coleta pelo jogador → _apply(), coleta por bots → _apply_to_bot().'},
+      {l:'score + particles + camera',d:'Atualiza %, partículas visuais, câmera segue jogador com lerp.'},
+      {l:'_check_win()',d:'ownership_percent ≥ 100%? Sim → WinScreen. Não → próximo frame.'},
+    ]},
+    {title:'6. Renderização',desc:'World.draw → Entities.draw → PowerUps.draw_world → HUD.draw (minimap, ranking, badges).',type:'method'},
+    {title:'7. pygame.display.flip()',desc:'Frame enviado para a janela. Sincronizado com o busy-loop a 60 FPS.',type:'system'},
+    {title:'8. Fim da Partida',desc:'',type:'trigger',subs:[
+      {l:'100% → Vitória',d:'score_percent ≥ 100 → _check_win() → estado "victory" → WinScreen com estatísticas.'},
+      {l:'Game Over individual',d:'Sem disco livre (r=4 células) → GameOverScreen. Os demais continuam a partida.'},
+      {l:'Bot permanent_out',d:'Bot sem espaço para renascer → permanent_out=True. Sem updates de IA ou posição.'},
+      {l:'ESC / Pausa / Sair',d:'_write_save() persiste recorde. Volta ao menu ou sys.exit(0).'},
+    ]},
+  ];
+  document.getElementById('flowcnt').innerHTML=steps.map((s,i,a)=>{
+    const c=TC[s.type]||'#94a3b8';
+    const ss=s.subs?`<div class="substeps">${s.subs.map(x=>`<div class="ss"><div class="sslbl">${esc(x.l)}</div><div class="ssdesc">${esc(x.d)}</div></div>`).join('')}</div>`:'';
+    return`<div class="fstep" style="border-left-color:${c}"><div style="display:flex;align-items:center;gap:7px;margin-bottom:3px"><span style="font-size:9px;padding:1px 5px;border-radius:4px;background:${c}22;color:${c};font-weight:600">${tl(s.type)}</span><span class="ftitle">${esc(s.title)}</span></div>${s.desc?`<div class="fdesc">${esc(s.desc)}</div>`:''}${ss}</div>${i<a.length-1?'<div class="farr">↓</div>':''}`;
+  }).join('');
+}
+
+// ════════════════════════════════════════════════════════════
+// WIN/LOSS VIEW
+// ════════════════════════════════════════════════════════════
+function renderWin(){
+  const fsm=[
+    {e:'evade',d:'Fuga de ameaça imediata.',c:'#f87171'},
+    {e:'return',d:'Retorna para fechar trilha.',c:'#fbbf24'},
+    {e:'collect_pu',d:'Coleta power-up vantajoso.',c:'#4ade80'},
+    {e:'intercept',d:'Intercepta trajetória inimiga.',c:'#f472b6'},
+    {e:'hunt',d:'Caça entidade com trilha visível.',c:'#fb923c'},
+    {e:'expand',d:'Padrão: expansão estratégica.',c:'#38bdf8'},
+  ];
+  const diff=[
+    {l:'facil',n:2,th:'0.55s (2×/s)',hu:'12%',ic:'8%',pu:'110px',c:'#34d399'},
+    {l:'medio',n:4,th:'0.32s (3×/s)',hu:'28%',ic:'22%',pu:'185px',c:'#fbbf24'},
+    {l:'dificil',n:2,th:'0.14s (7×/s)',hu:'45%',ic:'40%',pu:'260px',c:'#f87171'},
+  ];
+  document.getElementById('wincnt').innerHTML=`
+<div class="wcard">
+  <div class="wtitle">🏆 Vitória — 100% do Território</div>
+  <p style="font-size:11px;color:var(--t2);line-height:1.6;margin-bottom:10px">Verificada a cada frame em <code>_check_win()</code>. Qualquer entidade (jogador ou bot) que atinja 100% das células jogáveis vence.</p>
+  <div style="font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.07em;margin-bottom:7px">Fluxo de vitória completo:</div>
+  <div class="cflow">
+    <div class="cstep">🟢 Fecha trilha</div><span class="carr">→</span>
+    <div class="cstep">Trail.is_near_start()</div><span class="carr">→</span>
+    <div class="cstep">World.claim_polygon()</div><span class="carr">→</span>
+    <div class="cstep">Scanline preenche</div><span class="carr">→</span>
+    <div class="cstep">ownership_percent()</div><span class="carr">→</span>
+    <div class="cstep">score_percent = %</div><span class="carr">→</span>
+    <div class="cstep">_check_win(): ≥ 100%</div><span class="carr">→</span>
+    <div class="cstep" style="color:var(--cls)">🏆 WinScreen</div>
+  </div>
+</div>
+
+<div class="wcard lcard2">
+  <div class="wtitle ltitle">💀 Game Over Individual — Sem Espaço para Renascer</div>
+  <p style="font-size:11px;color:var(--t2);line-height:1.6;margin-bottom:10px">Ao morrer, o sistema busca um disco livre de r=4 células. Sem disco → Game Over individual. <strong style="color:var(--t1)">A partida continua para os demais.</strong></p>
+  <div class="cflow" style="margin-bottom:8px">
+    <div class="cstep">❌ Colisão</div><span class="carr">→</span>
+    <div class="cstep">kill()</div><span class="carr">→</span>
+    <div class="cstep">Busca disco r=4</div><span class="carr">→</span>
+    <div class="cstep" style="color:var(--dep)">Sem disco</div><span class="carr">→</span>
+    <div class="cstep" style="color:var(--dep)">GameOverScreen</div>
+  </div>
+  <div class="cflow">
+    <div class="cstep">❌ Colisão</div><span class="carr">→</span>
+    <div class="cstep">kill()</div><span class="carr">→</span>
+    <div class="cstep">Busca disco r=4</div><span class="carr">→</span>
+    <div class="cstep" style="color:var(--cls)">Disco encontrado</div><span class="carr">→</span>
+    <div class="cstep" style="color:var(--cls)">World.seed() → respawn</div>
+  </div>
+</div>
+
+<div class="wcard lcard2">
+  <div class="wtitle ltitle">🤖 Bot permanent_out</div>
+  <p style="font-size:11px;color:var(--t2);line-height:1.6">Bot sem disco de respawn: <code style="color:var(--dep)">permanent_out = True</code>. Sem updates de IA ou posição. Território redistribuído pelo claim de quem o eliminou.</p>
+</div>
+
+<div class="wcard" style="margin-bottom:14px">
+  <div class="wtitle" style="color:var(--pkg)">🤖 FSM dos Bots — 6 Estados</div>
+  <div class="fsm-grid" style="margin-top:10px">
+    ${fsm.map(f=>`<div class="fsmcard" style="border-color:${f.c}30"><div class="fsmlbl" style="color:${f.c}">${f.e}</div><div class="fsmdesc">${f.d}</div></div>`).join('')}
+  </div>
+</div>
+
+<div class="wcard">
+  <div class="wtitle" style="color:var(--mth)">📊 Perfis de Dificuldade (8 bots por partida)</div>
+  <div class="diffgrid" style="margin-top:10px">
+    ${diff.map(d=>`<div class="diffcard" style="border-color:${d.c}40">
+      <div class="difflvl" style="color:${d.c}">${d.l}</div>
+      <div class="diffct">${d.n} bots por partida</div>
+      ${[['think_interval',d.th],['hunt_prob',d.hu],['intercept_prob',d.ic],['pu_range',d.pu]].map(([k,v])=>`<div class="diffrow"><span class="diffkey">${k}</span><span style="color:${d.c};font-weight:700">${v}</span></div>`).join('')}
+    </div>`).join('')}
+  </div>
+</div>
+
+<div class="wcard" style="margin-bottom:0">
+  <div class="wtitle" style="color:var(--cfg)">⚙️ Constantes de Respawn</div>
+  <table class="rtable">
+    <tr><th>Constante</th><th>Valor</th><th>Significado</th></tr>
+    <tr><td style="font-family:monospace;color:var(--cfg)">RESPAWN_CLEAR_RADIUS_CELLS</td><td style="color:var(--accent)">4</td><td style="color:var(--t2)">Disco mínimo de células livres e jogáveis para renascer</td></tr>
+    <tr><td style="font-family:monospace;color:var(--cfg)">RESPAWN_SEED_RADIUS_CELLS</td><td style="color:var(--accent)">4</td><td style="color:var(--t2)">Raio do território inicial concedido após o respawn</td></tr>
+    <tr><td style="font-family:monospace;color:var(--cfg)">WALL_SLIDE_SPEED_MULT</td><td style="color:var(--accent)">1.5×</td><td style="color:var(--t2)">Velocidade ao deslizar no contorno do estado</td></tr>
+    <tr><td style="font-family:monospace;color:var(--cfg)">SLIDE_RELEASE_PX</td><td style="color:var(--accent)">10 px</td><td style="color:var(--t2)">Histerese: só sai da parede com ≥10px de folga interna</td></tr>
+  </table>
+</div>`;
+}
+
+// ════════════════════════════════════════════════════════════
+// DEPS VIEW
+// ════════════════════════════════════════════════════════════
+function renderDeps(){
+  const deps=[
+    {s:'game_config',ts:['todos os módulos']},
+    {s:'sprite_config',ts:['sprite_manager (fallback)']},
+    {s:'difficulty',ts:['bot','game']},
+    {s:'log_setup',ts:['main']},
+    {s:'trail',ts:['player']},
+    {s:'world',ts:['player','bot','game','collision']},
+    {s:'player',ts:['bot (herda Entity)','game','collision']},
+    {s:'bot',ts:['game']},
+    {s:'collision',ts:['game']},
+    {s:'camera',ts:['game']},
+    {s:'particles',ts:['game']},
+    {s:'powerups',ts:['game']},
+    {s:'brazil_maps',ts:['game']},
+    {s:'sprite_manager',ts:['player','bot','powerups']},
+    {s:'assets',ts:['hud','menus','main']},
+    {s:'audio',ts:['main']},
+    {s:'hud',ts:['main']},
+    {s:'menus',ts:['main']},
+  ];
+  const pipe=[
+    {l:'assets/data/sprites.json',d:'Fonte primária (JSON externo)',c:'#34d399'},
+    {l:'src/config/sprite_config.py',d:'Fonte secundária Python (fallback)',c:'#a78bfa'},
+    {l:'SpriteManager._load_surface(path, cfg)',d:'Carregamento + cache',c:'#60a5fa'},
+    {l:'SpriteManager._get_fallback()',d:'Círculo cinza 28×28px — nunca trava o jogo',c:'#f87171'},
+    {l:'SpriteManager._cache[key]',d:'Reutilizado em chamadas seguintes via get(key)',c:'#fbbf24'},
+  ];
+  document.getElementById('depcnt').innerHTML=`
+<p style="font-size:11px;color:var(--t2);margin-bottom:14px;line-height:1.6">Grafo verificado como <strong style="color:var(--cls)">acíclico</strong> (sem dependências circulares). Leia: "X é importado por Y, Z."</p>
+<div class="depgraph">
+  ${deps.map(d=>`<div class="drow"><span class="dsrc">${d.s}</span><span style="color:var(--accent);font-size:12px">←</span><div class="dtags">${d.ts.map(t=>`<span class="dtag">${esc(t)}</span>`).join('')}</div></div>`).join('')}
+</div>
+
+<h3 style="font-size:13px;font-weight:600;color:var(--t1);margin:22px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--border)">Pipeline de Sprites</h3>
+<div class="wcard" style="padding:16px">
+  ${pipe.map((p,i,a)=>`<div class="pipe-row"><div class="pipe-line"><div class="pipe-dot" style="background:${p.c}"></div>${i<a.length-1?'<div class="pipe-vline"></div>':''}</div><div><div class="pipe-label" style="color:${p.c}">${esc(p.l)}</div><div class="pipe-desc">${esc(p.d)}</div></div></div>`).join('')}
+</div>
+
+<h3 style="font-size:13px;font-weight:600;color:var(--t1);margin:22px 0 14px;padding-bottom:8px;border-bottom:1px solid var(--border)">Hierarquia de Inicialização</h3>
+<div class="wcard" style="padding:14px">
+  ${[
+    {l:'python main.py',d:'Ponto de entrada',c:'#60a5fa'},
+    {l:'configure_logging(debug)',d:'log_setup.py — ativa se --debug',c:'#a78bfa'},
+    {l:'pygame.init() + mixer.init()',d:'Subsistemas pygame',c:'#f87171'},
+    {l:'Assets() + AudioManager()',d:'Fontes TTF e mixer SFX',c:'#fbbf24'},
+    {l:'sprite_manager.preload([...])',d:'Cache de sprites antes do loop',c:'#4ade80'},
+    {l:'MainMenu + SkinSelect + HUD',d:'Telas instanciadas (passivas até uso)',c:'#818cf8'},
+    {l:'GameSession(skin, level)',d:'World + Camera + Particles + PU + Player + 8 Bots',c:'#38bdf8'},
+    {l:'clock.tick_busy_loop(60)',d:'Loop principal — 60 FPS estáveis',c:'#fb923c'},
+  ].map((p,i,a)=>`<div class="pipe-row"><div class="pipe-line"><div class="pipe-dot" style="background:${p.c}"></div>${i<a.length-1?'<div class="pipe-vline"></div>':''}</div><div><div class="pipe-label" style="color:${p.c}">${esc(p.l)}</div><div class="pipe-desc">${esc(p.d)}</div></div></div>`).join('')}
+</div>`;
+}
+
+// ════════════════════════════════════════════════════════════
+// INIT
+// ════════════════════════════════════════════════════════════
+renderFilters();
+renderTree();
+renderMods();
+renderFlow();
+renderWin();
+renderDeps();
+</script>
+</body>
+</html>
