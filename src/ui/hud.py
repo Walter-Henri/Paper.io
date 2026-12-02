@@ -16,6 +16,19 @@ from src.config.game_config import (
 from src.systems.sprite_manager import sprite_manager
 
 
+def _draw_heart(surface: pygame.Surface, cx: int, cy: int, filled: bool) -> None:
+    """Desenha um coração vetorial nítido na barra superior."""
+    color = (255, 70, 95) if filled else (75, 45, 55)
+    r = 4
+    pygame.draw.circle(surface, color, (cx - r + 1, cy - 2), r)
+    pygame.draw.circle(surface, color, (cx + r - 1, cy - 2), r)
+    pygame.draw.polygon(
+        surface,
+        color,
+        [(cx - 2 * r + 1, cy - 1), (cx + 2 * r - 1, cy - 1), (cx, cy + 2 * r)],
+    )
+
+
 class HUD:
     def __init__(self, assets):
         self.assets = assets
@@ -105,12 +118,13 @@ class HUD:
             bar.blit(font_s.render(f"Vivos: {alive}", True, WHITE), (SCREEN_WIDTH // 2 - 40, 14))
             bar.blit(font_s.render(f"Eliminações: {player.kills}", True, YELLOW), (SCREEN_WIDTH // 2 + 60, 14))
 
-            hearts = "❤" * lives + "♡" * max(0, 4 - lives)
-            try:
-                heart_s = font_s.render(f"Vidas {hearts}", True, (255, 90, 110))
-            except pygame.error:
-                heart_s = font_s.render(f"Vidas: {lives}/4", True, (255, 90, 110))
-            bar.blit(heart_s, (SCREEN_WIDTH - heart_s.get_width() - 14, 14))
+            lbl = font_s.render("Vidas:", True, (255, 90, 110))
+            total_w = lbl.get_width() + 8 + 4 * 22
+            start_x = SCREEN_WIDTH - total_w - 14
+            bar.blit(lbl, (start_x, 14))
+            hx0 = start_x + lbl.get_width() + 14
+            for i in range(4):
+                _draw_heart(bar, hx0 + i * 22, 22, filled=(i < lives))
             self._topbar_surf = bar
 
         surface.blit(self._topbar_surf, (0, 0))
