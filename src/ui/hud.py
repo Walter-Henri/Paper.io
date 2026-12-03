@@ -73,6 +73,18 @@ class HUD:
         self._mm_bg.fill((8, 10, 20, 230))
         mm_raw = pygame.Surface((self._mm_size, self._mm_size))
         self._mm_terrain = mm_raw.convert() if pygame.display.get_surface() is not None else mm_raw
+
+        # Botão de pausa na barra superior e botões do pop-up de pausa
+        self.pause_btn_rect = pygame.Rect(SCREEN_WIDTH - 268, 8, 88, 28)
+        pw, ph = 360, 270
+        px = (SCREEN_WIDTH - pw) // 2
+        py = (SCREEN_HEIGHT - ph) // 2
+        self._pause_card_rect = pygame.Rect(px, py, pw, ph)
+        self._pause_btn_rects = {
+            "resume": pygame.Rect(px + 30, py + 76, pw - 60, 46),
+            "menu":   pygame.Rect(px + 30, py + 136, pw - 60, 46),
+            "quit":   pygame.Rect(px + 30, py + 196, pw - 60, 46),
+        }
         self._mm_session_id: int = -1
         self._mm_version: int = -1
         self._mm_outline_pts: list = []
@@ -96,7 +108,49 @@ class HUD:
         if session.notifications:
             self._draw_notifications(surface, session.notifications)
         if paused:
-            self._draw_pause(surface)
+            self._draw_pause_popup(surface)
+
+    def handle_event(self, event: pygame.event.Event, paused: bool) -> Optional[str]:
+        """Trata cliques no botão de pausa e no menu pop-up de pausa."""
+        if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
+            return None
+        if not paused:
+            if self.pause_btn_rect.collidepoint(event.pos):
+                return "pause"
+            return None
+        for action, rect in self._pause_btn_rects.items():
+            if rect.collidepoint(event.pos):
+                return action
+        return None
+
+    def _draw_pause_popup(self, surface: pygame.Surface) -> None:
+        """Desenha o menu pop-up centralizado quando o jogo está pausado."""
+        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+        overlay.fill((0, 0, 0, 165))
+        surface.blit(overlay, (0, 0))
+
+        card = self._pause_card_rect
+        pygame.draw.rect(surface, (20, 26, 42), card, border_radius=14)
+        pygame.draw.rect(surface, (80, 140, 220), card, 2, border_radius=14)
+
+        title = self.assets.font("title").render("JOGO PAUSADO", True, WHITE)
+        surface.blit(title, (card.centerx - title.get_width() // 2, card.y + 20))
+
+        labels = {
+            "resume": ("Continuar Jogando", (40, 130, 85), (70, 200, 130)),
+            "menu":   ("Voltar ao Menu Principal", (45, 75, 130), (90, 145, 230)),
+            "quit":   ("Fechar o Jogo Completamente", (140, 45, 55), (220, 85, 95)),
+        }
+        mouse_pos = pygame.mouse.get_pos()
+        font_b = self.assets.font("body")
+        for action, rect in self._pause_btn_rects.items():
+            text, bg, border = labels[action]
+            hovered = rect.collidepoint(mouse_pos)
+            fill = tuple(min(255, c + 22) for c in bg) if hovered else bg
+            pygame.draw.rect(surface, fill, rect, border_radius=8)
+            pygame.draw.rect(surface, border, rect, 2 if hovered else 1, border_radius=8)
+            lbl = font_b.render(text, True, WHITE)
+            surface.blit(lbl, (rect.centerx - lbl.get_width() // 2, rect.centery - lbl.get_height() // 2))
 
     # Barra superior
     def _draw_top_bar(self, surface: pygame.Surface, session) -> None:
@@ -125,6 +179,18 @@ class HUD:
             hx0 = start_x + lbl.get_width() + 14
             for i in range(4):
                 _draw_heart(bar, hx0 + i * 22, 22, filled=(i < lives))
+
+            # Botão de pausa na barra superior
+            pygame.draw.rect(bar, (38, 48, 72), self.pause_btn_rect, border_radius=6)
+            pygame.draw.rect(bar, (100, 140, 200), self.pause_btn_rect, 1, border_radius=6)
+            p_lbl = font_s.render("II Pausa", True, WHITE)
+            bar.blit(
+                p_lbl,
+                (
+                    self.pause_btn_rect.centerx - p_lbl.get_width() // 2,
+                    self.pause_btn_rect.centery - p_lbl.get_height() // 2,
+                ),
+            )
             self._topbar_surf = bar
 
         surface.blit(self._topbar_surf, (0, 0))

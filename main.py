@@ -221,16 +221,27 @@ def main() -> None:
 
                 # Partida
                 elif state == STATE_PLAYING:
-                    if event.type == pygame.KEYDOWN:
-                        if event.key == pygame.K_p:
+                    hud_action = hud.handle_event(event, paused)
+                    if hud_action == "pause":
+                        paused = True
+                        audio.play("click2")
+                    elif hud_action == "resume":
+                        paused = False
+                        audio.play("click")
+                    elif hud_action == "menu":
+                        audio.play("click2")
+                        if session is not None:
+                            session.cleanup()
+                            session = None
+                        paused = False
+                        state = STATE_MENU
+                    elif hud_action == "quit":
+                        audio.play("click2")
+                        running = False
+                    elif event.type == pygame.KEYDOWN:
+                        if event.key in (pygame.K_p, pygame.K_ESCAPE):
                             paused = not paused
                             audio.play("click2")
-                        elif event.key == pygame.K_ESCAPE:
-                            audio.play("click2")
-                            if session is not None:
-                                session.cleanup()
-                                session = None
-                            state = STATE_MENU
                         elif not paused and countdown <= 0.0 and session is not None:
                             session.player.handle_keydown(event.key)
 
