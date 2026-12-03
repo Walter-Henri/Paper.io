@@ -74,8 +74,8 @@ class HUD:
         mm_raw = pygame.Surface((self._mm_size, self._mm_size))
         self._mm_terrain = mm_raw.convert() if pygame.display.get_surface() is not None else mm_raw
 
-        # Botão de pausa na barra superior e botões do pop-up de pausa
-        self.pause_btn_rect = pygame.Rect(SCREEN_WIDTH - 268, 8, 88, 28)
+        # Botão de pausa (ícone ⏸) à esquerda do indicador "Vivos" e pop-up de pausa
+        self.pause_btn_rect = pygame.Rect(SCREEN_WIDTH // 2 - 84, 7, 30, 30)
         pw, ph = 360, 270
         px = (SCREEN_WIDTH - pw) // 2
         py = (SCREEN_HEIGHT - ph) // 2
@@ -180,17 +180,14 @@ class HUD:
             for i in range(4):
                 _draw_heart(bar, hx0 + i * 22, 22, filled=(i < lives))
 
-            # Botão de pausa na barra superior
-            pygame.draw.rect(bar, (38, 48, 72), self.pause_btn_rect, border_radius=6)
-            pygame.draw.rect(bar, (100, 140, 200), self.pause_btn_rect, 1, border_radius=6)
-            p_lbl = font_s.render("II Pausa", True, WHITE)
-            bar.blit(
-                p_lbl,
-                (
-                    self.pause_btn_rect.centerx - p_lbl.get_width() // 2,
-                    self.pause_btn_rect.centery - p_lbl.get_height() // 2,
-                ),
-            )
+            # Botão de pausa com ícone vetorial ⏸ (sem texto)
+            pygame.draw.rect(bar, (32, 42, 64), self.pause_btn_rect, border_radius=8)
+            pygame.draw.rect(bar, (85, 130, 195), self.pause_btn_rect, 1, border_radius=8)
+            bar_w, bar_h, gap = 4, 14, 4
+            bx = self.pause_btn_rect.centerx - (bar_w * 2 + gap) // 2
+            by = self.pause_btn_rect.centery - bar_h // 2
+            pygame.draw.rect(bar, (225, 235, 250), (bx, by, bar_w, bar_h), border_radius=2)
+            pygame.draw.rect(bar, (225, 235, 250), (bx + bar_w + gap, by, bar_w, bar_h), border_radius=2)
             self._topbar_surf = bar
 
         surface.blit(self._topbar_surf, (0, 0))
