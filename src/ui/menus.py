@@ -13,6 +13,7 @@ from src.config.game_config import (
     SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW, GREEN, SKINS, GAME_VERSION,
 )
 from src.systems.sprite_manager import sprite_manager
+from src.ui.ui_theme import fit_text
 
 
 def _draw_kenney_button(surface: pygame.Surface, rect: pygame.Rect,
@@ -192,13 +193,15 @@ class MainMenu:
         surface.blit(self._hint_surf, self._hint_surf.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 36)))
 
     def _draw_help(self, surface: pygame.Surface) -> None:
-        pw, ph = 700, 560
-        px = SCREEN_WIDTH // 2 - pw // 2
-        py = SCREEN_HEIGHT // 2 - ph // 2
-        if self._help_panel is None:
+        sw, sh = surface.get_size()
+        pw = min(740, max(320, sw - 48))
+        ph = min(580, max(320, sh - 48))
+        px = sw // 2 - pw // 2
+        py = sh // 2 - ph // 2
+        if self._help_panel is None or self._help_panel.get_size() != (pw, ph):
             panel = pygame.Surface((pw, ph), pygame.SRCALPHA)
-            panel.fill((14, 16, 26, 240))
-            pygame.draw.rect(panel, (60, 80, 150), (0, 0, pw, ph), 2, border_radius=10)
+            pygame.draw.rect(panel, (14, 18, 30, 244), (0, 0, pw, ph), border_radius=14)
+            pygame.draw.rect(panel, (75, 135, 215), (0, 0, pw, ph), 2, border_radius=14)
             lines = [
                 ("COMO JOGAR", True, YELLOW, None),
                 ("Mova com Setas ou WASD  ·  Saia da base para traçar trilha", False, WHITE, None),
@@ -227,7 +230,8 @@ class MainMenu:
                     y += 10
                     continue
                 font = self.assets.font("body") if big else self.assets.font("small")
-                surf = font.render(text, True, color)
+                max_w = pw - (88 if icon_key else 48)
+                surf = fit_text(font, text, color, max_w)
                 rect = surf.get_rect(center=(pw // 2 + (12 if icon_key else 0), y))
                 if icon_key and sprite_manager.is_real(icon_key):
                     icon = sprite_manager.get_scaled(icon_key, 20, 20)
