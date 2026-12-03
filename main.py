@@ -152,13 +152,20 @@ def main() -> None:
         nonlocal fullscreen
         fullscreen = not fullscreen
         main_menu.fullscreen = fullscreen
-        new_flags = (flags | pygame.FULLSCREEN) if fullscreen else flags
         try:
-            surf = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), new_flags, vsync=1)
+            pygame.display.toggle_fullscreen()
+            pygame.display.set_caption(WINDOW_TITLE)
+            return pygame.display.get_surface() or screen
         except pygame.error:
-            surf = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), new_flags)
-        pygame.display.set_caption(WINDOW_TITLE)
-        return surf
+            new_flags = (flags | pygame.FULLSCREEN) if fullscreen else flags
+            try:
+                surf = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), new_flags)
+                pygame.display.set_caption(WINDOW_TITLE)
+                return surf
+            except pygame.error:
+                fullscreen = not fullscreen
+                main_menu.fullscreen = fullscreen
+                return screen
 
     try:
         running = True
