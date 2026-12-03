@@ -10,6 +10,9 @@ import pygame
 # Garante que src/ seja encontrado independente do diretório de execução
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# Filtragem bilinear no modo SCALED (melhora nitidez em tela cheia 1080p/1440p/4K)
+os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "1")
+
 # Configura logging antes de qualquer import do projeto
 from src.core.log_setup import configure_logging
 configure_logging(debug="--debug" in sys.argv)
@@ -84,9 +87,12 @@ def main() -> None:
     except pygame.error as exc:
         logger.warning("Mixer indisponível: %s", exc)
 
-    # Janela: SCALED facilita fullscreen mantendo a resolucao logica em qualquer monitor
+    # Janela: SCALED + vsync mantém proporção, nitidez e sem tearing em tela cheia
     flags  = pygame.DOUBLEBUF | pygame.SCALED
-    screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags)
+    try:
+        screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags, vsync=1)
+    except pygame.error:
+        screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags)
     pygame.display.set_caption(WINDOW_TITLE)
     fullscreen = False
 
@@ -147,7 +153,10 @@ def main() -> None:
         fullscreen = not fullscreen
         main_menu.fullscreen = fullscreen
         new_flags = (flags | pygame.FULLSCREEN) if fullscreen else flags
-        surf = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), new_flags)
+        try:
+            surf = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), new_flags, vsync=1)
+        except pygame.error:
+            surf = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), new_flags)
         pygame.display.set_caption(WINDOW_TITLE)
         return surf
 
