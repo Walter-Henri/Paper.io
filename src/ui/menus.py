@@ -13,7 +13,7 @@ from src.config.game_config import (
     SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW, GREEN, SKINS, GAME_VERSION,
 )
 from src.systems.sprite_manager import sprite_manager
-from src.ui.ui_theme import fit_text
+from src.ui.ui_theme import fit_text, draw_panel, draw_button
 
 
 def _draw_kenney_button(surface: pygame.Surface, rect: pygame.Rect,
@@ -463,67 +463,93 @@ class GameOverScreen:
         return s
 
     def draw(self, surface: pygame.Surface) -> None:
-        surface.fill((15, 5, 5) if not self.won else (5, 15, 5))
+        sw, sh = surface.get_size()
+        surface.fill((12, 6, 10) if not self.won else (6, 16, 12))
         if self.won:
             for c in self._confetti:
                 pygame.draw.rect(
                     surface, c["color"],
                     (int(c["x"]), int(c["y"]), c["size"], c["size"]),
                 )
-            t = math.sin(self._pulse) * 0.5 + 0.5
-            tc = (int(60 + 180 * t), 230, int(80 + 100 * t))
-            title = self.assets.font("title").render("VITÓRIA!", True, tc)
-            sub = self._lbl("body", f"Nível {self.level - 1} concluído  •  {self.state_name}", YELLOW)
-        else:
-            title = self._go_title
-            msg = self.reason or "Sua trilha foi cortada."
-            sub = self._lbl("body", msg, (200, 150, 150))
 
-        surface.blit(self._brand_surf, self._brand_surf.get_rect(center=(SCREEN_WIDTH // 2, 68)))
-        tr = title.get_rect(center=(SCREEN_WIDTH // 2, 126))
+        pw = min(460, max(300, sw - 48))
+        ph = min(500 if self.won else 440, max(320, sh - 48))
+        px = (sw - pw) // 2
+        py = (sh - ph) // 2
+        card = pygame.Rect(px, py, pw, ph)
+
+        border_col = (70, 200, 120) if self.won else (210, 75, 85)
+        bg_col = (14, 26, 20, 242) if self.won else (26, 14, 18, 242)
+        draw_panel(surface, card, bg=bg_col, border=border_col, radius=18)
+
+        brand = fit_text(self.assets.font("tiny"), "PAPERWORLDS  •  EDIÇÃO BRASIL", (150, 170, 200), pw - 40)
+        surface.blit(brand, (card.centerx - brand.get_width() // 2, card.y + 18))
+
+        if self.won:
+            t = math.sin(self._pulse) * 0.5 + 0.5
+            tc = (int(80 + 160 * t), 235, int(100 + 100 * t))
+            title = fit_text(self.assets.font("title"), "VITÓRIA!", tc, pw - 90)
+            sub_txt = f"Nível {self.level - 1} concluído  •  {self.state_name}"
+            sub_col = YELLOW
+        else:
+            title = fit_text(self.assets.font("title"), "GAME OVER", (255, 95, 105), pw - 48)
+            sub_txt = self.reason or "Sua trilha foi cortada."
+            sub_col = (220, 175, 175)
+
+        tr = title.get_rect(center=(card.centerx, card.y + 68))
         surface.blit(title, tr)
         if self.won and sprite_manager.is_real("ui.star"):
-            star = sprite_manager.get_scaled("ui.star", 34, 34)
-            surface.blit(star, (tr.left - 46, tr.centery - 17))
-            surface.blit(star, (tr.right + 12, tr.centery - 17))
-        surface.blit(sub, sub.get_rect(center=(SCREEN_WIDTH // 2, 188)))
+            star = sprite_manager.get_scaled("ui.star", 30, 30)
+            surface.blit(star, (tr.left - 38, tr.centery - 15))
+            surface.blit(star, (tr.right + 8, tr.centery - 15))
 
-        surface.blit(self._stats_bg, (SCREEN_WIDTH // 2 - 210, 232))
-        s1 = self._lbl("body", f"Território: {self.score:.1f}%", YELLOW)
-        s2 = self._lbl("body", f"Eliminações: {self.kills}", WHITE)
-        surface.blit(s1, s1.get_rect(center=(SCREEN_WIDTH // 2, 266)))
-        surface.blit(s2, s2.get_rect(center=(SCREEN_WIDTH // 2, 312)))
+        sub = fit_text(self.assets.font("small"), sub_txt, sub_col, pw - 48)
+        surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 108))
 
-        mouse = pygame.mouse.get_pos(); btn_y = 398
+        stats_rect = pygame.Rect(card.x + 28, card.y + 146, pw - 56, 84)
+        draw_panel(surface, stats_rect, bg=(12, 16, 28, 220), border=(60, 80, 120), radius=12, shadow_offset=0)
+        s1 = fit_text(self.assets.font("body"), f"Território: {self.score:.1f}%", YELLOW, stats_rect.w - 24)
+        s2 = fit_text(self.assets.font("body"), f"Eliminações: {self.kills}", WHITE, stats_rect.w - 24)
+        surface.blit(s1, (stats_rect.centerx - s1.get_width() // 2, stats_rect.y + 14))
+        surface.blit(s2, (stats_rect.centerx - s2.get_width() // 2, stats_rect.y + 46))
+
+        mouse = pygame.mouse.get_pos()
+        mouse_down = pygame.mouse.get_pressed()[0]
+        font_b = self.assets.font("body")
+        btn_w = pw - 64
+        btn_h = 46
+        btn_y = stats_rect.bottom + 24
+        gap = 12
         btn_idx = 0
+
         self._next_rect = None
         if self.won:
-            self._next_rect = pygame.Rect(0, 0, 250, 52)
-            self._next_rect.center = (SCREEN_WIDTH // 2, btn_y)
+            self._next_rect = pygame.Rect(card.x + 32, btn_y, btn_w, btn_h)
             h = self._next_rect.collidepoint(mouse) or self._selected == btn_idx
             btn_idx += 1
-            if not _draw_kenney_button(surface, self._next_rect, "ui.btn_green", "ui.btn_green_hover", h):
-                pygame.draw.rect(surface, (30, 120, 55) if h else (20, 80, 38), self._next_rect, border_radius=10)
-                pygame.draw.rect(surface, GREEN if h else (40, 140, 70), self._next_rect, 2, border_radius=10)
-            t = self._lbl("body", "Próximo Nível  ▶", YELLOW if h else WHITE)
-            surface.blit(t, t.get_rect(center=self._next_rect.center)); btn_y += 66
+            draw_button(
+                surface, self._next_rect, "Próximo Nível  ▶", font_b,
+                bg=(34, 130, 76), border=(72, 210, 130),
+                hovered=h, pressed=h and mouse_down, radius=10,
+            )
+            btn_y += btn_h + gap
 
-        self._retry_rect = pygame.Rect(0, 0, 250, 52); self._retry_rect.center = (SCREEN_WIDTH // 2, btn_y)
+        self._retry_rect = pygame.Rect(card.x + 32, btn_y, btn_w, btn_h)
         h = self._retry_rect.collidepoint(mouse) or self._selected == btn_idx
         btn_idx += 1
-        if not _draw_kenney_button(surface, self._retry_rect, "ui.btn_green", "ui.btn_green_hover", h):
-            pygame.draw.rect(surface, (55, 100, 55) if h else (40, 60, 40), self._retry_rect, border_radius=10)
-            pygame.draw.rect(surface, YELLOW if h else (80, 140, 80), self._retry_rect, 2, border_radius=10)
-        rlbl = self._lbl("body", "Jogar Novamente", YELLOW if h else WHITE)
-        surface.blit(rlbl, rlbl.get_rect(center=self._retry_rect.center))
+        draw_button(
+            surface, self._retry_rect, "Jogar Novamente", font_b,
+            bg=(42, 82, 140), border=(90, 150, 235),
+            hovered=h, pressed=h and mouse_down, radius=10,
+        )
 
-        self._menu_rect = pygame.Rect(0, 0, 250, 52); self._menu_rect.center = (SCREEN_WIDTH // 2, btn_y + 66)
+        self._menu_rect = pygame.Rect(card.x + 32, btn_y + btn_h + gap, btn_w, btn_h)
         h = self._menu_rect.collidepoint(mouse) or self._selected == btn_idx
-        if not _draw_kenney_button(surface, self._menu_rect, "ui.btn_yellow", "ui.btn_yellow_hover", h, tint=(180, 190, 240)):
-            pygame.draw.rect(surface, (55, 55, 90) if h else (40, 40, 55), self._menu_rect, border_radius=10)
-            pygame.draw.rect(surface, YELLOW if h else (90, 90, 130), self._menu_rect, 2, border_radius=10)
-        mlbl = self._lbl("body", "Menu Principal", YELLOW if h else WHITE)
-        surface.blit(mlbl, mlbl.get_rect(center=self._menu_rect.center))
+        draw_button(
+            surface, self._menu_rect, "Menu Principal", font_b,
+            bg=(55, 58, 82), border=(110, 118, 160),
+            hovered=h, pressed=h and mouse_down, radius=10,
+        )
 
         hint_txt = "Setas + Enter  ·  N = próximo nível  ·  R = jogar  ·  ESC = menu" if self.won else "Setas + Enter  ·  R = jogar novamente  ·  ESC = menu"
         hint = self._lbl("tiny", hint_txt, (110, 110, 130))
