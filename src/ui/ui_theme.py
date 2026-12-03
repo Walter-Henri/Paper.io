@@ -1,0 +1,104 @@
+"""
+ui_theme.py — Sistema de design compartilhado para menus e pop-ups.
+Garante consistência visual, responsividade e ajuste automático de texto
+para evitar qualquer corte ou sobreposição.
+"""
+
+from __future__ import annotations
+import pygame
+
+
+def fit_text(
+    font: pygame.font.Font,
+    text: str,
+    color: tuple[int, int, int],
+    max_width: int,
+) -> pygame.Surface:
+    """Renderiza texto garantindo que sua largura nunca ultrapasse max_width."""
+    surf = font.render(text, True, color)
+    if max_width > 16 and surf.get_width() > max_width:
+        ratio = max_width / surf.get_width()
+        new_w = max(1, int(surf.get_width() * ratio))
+        new_h = max(1, int(surf.get_height() * ratio))
+        surf = pygame.transform.smoothscale(surf, (new_w, new_h))
+    return surf
+
+
+def wrap_text(font: pygame.font.Font, text: str, max_width: int) -> list[str]:
+    """Quebra texto em múltiplas linhas para caber dentro de max_width."""
+    words = text.split()
+    if not words:
+        return [""]
+    lines: list[str] = []
+    current = words[0]
+    for word in words[1:]:
+        candidate = f"{current} {word}"
+        if font.size(candidate)[0] <= max_width:
+            current = candidate
+        else:
+            lines.append(current)
+            current = word
+    lines.append(current)
+    return lines
+
+
+def draw_panel(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    bg: tuple[int, int, int, int] = (18, 24, 40, 242),
+    border: tuple[int, int, int] = (75, 135, 215),
+    radius: int = 16,
+    shadow_offset: int = 6,
+) -> None:
+    """Desenha painel moderno com sombra suave, fundo translúcido e borda."""
+    if shadow_offset > 0:
+        shadow = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
+        pygame.draw.rect(shadow, (0, 0, 0, 110), shadow.get_rect(), border_radius=radius)
+        surface.blit(shadow, (rect.x + shadow_offset, rect.y + shadow_offset))
+
+    panel = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
+    pygame.draw.rect(panel, bg, panel.get_rect(), border_radius=radius)
+    pygame.draw.rect(panel, border, panel.get_rect(), 2, border_radius=radius)
+    surface.blit(panel, rect.topleft)
+
+
+def draw_button(
+    surface: pygame.Surface,
+    rect: pygame.Rect,
+    text: str,
+    font: pygame.font.Font,
+    bg: tuple[int, int, int],
+    border: tuple[int, int, int],
+    hovered: bool = False,
+    pressed: bool = False,
+    radius: int = 10,
+    text_color: tuple[int, int, int] = (245, 248, 255),
+) -> None:
+    """Desenha botão moderno com sombra, hover, feedback de clique e texto ajustado."""
+    draw_rect = rect.copy()
+    if pressed:
+        draw_rect.y += 2
+    elif hovered:
+        draw_rect.y -= 1
+
+    # Sombra sutil
+    shadow_rect = draw_rect.move(0, 3)
+    shadow = pygame.Surface((shadow_rect.w, shadow_rect.h), pygame.SRCALPHA)
+    pygame.draw.rect(shadow, (0, 0, 0, 95), shadow.get_rect(), border_radius=radius)
+    surface.blit(shadow, shadow_rect.topleft)
+
+    fill = tuple(min(255, c + 24) for c in bg) if hovered else bg
+    if pressed:
+        fill = tuple(max(0, c - 14) for c in bg)
+
+    pygame.draw.rect(surface, fill, draw_rect, border_radius=radius)
+    pygame.draw.rect(surface, border, draw_rect, 2 if hovered else 1, border_radius=radius)
+
+    lbl = fit_text(font, text, text_color, draw_rect.w - 24)
+    surface.blit(
+        lbl,
+        (
+            draw_rect.centerx - lbl.get_width() // 2,
+            draw_rect.centery - lbl.get_height() // 2,
+        ),
+    )

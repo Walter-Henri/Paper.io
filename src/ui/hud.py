@@ -14,6 +14,7 @@ from src.config.game_config import (
     WORLD_WIDTH, WORLD_HEIGHT,
 )
 from src.systems.sprite_manager import sprite_manager
+from src.ui.ui_theme import draw_panel, draw_button, fit_text
 
 
 def _draw_heart(surface: pygame.Surface, cx: int, cy: int, filled: bool) -> None:
@@ -124,33 +125,64 @@ class HUD:
         return None
 
     def _draw_pause_popup(self, surface: pygame.Surface) -> None:
-        """Desenha o menu pop-up centralizado quando o jogo está pausado."""
-        overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
-        overlay.fill((0, 0, 0, 165))
+        """Desenha o menu pop-up centralizado e responsivo quando o jogo está pausado."""
+        sw, sh = surface.get_size()
+        overlay = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        overlay.fill((4, 8, 16, 175))
         surface.blit(overlay, (0, 0))
 
-        card = self._pause_card_rect
-        pygame.draw.rect(surface, (20, 26, 42), card, border_radius=14)
-        pygame.draw.rect(surface, (80, 140, 220), card, 2, border_radius=14)
+        pw = min(400, max(280, sw - 48))
+        ph = min(300, max(240, sh - 48))
+        px = (sw - pw) // 2
+        py = (sh - ph) // 2
+        card = pygame.Rect(px, py, pw, ph)
+        self._pause_card_rect = card
 
-        title = self.assets.font("title").render("JOGO PAUSADO", True, WHITE)
+        btn_w = pw - 56
+        btn_h = 46
+        gap = 14
+        start_y = py + 86
+        self._pause_btn_rects = {
+            "resume": pygame.Rect(px + 28, start_y, btn_w, btn_h),
+            "menu":   pygame.Rect(px + 28, start_y + (btn_h + gap), btn_w, btn_h),
+            "quit":   pygame.Rect(px + 28, start_y + 2 * (btn_h + gap), btn_w, btn_h),
+        }
+
+        draw_panel(surface, card, bg=(18, 24, 40, 245), border=(85, 145, 225), radius=16)
+
+        title = fit_text(self.assets.font("title"), "JOGO PAUSADO", WHITE, pw - 40)
         surface.blit(title, (card.centerx - title.get_width() // 2, card.y + 20))
 
+        sub = fit_text(
+            self.assets.font("tiny"),
+            "Pressione P ou ESC para retomar rapidamente",
+            (150, 170, 200),
+            pw - 40,
+        )
+        surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 56))
+
         labels = {
-            "resume": ("Continuar Jogando", (40, 130, 85), (70, 200, 130)),
-            "menu":   ("Voltar ao Menu Principal", (45, 75, 130), (90, 145, 230)),
-            "quit":   ("Fechar o Jogo Completamente", (140, 45, 55), (220, 85, 95)),
+            "resume": ("Continuar Jogando", (38, 128, 84), (72, 204, 134)),
+            "menu":   ("Voltar ao Menu Principal", (42, 74, 132), (92, 148, 232)),
+            "quit":   ("Fechar o Jogo Completamente", (142, 44, 56), (222, 86, 98)),
         }
         mouse_pos = pygame.mouse.get_pos()
+        mouse_down = pygame.mouse.get_pressed()[0]
         font_b = self.assets.font("body")
         for action, rect in self._pause_btn_rects.items():
             text, bg, border = labels[action]
             hovered = rect.collidepoint(mouse_pos)
-            fill = tuple(min(255, c + 22) for c in bg) if hovered else bg
-            pygame.draw.rect(surface, fill, rect, border_radius=8)
-            pygame.draw.rect(surface, border, rect, 2 if hovered else 1, border_radius=8)
-            lbl = font_b.render(text, True, WHITE)
-            surface.blit(lbl, (rect.centerx - lbl.get_width() // 2, rect.centery - lbl.get_height() // 2))
+            draw_button(
+                surface,
+                rect,
+                text,
+                font_b,
+                bg=bg,
+                border=border,
+                hovered=hovered,
+                pressed=hovered and mouse_down,
+                radius=10,
+            )
 
     # Barra superior
     def _draw_top_bar(self, surface: pygame.Surface, session) -> None:
