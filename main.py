@@ -132,6 +132,7 @@ def main() -> None:
 
     # Estado persistido
     save_data  = _load_save()
+    theme_manager.set_theme(save_data.get("theme", "padrao"))
     high_score = float(save_data.get("high_score", 0))
     level      = int(save_data.get("level", 1))
     skin_idx   = int(save_data.get("skin_id", 0))
@@ -213,7 +214,7 @@ def main() -> None:
                         screen = _toggle_fullscreen()
                     elif action == "save_theme":
                         save_data["theme"] = theme_manager.current
-                        _save_data(save_data)
+                        _write_save(save_data)
                     elif action == "quit":
                         _write_save({
                             "high_score": high_score,
