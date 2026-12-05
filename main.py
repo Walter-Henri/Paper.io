@@ -24,6 +24,7 @@ from src.config.game_config  import (
 from src.systems.assets         import Assets
 from src.systems.audio          import AudioManager
 from src.systems.sprite_manager import sprite_manager
+from src.systems.theme_manager  import theme_manager
 from src.core.game              import GameSession
 from src.ui.hud                 import HUD
 from src.ui.menus               import MainMenu, SkinSelect, GameOverScreen
@@ -210,6 +211,9 @@ def main() -> None:
                     elif action == "fullscreen":
                         audio.play("click")
                         screen = _toggle_fullscreen()
+                    elif action == "save_theme":
+                        save_data["theme"] = theme_manager.current
+                        _save_data(save_data)
                     elif action == "quit":
                         _write_save({
                             "high_score": high_score,

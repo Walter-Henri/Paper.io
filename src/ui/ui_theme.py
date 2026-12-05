@@ -6,6 +6,7 @@ para evitar qualquer corte ou sobreposição.
 
 from __future__ import annotations
 import pygame
+from src.systems.theme_manager import theme_manager
 
 
 def fit_text(
@@ -56,9 +57,17 @@ def draw_panel(
         pygame.draw.rect(shadow, (0, 0, 0, 110), shadow.get_rect(), border_radius=radius)
         surface.blit(shadow, (rect.x + shadow_offset, rect.y + shadow_offset))
 
+    if theme_manager.is_christmas():
+        pal = theme_manager.get_palette()
+        bg = pal["panel_bg"]
+        border = pal["panel_border"]
+
     panel = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
     pygame.draw.rect(panel, bg, panel.get_rect(), border_radius=radius)
     pygame.draw.rect(panel, border, panel.get_rect(), 2, border_radius=radius)
+    if theme_manager.is_christmas():
+        # Detalhe sutil de neve no topo do painel
+        pygame.draw.line(panel, (240, 248, 255), (radius, 2), (rect.w - radius, 2), 3)
     surface.blit(panel, rect.topleft)
 
 
@@ -93,6 +102,12 @@ def draw_button(
 
     pygame.draw.rect(surface, fill, draw_rect, border_radius=radius)
     pygame.draw.rect(surface, border, draw_rect, 2 if hovered else 1, border_radius=radius)
+    if theme_manager.is_christmas():
+        pygame.draw.line(
+            surface, (240, 248, 255),
+            (draw_rect.x + radius, draw_rect.y + 1),
+            (draw_rect.right - radius, draw_rect.y + 1), 2,
+        )
 
     lbl = fit_text(font, text, text_color, draw_rect.w - 24)
     surface.blit(
