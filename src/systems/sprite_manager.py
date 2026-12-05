@@ -278,19 +278,45 @@ class SpriteManager:
     def clear_scaled_cache(self) -> None:
         self._scaled_cache.clear()
 
+    def list_sprites(self, category: Optional[str] = None) -> List[str]:
+        """Lista chaves configuradas em sprites.json, opcionalmente filtradas por categoria."""
+        if not self._config_loaded:
+            self.load_config()
+        keys = [
+            k for k, v in self._config.items()
+            if category is None or v.get("categoria") == category
+        ]
+        return sorted(keys)
 
-    def preload(self, keys: List[str]) -> None:
+    def validate_assets(self) -> Dict[str, bool]:
+        """Valida se os caminhos configurados em sprites.json existem no disco."""
+        if not self._config_loaded:
+            self.load_config()
+        report: Dict[str, bool] = {}
+        for key, cfg in self._config.items():
+            path = cfg.get("path")
+            if not path:
+                continue
+            abs_path = (_ROOT / path) if not os.path.isabs(path) else Path(path)
+            exists = abs_path.is_file()
+            report[key] = exists
+            if not exists:
+                logger.warning("SpriteManager: asset ausente para '%s': %s", key, abs_path)
+        return report
+
+    def preload(self, keys: Optional[List[str]] = None) -> None:
         """
-        Pré-carrega uma lista de sprites em cache.
-
-        Chame antes do loop principal para evitar travamentos em runtime.
-
-        Parâmetros:
-            keys — lista de chaves a pré-carregar
+        Pré-carrega sprites em cache. Se keys for None, carrega todos
+        os sprites que possuem 'path' definido em sprites.json.
         """
-        for key in keys:
+        if not self._config_loaded:
+            self.load_config()
+        target = keys if keys is not None else [
+            k for k, v in self._config.items() if v.get("path")
+        ]
+        for key in target:
             self.get(key)
-        logger.info("SpriteManager: %d sprites pré-carregados.", len(keys))
+        logger.info("SpriteManager: %d sprites pré-carregados.", len(target))
 
 
 sprite_manager = SpriteManager()
