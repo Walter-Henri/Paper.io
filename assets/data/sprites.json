@@ -299,5 +299,57 @@
     "fps": 0,
     "loop": false,
     "categoria": "background"
+  },
+
+  "skin.papai_noel": {
+    "descricao": "Sprite da skin natalina Papai Noel",
+    "path": null,
+    "scale": 1.0,
+    "width": 32,
+    "height": 32,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "skin"
+  },
+
+  "skin.elfo": {
+    "descricao": "Sprite da skin natalina Elfo",
+    "path": null,
+    "scale": 1.0,
+    "width": 32,
+    "height": 32,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "skin"
+  },
+
+  "skin.rena": {
+    "descricao": "Sprite da skin natalina Rena",
+    "path": null,
+    "scale": 1.0,
+    "width": 32,
+    "height": 32,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "skin"
+  },
+
+  "skin.boneco_neve": {
+    "descricao": "Sprite da skin natalina Boneco de Neve",
+    "path": null,
+    "scale": 1.0,
+    "width": 32,
+    "height": 32,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "skin"
   }
 }
