@@ -188,14 +188,15 @@ class MainMenu:
             self._draw_help(surface)
             self._btn_rects = []
             return
-        t  = math.sin(self._pulse) * 0.5 + 0.5
-        tc = (int(60 + 180 * t), int(130 + 80 * (1 - t)), int(220 + 35 * t))
-        title = self.assets.font("title").render("PAPERWORLDS", True, tc)
-        tr = title.get_rect(center=(SCREEN_WIDTH // 2, 148))
-        surface.blit(self._title_shadow, (tr.x + 3, tr.y + 3))
-        surface.blit(title, tr)
-        surface.blit(self._sub_surf, self._sub_surf.get_rect(center=(SCREEN_WIDTH // 2, 200)))
-        surface.blit(self._ver_surf, self._ver_surf.get_rect(center=(SCREEN_WIDTH // 2, 228)))
+        if not theme_manager.is_christmas():
+            t  = math.sin(self._pulse) * 0.5 + 0.5
+            tc = (int(60 + 180 * t), int(130 + 80 * (1 - t)), int(220 + 35 * t))
+            title = self.assets.font("title").render("PAPERWORLDS", True, tc)
+            tr = title.get_rect(center=(SCREEN_WIDTH // 2, 148))
+            surface.blit(self._title_shadow, (tr.x + 3, tr.y + 3))
+            surface.blit(title, tr)
+            surface.blit(self._sub_surf, self._sub_surf.get_rect(center=(SCREEN_WIDTH // 2, 200)))
+            surface.blit(self._ver_surf, self._ver_surf.get_rect(center=(SCREEN_WIDTH // 2, 228)))
 
         self._btn_rects = []
         btn_styles = {
