@@ -1,5 +1,5 @@
 """
-run_tests.py — TerritórIO: Edição Brasil (v1.3.23)
+run_tests.py — TerritórIO: Edição Brasil (v1.3.40)
 ----------------------------------------------------
 Runner de testes standalone que funciona sem pytest instalado.
 Executa verificações unitárias e de integração leve que não dependem

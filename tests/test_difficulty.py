@@ -1,5 +1,5 @@
 """
-test_difficulty.py — TerritórIO: Edição Brasil (v1.3.23)
+test_difficulty.py — TerritórIO: Edição Brasil (v1.3.40)
 ----------------------------------------------------------
 Testes unitários para src/config/difficulty.py.
 

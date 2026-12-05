@@ -1,5 +1,5 @@
 """
-world.py — PAPERWORLDS v1.3.23
+world.py — PAPERWORLDS v1.3.40
 ─────────────────────────────────────────────────────────────────────────────
 Responsabilidade:
   Gerenciar a grade de território do mundo (ownership grid).
