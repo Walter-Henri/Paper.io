@@ -103,6 +103,9 @@ class SpriteManager:
 
         self._config        = config
         self._config_loaded = True
+        self._cache.clear()
+        self._scaled_cache.clear()
+        self._real_keys.clear()
 
     #
     # Fallback visual
