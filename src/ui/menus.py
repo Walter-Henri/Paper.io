@@ -198,10 +198,11 @@ class MainMenu:
 
         self._btn_rects = []
         btn_styles = {
-            "Jogar":      ("ui.btn_green",  "ui.btn_green_hover",  None,            (30, 150, 70),  (50, 200, 100)),
-            "Tela Cheia": ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
-            "Como Jogar": ("ui.btn_yellow", "ui.btn_yellow_hover", None,            (50, 90, 160),  (80, 130, 210)),
-            "Sair":       ("ui.btn_yellow", "ui.btn_yellow_hover", (255, 130, 130), (150, 40, 40),  (200, 60, 60)),
+            "Jogar":         ("ui.btn_green",  "ui.btn_green_hover",  None,            (30, 150, 70),  (50, 200, 100)),
+            "Configurações": ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
+            "Tela Cheia":    ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
+            "Como Jogar":    ("ui.btn_yellow", "ui.btn_yellow_hover", None,            (50, 90, 160),  (80, 130, 210)),
+            "Sair":          ("ui.btn_yellow", "ui.btn_yellow_hover", (255, 130, 130), (150, 40, 40),  (200, 60, 60)),
         }
         mouse = pygame.mouse.get_pos()
         for i, opt in enumerate(self._options):
