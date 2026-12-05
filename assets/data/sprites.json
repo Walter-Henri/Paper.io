@@ -237,8 +237,60 @@
   },
 
   "bg.menu": {
-    "descricao": "Fundo do menu principal (gerado proceduralmente se ausente)",
-    "path": null,
+    "descricao": "Fundo do menu principal",
+    "path": "assets/sprites/backgrounds/interface_natal.png",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
+
+  "bg.select": {
+    "descricao": "Fundo da tela de seleção de skin",
+    "path": "assets/sprites/backgrounds/selecao_natal.jpeg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
+
+  "bg.gameover": {
+    "descricao": "Fundo da tela de Game Over",
+    "path": "assets/sprites/backgrounds/eliminado_natal.jpeg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
+
+  "bg.victory": {
+    "descricao": "Fundo da tela de Vitória",
+    "path": "assets/sprites/backgrounds/vitoria_natal.jpeg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
+
+  "bg.game": {
+    "descricao": "Fundo da arena de jogo",
+    "path": "assets/sprites/backgrounds/fundo_natal.jpeg",
     "scale": 1.0,
     "width": null,
     "height": null,

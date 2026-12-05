@@ -136,7 +136,11 @@ class MainMenu:
         return ""
 
     def draw(self, surface: pygame.Surface) -> None:
-        surface.blit(self._bg_surf, (0, 0))
+        sw, sh = surface.get_size()
+        if sprite_manager.is_real("bg.menu"):
+            surface.blit(sprite_manager.get_scaled("bg.menu", sw, sh), (0, 0))
+        else:
+            surface.blit(self._bg_surf, (0, 0))
         for p in self._particles:
             surface.blit(p["surf"], (int(p["x"]), int(p["y"])))
         if self.show_help:
@@ -314,7 +318,11 @@ class SkinSelect:
         return SKINS[self.selected]
 
     def draw(self, surface: pygame.Surface) -> None:
-        surface.blit(self._bg_surf, (0, 0))
+        sw, sh = surface.get_size()
+        if sprite_manager.is_real("bg.menu"):
+            surface.blit(sprite_manager.get_scaled("bg.menu", sw, sh), (0, 0))
+        else:
+            surface.blit(self._bg_surf, (0, 0))
         surface.blit(self._title_surf, self._title_surf.get_rect(center=(SCREEN_WIDTH // 2, 55)))
         self._card_rects = []
         cols = 5; card_w = 136; card_h = 158; gap = 18
@@ -464,7 +472,11 @@ class GameOverScreen:
 
     def draw(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
-        surface.fill((12, 6, 10) if not self.won else (6, 16, 12))
+        bg_key = "bg.victory" if self.won else "bg.gameover"
+        if sprite_manager.is_real(bg_key):
+            surface.blit(sprite_manager.get_scaled(bg_key, sw, sh), (0, 0))
+        else:
+            surface.fill((12, 6, 10) if not self.won else (6, 16, 12))
         if self.won:
             for c in self._confetti:
                 pygame.draw.rect(
