@@ -93,6 +93,10 @@ SKINS = [
     {"id": 7, "name": "Gold",    "primary": (255, 215, 60),  "secondary": (180, 140, 20),  "accent": (255, 245, 180)},
     {"id": 8, "name": "Indigo",  "primary": (100, 120, 255), "secondary": (50,  60,  180), "accent": (200, 210, 255)},
     {"id": 9, "name": "Lime",    "primary": (160, 255, 50),  "secondary": (90,  160, 20),  "accent": (220, 255, 180)},
+    {"id": 10, "name": "Papai Noel",    "primary": (220, 45,  55),  "secondary": (150, 20,  30),  "accent": (250, 245, 240)},
+    {"id": 11, "name": "Elfo",          "primary": (75,  195, 75),  "secondary": (35,  130, 45),  "accent": (230, 55,  65)},
+    {"id": 12, "name": "Rena",          "primary": (185, 115, 65),  "secondary": (125, 70,  35),  "accent": (235, 50,  55)},
+    {"id": 13, "name": "Boneco Neve",   "primary": (235, 245, 255), "secondary": (155, 195, 235), "accent": (255, 145, 50)},
 ]
 
 # Persistencia (sempre relativo a raiz do projeto, independente do CWD)
