@@ -5,8 +5,30 @@ para evitar qualquer corte ou sobreposição.
 """
 
 from __future__ import annotations
+import random
 import pygame
 from src.systems.theme_manager import theme_manager
+
+_SNOWFLAKES: list[list[float]] = []
+
+
+def draw_snow(surface: pygame.Surface, dt: float = 0.016) -> None:
+    """Desenha flocos de neve suaves quando o Tema Natalino está ativo."""
+    if not theme_manager.is_christmas():
+        return
+    sw, sh = surface.get_size()
+    if not _SNOWFLAKES:
+        for _ in range(45):
+            _SNOWFLAKES.append([
+                random.uniform(0, sw),
+                random.uniform(0, sh),
+                random.uniform(22, 55),
+                random.uniform(1.5, 3.5),
+            ])
+    for flake in _SNOWFLAKES:
+        flake[1] = (flake[1] + flake[2] * dt) % sh
+        flake[0] = (flake[0] + random.uniform(-8, 8) * dt) % sw
+        pygame.draw.circle(surface, (240, 248, 255), (int(flake[0]), int(flake[1])), int(flake[3]))
 
 
 def fit_text(

@@ -14,7 +14,7 @@ from src.config.game_config import (
 )
 from src.systems.sprite_manager import sprite_manager
 from src.systems.theme_manager import theme_manager, THEME_DEFAULT, THEME_CHRISTMAS
-from src.ui.ui_theme import fit_text, draw_panel, draw_button
+from src.ui.ui_theme import fit_text, draw_panel, draw_button, draw_snow
 
 
 def _draw_kenney_button(surface: pygame.Surface, rect: pygame.Rect,
@@ -179,6 +179,7 @@ class MainMenu:
             surface.blit(self._bg_surf, (0, 0))
         for p in self._particles:
             surface.blit(p["surf"], (int(p["x"]), int(p["y"])))
+        draw_snow(surface)
         if self.show_settings:
             self._draw_settings(surface)
             self._btn_rects = []

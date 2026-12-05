@@ -14,7 +14,7 @@ from src.config.game_config import (
     WORLD_WIDTH, WORLD_HEIGHT,
 )
 from src.systems.sprite_manager import sprite_manager
-from src.ui.ui_theme import draw_panel, draw_button, fit_text
+from src.ui.ui_theme import draw_panel, draw_button, fit_text, draw_snow
 
 
 def _draw_heart(surface: pygame.Surface, cx: int, cy: int, filled: bool) -> None:
@@ -108,6 +108,7 @@ class HUD:
             self._draw_shield_indicator(surface, session)
         if session.notifications:
             self._draw_notifications(surface, session.notifications)
+        draw_snow(surface)
         if paused:
             self._draw_pause_popup(surface)
 
