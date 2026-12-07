@@ -421,8 +421,8 @@ class SkinSelect:
 
     def draw(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
-        if sprite_manager.is_real("bg.menu"):
-            surface.blit(sprite_manager.get_scaled("bg.menu", sw, sh), (0, 0))
+        if theme_manager.is_christmas() and sprite_manager.is_real("bg.select"):
+            surface.blit(sprite_manager.get_scaled("bg.select", sw, sh), (0, 0))
         else:
             surface.blit(self._bg_surf, (0, 0))
         surface.blit(self._title_surf, self._title_surf.get_rect(center=(SCREEN_WIDTH // 2, 55)))
