@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 import sys
 import os
@@ -102,7 +101,7 @@ def main() -> None:
     # Sistemas compartilhados
     assets = Assets()
     audio  = AudioManager()
-    audio.play_music()
+    audio.play_track("music_menu.ogg")
 
     # Pré-carrega sprites reais usados com frequência — evita hitches em runtime
     sprite_manager.preload([
@@ -130,13 +129,47 @@ def main() -> None:
         for n in (1, 2, 3)
     }
 
-    # Estado persistido
+    # Botões de Mute e Ajuste do Volume
+    _audio_hint_font = assets.font("small")
+    _audio_hint_cache: tuple = (None, None, None)
+    _audio_hint_surf: pygame.Surface | None = None
+    _audio_flash_timer = 0.0
+
+    def _draw_audio_hint(target: pygame.Surface) -> None:
+        nonlocal _audio_hint_cache, _audio_hint_surf
+        vol_pct = int(round(audio.music_volume * 100))
+        state_key = (audio.enabled, vol_pct, _audio_flash_timer > 0.0)
+        if state_key != _audio_hint_cache or _audio_hint_surf is None:
+            _audio_hint_cache = state_key
+            if audio.enabled:
+                msg = f"[M] Mutar  |  [-] Diminuir  |  [+] Aumentar ({vol_pct}%)"
+                txt_color = (225, 235, 248)
+            else:
+                msg = "[M] Desmutar (MUDO)  |  [-] Diminuir  |  [+] Aumentar"
+                txt_color = (255, 130, 130)
+
+            txt_surf = _audio_hint_font.render(msg, True, txt_color)
+            pad_x, pad_y = 10, 5
+            w = txt_surf.get_width() + pad_x * 2
+            h = txt_surf.get_height() + pad_y * 2
+            pill = pygame.Surface((w, h), pygame.SRCALPHA)
+            pygame.draw.rect(pill, (15, 20, 32, 175), (0, 0, w, h), border_radius=8)
+            border_col = (255, 220, 90, 230) if _audio_flash_timer > 0.0 else (90, 120, 170, 140)
+            pygame.draw.rect(pill, border_col, (0, 0, w, h), width=1, border_radius=8)
+            pill.blit(txt_surf, (pad_x, pad_y))
+            _audio_hint_surf = pill
+
+        x = SCREEN_WIDTH - _audio_hint_surf.get_width() - 14
+        y = SCREEN_HEIGHT - _audio_hint_surf.get_height() - 12
+        target.blit(_audio_hint_surf, (x, y))
+
     save_data  = _load_save()
     theme_manager.set_theme(save_data.get("theme", "padrao"))
     high_score = float(save_data.get("high_score", 0))
     level      = int(save_data.get("level", 1))
     skin_idx   = int(save_data.get("skin_id", 0))
     skin_select.selected = skin_idx if 0 <= skin_idx < len(SKINS) else 0
+    skin_select.level    = max(1, min(skin_select.max_level, level))
 
     # Máquina de estados
     state:   str                = STATE_MENU
@@ -190,6 +223,13 @@ def main() -> None:
                 if event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_m:
                         audio.toggle()
+                        _audio_flash_timer = 1.5
+                    elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
+                        audio.set_music_volume(audio.music_volume - 0.05)
+                        _audio_flash_timer = 1.5
+                    elif event.key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS):
+                        audio.set_music_volume(audio.music_volume + 0.05)
+                        _audio_flash_timer = 1.5
                     if event.key == pygame.K_F11 or (
                             event.key == pygame.K_RETURN
                             and (pygame.key.get_mods() & pygame.KMOD_ALT)):
@@ -208,6 +248,7 @@ def main() -> None:
                     action = main_menu.handle_event(event)
                     if action == "play":
                         audio.play("click")
+                        skin_select.level = max(1, min(skin_select.max_level, level))
                         state = STATE_SELECT
                     elif action == "fullscreen":
                         audio.play("click")
@@ -228,6 +269,7 @@ def main() -> None:
                     action = skin_select.handle_event(event)
                     if action == "confirm":
                         audio.play("click")
+                        level = skin_select.level
                         if session is not None:
                             session.cleanup()
                         session = GameSession(skin_select.get_skin(), level, audio=audio)
@@ -235,6 +277,7 @@ def main() -> None:
                         countdown = 3.0
                         _last_cd_n = 3
                         audio.play("tap2")
+                        audio.play_track("music_jogo.ogg")
                         state   = STATE_PLAYING
                     elif action == "back":
                         audio.play("click2")
@@ -255,6 +298,7 @@ def main() -> None:
                             session.cleanup()
                             session = None
                         paused = False
+                        audio.play_track("music_menu.ogg")
                         state = STATE_MENU
                     elif hud_action == "quit":
                         audio.play("click2")
@@ -271,9 +315,11 @@ def main() -> None:
                     action = gameover_scr.handle_event(event)
                     if action == "restart":
                         audio.play("click")
+                        audio.play_track("music_menu.ogg")
                         state = STATE_SELECT
                     elif action == "menu":
                         audio.play("click2")
+                        audio.play_track("music_menu.ogg")
                         state = STATE_MENU
                     elif action == "next_level":
                         audio.play("click")
@@ -284,6 +330,7 @@ def main() -> None:
                         countdown = 3.0
                         _last_cd_n = 3
                         audio.play("tap2")
+                        audio.play_track("music_jogo.ogg")
                         state   = STATE_PLAYING
 
             # Update com passo fixo de 1/60 s
@@ -365,6 +412,10 @@ def main() -> None:
 
             elif state == STATE_GAMEOVER:
                 gameover_scr.draw(screen)
+
+            if _audio_flash_timer > 0.0:
+                _audio_flash_timer = max(0.0, _audio_flash_timer - frame_dt)
+            _draw_audio_hint(screen)
 
             # Flip — envia o frame renderizado para o display
             pygame.display.flip()

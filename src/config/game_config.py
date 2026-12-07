@@ -7,7 +7,7 @@ _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".
 SCREEN_WIDTH  = 1280
 SCREEN_HEIGHT = 720
 FPS           = 60
-WINDOW_TITLE  = "PAPERWORLDS"
+WINDOW_TITLE  = "PAPERWORLD"
 GAME_VERSION  = "1.3.41"
 
 # Mundo: area = 75% de 882x882 ( -25% area ). Escala linear = sqrt(0.75).

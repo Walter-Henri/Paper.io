@@ -51,7 +51,7 @@ class AudioManager:
     def __init__(self):
         self.enabled = True
         self.volume  = 0.55
-        self.music_volume = 0.35
+        self.music_volume = 0.15
         self.music_loaded = False
         self.sounds: Dict[str, pygame.mixer.Sound] = {}
         try:
@@ -173,3 +173,29 @@ class AudioManager:
             except pygame.error:
                 pass
         return self.enabled
+
+    def play_track(self, filename: str, loops: int = -1) -> None:
+        if getattr(self, "current_track", None) == filename and self.music_loaded:
+            return
+        path = os.path.join(_AUDIO_DIR, filename)
+        if not os.path.isfile(path):
+            logger.warning("AudioManager: trilha não encontrada: %s", path)
+            return
+        try:
+            pygame.mixer.music.load(path)
+            pygame.mixer.music.set_volume(self.music_volume)
+            self.music_loaded = True
+            self.current_track = filename
+            pygame.mixer.music.play(loops)
+            if not self.enabled:
+                pygame.mixer.music.pause()
+        except (pygame.error, OSError) as exc:
+            logger.warning("AudioManager: erro ao trocar trilha %s — %s", filename, exc)
+
+    def set_music_volume(self, v: float) -> None:
+        self.music_volume = max(0.0, min(1.0, v))
+        if self.music_loaded:
+            try:
+                pygame.mixer.music.set_volume(self.music_volume)
+            except pygame.error:
+                pass
