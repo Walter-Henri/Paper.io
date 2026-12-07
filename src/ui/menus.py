@@ -17,11 +17,11 @@ from src.systems.theme_manager import theme_manager, THEME_DEFAULT, THEME_CHRIST
 from src.ui.ui_theme import fit_text, draw_panel, draw_button, draw_snow
 
 
-def _draw_kenney_button(surface: pygame.Surface, rect: pygame.Rect,
+def _draw_ui_button(surface: pygame.Surface, rect: pygame.Rect,
                         normal_key: str, hover_key: str,
                         hovered: bool,
                         tint: Optional[tuple[int, int, int]] = None) -> bool:
-    """Desenha botão usando sprite real Kenney UI Pack quando disponível."""
+    """Desenha botão usando sprite real UI Pack quando disponível."""
     key = hover_key if hovered else normal_key
     if not sprite_manager.is_real(key):
         return False
@@ -215,7 +215,7 @@ class MainMenu:
             hov = box.collidepoint(mouse) or i == self._selected
             nkey, hkey, tint, norm, hi = btn_styles[opt]
             surface.blit(self._btn_shadow, (box.x - 3, box.y - 3))
-            if not _draw_kenney_button(surface, box, nkey, hkey, hov, tint=tint):
+            if not _draw_ui_button(surface, box, nkey, hkey, hov, tint=tint):
                 bg_col = hi if hov else norm
                 bd_col = tuple(min(255, c + 70) for c in bg_col)
                 pygame.draw.rect(surface, bg_col, box, border_radius=12)

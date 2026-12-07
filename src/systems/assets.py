@@ -1,6 +1,6 @@
 # Responsabilidade:
 # Carregar e disponibilizar fontes tipográficas do jogo.
-# Centraliza o acesso às fontes Kenney Future (CC0).
+# Centraliza o acesso às fontes Future (CC0).
 # Não contém lógica de jogo, sprites (ver sprite_manager) ou áudio (ver audio.py).
 
 from __future__ import annotations
@@ -22,12 +22,12 @@ class Assets:
 
     def _load_fonts(self) -> None:
         specs = [
-            ("title",    "Kenney Future.ttf",        56),
-            ("title_sm", "Kenney Future.ttf",        36),
-            ("body",     "Kenney Future Narrow.ttf", 28),
-            ("small",    "Kenney Future Narrow.ttf", 18),
-            ("tag",      "Kenney Future Narrow.ttf", 15),
-            ("tiny",     "Kenney Future Narrow.ttf", 14),
+            ("title",    "Future.ttf",        56),
+            ("title_sm", "Future.ttf",        36),
+            ("body",     "Future Narrow.ttf", 28),
+            ("small",    "Future Narrow.ttf", 18),
+            ("tag",      "Future Narrow.ttf", 15),
+            ("tiny",     "Future Narrow.ttf", 14),
         ]
         for name, filename, size in specs:
             path = os.path.join(_FONTS_DIR, filename)

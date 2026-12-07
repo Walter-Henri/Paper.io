@@ -1,6 +1,6 @@
 # Responsabilidade:
 # Carregar e reproduzir efeitos sonoros do jogo.
-# Carrega sons Kenney (CC0) de disco e gera SFX procedurais via numpy.
+# Carrega sons (CC0) de disco e gera SFX procedurais via numpy.
 # Expõe interface simples: play(nome), toggle(), set_volume(v).
 # Não contém lógica de jogo, renderização ou comportamento de entidades.
 
@@ -64,7 +64,7 @@ class AudioManager:
         self._load()
 
     def _load(self) -> None:
-        # Todos os arquivos de áudio reais do pacote Kenney (CC0)
+        # Todos os arquivos de áudio reais do pacote (CC0)
         file_sounds = {
             "click":   "click-a.ogg",
             "click2":  "click-b.ogg",

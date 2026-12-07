@@ -139,7 +139,7 @@ SPRITE_CONFIG: dict = {
 
     # Interface
     "ui.btn_blue": {
-        "path":    "assets/sprites/ui_kenney/blue/button_rectangle_depth_gradient.png",
+        "path":    "assets/sprites/ui/blue/button_rectangle_depth_gradient.png",
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -149,7 +149,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "ui.btn_green": {
-        "path":    "assets/sprites/ui_kenney/green/button_rectangle_depth_gradient.png",
+        "path":    "assets/sprites/ui/green/button_rectangle_depth_gradient.png",
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -159,7 +159,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "ui.btn_green_hover": {
-        "path":    "assets/sprites/ui_kenney/green/button_rectangle_depth_gloss.png",
+        "path":    "assets/sprites/ui/green/button_rectangle_depth_gloss.png",
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -169,7 +169,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "ui.btn_red": {
-        "path":    "assets/sprites/ui_kenney/red/button_rectangle_depth_gradient.png",
+        "path":    "assets/sprites/ui/red/button_rectangle_depth_gradient.png",
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -179,7 +179,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "ui.btn_yellow": {
-        "path":    "assets/sprites/ui_kenney/yellow/button_rectangle_depth_gradient.png",
+        "path":    "assets/sprites/ui/yellow/button_rectangle_depth_gradient.png",
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -189,7 +189,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "ui.btn_yellow_hover": {
-        "path":    "assets/sprites/ui_kenney/yellow/button_rectangle_depth_gloss.png",
+        "path":    "assets/sprites/ui/yellow/button_rectangle_depth_gloss.png",
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -199,7 +199,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "ui.star": {
-        "path":    "assets/sprites/ui_kenney/star.svg",
+        "path":    "assets/sprites/ui/star.svg",
         "scale":   1.0,
         "width":   32,
         "height":  32,

@@ -146,8 +146,8 @@
   },
 
   "ui.btn_blue": {
-    "descricao": "Botão azul da interface (Kenney UI Pack CC0)",
-    "path": "assets/sprites/ui_kenney/blue/button_rectangle_depth_gradient.png",
+    "descricao": "Botão azul da interface (UI Pack CC0)",
+    "path": "assets/sprites/ui/blue/button_rectangle_depth_gradient.png",
     "scale": 1.0,
     "width": null,
     "height": null,
@@ -159,8 +159,8 @@
   },
 
   "ui.btn_green": {
-    "descricao": "Botão verde da interface (Kenney UI Pack CC0)",
-    "path": "assets/sprites/ui_kenney/green/button_rectangle_depth_gradient.png",
+    "descricao": "Botão verde da interface (UI Pack CC0)",
+    "path": "assets/sprites/ui/green/button_rectangle_depth_gradient.png",
     "scale": 1.0,
     "width": null,
     "height": null,
@@ -172,8 +172,8 @@
   },
 
   "ui.btn_green_hover": {
-    "descricao": "Botão verde hover/selecionado da interface (Kenney UI Pack CC0)",
-    "path": "assets/sprites/ui_kenney/green/button_rectangle_depth_gloss.png",
+    "descricao": "Botão verde hover/selecionado da interface (UI Pack CC0)",
+    "path": "assets/sprites/ui/green/button_rectangle_depth_gloss.png",
     "scale": 1.0,
     "width": null,
     "height": null,
@@ -185,8 +185,8 @@
   },
 
   "ui.btn_red": {
-    "descricao": "Botão vermelho da interface (Kenney UI Pack CC0)",
-    "path": "assets/sprites/ui_kenney/red/button_rectangle_depth_gradient.png",
+    "descricao": "Botão vermelho da interface (UI Pack CC0)",
+    "path": "assets/sprites/ui/red/button_rectangle_depth_gradient.png",
     "scale": 1.0,
     "width": null,
     "height": null,
@@ -198,8 +198,8 @@
   },
 
   "ui.btn_yellow": {
-    "descricao": "Botão amarelo da interface (Kenney UI Pack CC0)",
-    "path": "assets/sprites/ui_kenney/yellow/button_rectangle_depth_gradient.png",
+    "descricao": "Botão amarelo da interface (UI Pack CC0)",
+    "path": "assets/sprites/ui/yellow/button_rectangle_depth_gradient.png",
     "scale": 1.0,
     "width": null,
     "height": null,
@@ -211,8 +211,8 @@
   },
 
   "ui.btn_yellow_hover": {
-    "descricao": "Botão amarelo hover/selecionado da interface (Kenney UI Pack CC0)",
-    "path": "assets/sprites/ui_kenney/yellow/button_rectangle_depth_gloss.png",
+    "descricao": "Botão amarelo hover/selecionado da interface (UI Pack CC0)",
+    "path": "assets/sprites/ui/yellow/button_rectangle_depth_gloss.png",
     "scale": 1.0,
     "width": null,
     "height": null,
@@ -225,7 +225,7 @@
 
   "ui.star": {
     "descricao": "Ícone de estrela para ranking e vitória",
-    "path": "assets/sprites/ui_kenney/star.svg",
+    "path": "assets/sprites/ui/star.svg",
     "scale": 1.0,
     "width": 32,
     "height": 32,
@@ -433,7 +433,7 @@
 
   "font.main": {
     "descricao": "Fonte principal da interface",
-    "path": "assets/fonts/Kenney Future.ttf",
+    "path": "assets/fonts/Future.ttf",
     "scale": 1.0,
     "width": null,
     "height": null,
@@ -446,7 +446,7 @@
 
   "font.narrow": {
     "descricao": "Fonte condensada da interface",
-    "path": "assets/fonts/Kenney Future Narrow.ttf",
+    "path": "assets/fonts/Future Narrow.ttf",
     "scale": 1.0,
     "width": null,
     "height": null,
