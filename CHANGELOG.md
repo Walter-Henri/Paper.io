@@ -1,5 +1,17 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.4.0 (2026-12-07)
+
+### Áudio e Música
+- Adicionadas trilhas sonoras dedicadas para o menu principal (`music_menu.ogg`) e para as partidas (`music_jogo.ogg`).
+- Atualizada a barra inferior direita de controle de som para exibir `[+]` no atalho de aumentar volume (`[M] Mutar | [-] Diminuir | [+] Aumentar`).
+
+### Interface, Temas e Controles
+- Adicionado suporte ao **Tema Natalino** e **Tema Padrão** na tela de Configurações, com marcador circular do tema ativo e ícone vetorial de árvore de Natal sem sobreposição de texto.
+- Reposicionadas as legendas de atalhos do Menu Principal e da Seleção de Personagem para o canto inferior esquerdo.
+- Separados os controles na tela de Escolha de Personagem: **Setas** navegam apenas entre personagens, enquanto **`D`** retrocede e **`E`** avança na seleção de nível/estado.
+- Removido caractere Unicode sem suporte na fonte (`✓`) e substituído por indicador vetorial.
+
 ## 1.3.23 (2026-12-01)
 
 ### Desempenho e Memória
