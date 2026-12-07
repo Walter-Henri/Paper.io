@@ -151,3 +151,11 @@ class TestSpriteHelpers:
         """get_tinted() deve retornar uma Surface."""
         surf = sm.get_tinted("player.default", (255, 0, 0), 32, 32)
         assert isinstance(surf, pygame.Surface)
+
+    def test_list_sprites_and_validate_assets(self, sm: SpriteManager):
+        """list_sprites('background') e validate_assets() devem funcionar."""
+        bgs = sm.list_sprites("background")
+        assert "bg.menu" in bgs
+        report = sm.validate_assets()
+        assert isinstance(report, dict)
+        assert all(report.values())
