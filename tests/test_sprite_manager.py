@@ -1,5 +1,5 @@
 """
-test_sprite_manager.py — TerritórIO: Edição Brasil (v1.3.40)
+test_sprite_manager.py — TerritórIO: Edição Brasil (v1.3.41)
 --------------------------------------------------------------
 Testes unitários para src/systems/sprite_manager.py.
 

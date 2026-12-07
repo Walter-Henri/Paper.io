@@ -1,6 +1,6 @@
 # Diagramas atômicos — índice
 
-Versão **1.3.40**. Esta pasta reparte o inventário que antes estava em um único arquivo.
+Versão **1.3.41**. Esta pasta reparte o inventário que antes estava em um único arquivo.
 
 | Arquivo | Conteúdo |
 |---------|----------|

@@ -1,5 +1,5 @@
 """
-test_collision.py — TerritórIO: Edição Brasil (v1.3.40)
+test_collision.py — TerritórIO: Edição Brasil (v1.3.41)
 ---------------------------------------------------------
 Testes unitários para src/systems/collision.py.
 

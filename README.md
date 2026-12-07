@@ -1,6 +1,6 @@
 # 🌍 PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.3.40-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.3.41-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
@@ -241,7 +241,7 @@ A pasta `docs/diagramas/` contém a documentação técnica atomizada, com diagr
 
 ## 📜 Histórico Recente (Changelog)
 
-### **v1.3.40** (2026-12-01)
+### **v1.3.41** (2026-12-01)
 - **Renderização:** Overlay do mundo e Eagle View migrados para superfícies 32-bit com `surfarray.blit_array`, atualizando apenas o `dirty_bbox` modificado. Ganho de **3,0×** no tempo total de frame e **8,9×** na média de `update()`.
 - **Performance:** Grid `World` migrado para `numpy.ndarray` (`int16`/`uint8`), vetorizando `transfer_owner`, `clear_owner` e `claim_enclosed_area`. Contornos de estado pré-computados (`_outline_segs`).
 - **Assets:** Corrigido carregamento de fontes Kenney e 6 arquivos `.ogg`; caminhos de sprites corrigidos para `.svg`; criados `player_default.svg`, `bot_default.svg`, `magnet.svg` e `star.svg`.

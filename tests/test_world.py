@@ -1,5 +1,5 @@
 """
-test_world.py — TerritórIO: Edição Brasil (v1.3.40)
+test_world.py — TerritórIO: Edição Brasil (v1.3.41)
 -----------------------------------------------------
 Testes unitários para src/entities/world.py.
 

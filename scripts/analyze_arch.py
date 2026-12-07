@@ -187,7 +187,7 @@ def main() -> None:
     for m in modules:
         m["layer"] = layer_for(m["module"])
 
-    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").exists() else "1.3.40"
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").exists() else "1.3.41"
 
     payload = {
         "project": "TerritórIO: Edição Brasil",
