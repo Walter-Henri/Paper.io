@@ -351,5 +351,122 @@
     "fps": 0,
     "loop": false,
     "categoria": "skin"
+  },
+
+  "audio.click": {
+    "descricao": "Efeito sonoro de clique principal",
+    "path": "assets/audio/click-a.ogg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "audio"
+  },
+
+  "audio.click2": {
+    "descricao": "Efeito sonoro de clique secundário",
+    "path": "assets/audio/click-b.ogg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "audio"
+  },
+
+  "audio.switch": {
+    "descricao": "Efeito sonoro de troca de opção",
+    "path": "assets/audio/switch-a.ogg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "audio"
+  },
+
+  "audio.switch2": {
+    "descricao": "Efeito sonoro de troca secundária",
+    "path": "assets/audio/switch-b.ogg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "audio"
+  },
+
+  "audio.tap": {
+    "descricao": "Efeito sonoro de navegação/hover",
+    "path": "assets/audio/tap-a.ogg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "audio"
+  },
+
+  "audio.tap2": {
+    "descricao": "Efeito sonoro de navegação secundária",
+    "path": "assets/audio/tap-b.ogg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "audio"
+  },
+
+  "font.main": {
+    "descricao": "Fonte principal da interface",
+    "path": "assets/fonts/Kenney Future.ttf",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "font"
+  },
+
+  "font.narrow": {
+    "descricao": "Fonte condensada da interface",
+    "path": "assets/fonts/Kenney Future Narrow.ttf",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "font"
+  },
+
+  "data.state_outlines": {
+    "descricao": "Polígonos geográficos dos 27 estados brasileiros",
+    "path": "assets/data/state_outlines.json",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "data"
   }
 }
