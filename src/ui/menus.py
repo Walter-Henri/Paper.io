@@ -408,8 +408,16 @@ class SkinSelect:
                     break
         return ""
 
+    def _visible_skins(self) -> list[dict]:
+        """Retorna skins padrão ou todas (incluindo natalinas) conforme o tema ativo."""
+        if theme_manager.is_christmas():
+            return SKINS
+        return [s for s in SKINS if s["id"] < 10]
+
     def get_skin(self) -> dict:
-        return SKINS[self.selected]
+        skins = self._visible_skins()
+        idx = min(self.selected, len(skins) - 1)
+        return skins[idx]
 
     def draw(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
@@ -423,7 +431,10 @@ class SkinSelect:
         total_w = cols * (card_w + gap) - gap
         sx_start = SCREEN_WIDTH // 2 - total_w // 2; sy_start = 110
         mouse = pygame.mouse.get_pos()
-        for i, skin in enumerate(SKINS):
+        skins = self._visible_skins()
+        if self.selected >= len(skins):
+            self.selected = 0
+        for i, skin in enumerate(skins):
             col, row = i % cols, i // cols
             x = sx_start + col * (card_w + gap)
             y = sy_start + row * (card_h + gap + 10)
