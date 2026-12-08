@@ -219,7 +219,7 @@
   },
   "bg.menu": {
     "descricao": "Fundo oficial do menu principal (PaperWorlds)",
-    "path": "assets/sprites/backgrounds/menu_paperworlds.gif",
+    "path": "assets/sprites/backgrounds/menu_paperworlds.jpg",
     "scale": 1.0,
     "width": null,
     "height": null,

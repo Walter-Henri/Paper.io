@@ -14,6 +14,7 @@ from src.config.game_config import (
     WORLD_WIDTH, WORLD_HEIGHT,
 )
 from src.systems.sprite_manager import sprite_manager
+from src.systems.powerups import POWERUP_DEFS
 from src.ui.ui_theme import draw_panel, draw_button, fit_text, draw_snow
 
 
@@ -69,7 +70,7 @@ class HUD:
         self._collect_key: Optional[tuple] = None
         self._collect_surf: Optional[pygame.Surface] = None
 
-        self._mm_size = 150
+        self._mm_size = 210
         self._mm_bg = pygame.Surface((self._mm_size, self._mm_size), pygame.SRCALPHA)
         self._mm_bg.fill((8, 10, 20, 230))
         mm_raw = pygame.Surface((self._mm_size, self._mm_size))
@@ -379,7 +380,12 @@ class HUD:
             mx = int(item.x * sc) + mm_x
             my = int(item.y * sc) + mm_y
             if mm_x <= mx <= mm_x + mm and mm_y <= my <= mm_y + mm:
-                pygame.draw.circle(surface, item.color, (mx, my), 2)
+                skey = POWERUP_DEFS.get(item.kind, {}).get("sprite")
+                if skey and sprite_manager.is_real(skey):
+                    icon = sprite_manager.get_scaled(skey, 12, 12)
+                    surface.blit(icon, (mx - 6, my - 6))
+                else:
+                    pygame.draw.circle(surface, item.color, (mx, my), 4)
 
         for e in session.entities:
             if not e.alive:
