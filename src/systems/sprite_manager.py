@@ -65,6 +65,7 @@ class SpriteManager:
         self._fallback: Optional[pygame.Surface] = None
         self._config_loaded = False
         self._max_scaled_cache = 256
+        self._gif_frames: Dict[tuple, tuple[list[pygame.Surface], list[float], list[float]]] = {}
 
     #
     # Carregamento de configuração
@@ -277,6 +278,53 @@ class SpriteManager:
 
     def clear_scaled_cache(self) -> None:
         self._scaled_cache.clear()
+        self._gif_frames.clear()
+
+    def get_animated(self, key: str, w: int, h: int, dt: float = 0.016) -> pygame.Surface:
+        """Retorna o frame atual de um GIF animado (via Pillow) ou fallback para get_scaled()."""
+        if not self._config_loaded:
+            self.load_config()
+        cfg = self._config.get(key)
+        path = cfg.get("path") if cfg else None
+        if not path or not str(path).lower().endswith(".gif"):
+            return self.get_scaled(key, w, h)
+
+        cache_key = (key, w, h)
+        entry = self._gif_frames.get(cache_key)
+        if entry is None:
+            abs_path = (_ROOT / path) if not os.path.isabs(path) else Path(path)
+            frames: list[pygame.Surface] = []
+            durations: list[float] = []
+            if abs_path.is_file():
+                try:
+                    from PIL import Image, ImageSequence
+                    with Image.open(abs_path) as im:
+                        resample = getattr(Image, "Resampling", Image).LANCZOS
+                        for frame in ImageSequence.Iterator(im):
+                            rgba = frame.convert("RGBA")
+                            if (w, h) != rgba.size:
+                                rgba = rgba.resize((w, h), resample)
+                            raw = rgba.tobytes()
+                            surf = pygame.image.fromstring(raw, rgba.size, "RGBA")
+                            if pygame.display.get_surface() is not None:
+                                surf = surf.convert_alpha()
+                            frames.append(surf)
+                            durations.append(max(0.02, frame.info.get("duration", 100) / 1000.0))
+                except Exception as exc:
+                    logger.warning("SpriteManager: falha ao carregar GIF animado %s — %s", path, exc)
+            if not frames:
+                return self.get_scaled(key, w, h)
+            entry = (frames, durations, [0.0, 0])  # [elapsed, index]
+            self._gif_frames[cache_key] = entry
+
+        frames, durations, state = entry
+        state[0] += max(0.0, dt)
+        idx = int(state[1])
+        while state[0] >= durations[idx]:
+            state[0] -= durations[idx]
+            idx = (idx + 1) % len(frames)
+        state[1] = idx
+        return frames[idx]
 
     def list_sprites(self, category: Optional[str] = None) -> List[str]:
         """Lista chaves configuradas em sprites.json, opcionalmente filtradas por categoria."""

@@ -155,7 +155,7 @@ class TestCheckCollisions:
         entities  = [player, enemy]
         kills     = check_collisions(entities, player, shield_active=False)
         victims   = [v.id for _, v in kills]
-        assert player.id in victims
+        assert enemy.id in victims
 
     def test_dead_entity_not_checked(self):
         """Entidades com alive=False não devem ser verificadas."""

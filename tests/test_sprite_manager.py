@@ -153,9 +153,11 @@ class TestSpriteHelpers:
         assert isinstance(surf, pygame.Surface)
 
     def test_list_sprites_and_validate_assets(self, sm: SpriteManager):
-        """list_sprites('background') e validate_assets() devem funcionar."""
+        """list_sprites('background'), validate_assets() e get_animated() devem funcionar."""
         bgs = sm.list_sprites("background")
         assert "bg.menu" in bgs
         report = sm.validate_assets()
         assert isinstance(report, dict)
         assert all(report.values())
+        anim = sm.get_animated("bg.menu", 1280, 720, 0.016)
+        assert isinstance(anim, pygame.Surface)

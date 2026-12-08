@@ -375,7 +375,7 @@ class PowerUpManager:
                 self.active[kind] = ActiveEffect(kind, d["duration"])
 
         if kind == PU_BOMB and claim_bomb_callback:
-            bomb_r = 90.0
+            bomb_r = 90.0 * self.size_multiplier
             claim_bomb_callback(px, py, bomb_r)
             self.bomb_anims.append({
                 "cx": px, "cy": py,

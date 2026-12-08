@@ -13,7 +13,7 @@ from src.config.game_config import (
     SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW, GREEN, SKINS, GAME_VERSION,
 )
 from src.systems.sprite_manager import sprite_manager
-from src.systems.theme_manager import theme_manager, THEME_DEFAULT, THEME_CHRISTMAS
+from src.systems.theme_manager import theme_manager, THEME_DEFAULT
 from src.ui.ui_theme import fit_text, draw_panel, draw_button, draw_snow
 
 try:
@@ -69,10 +69,13 @@ class MainMenu:
                 "surf": ps,
             })
         self._selected  = 0
+        self._last_dt   = 0.016
         self._options   = ["Jogar", "Configurações", "Como Jogar", "Sair"]
         self.fullscreen = False
         self.show_settings = False
         self._settings_btn_rects: Dict[str, pygame.Rect] = {}
+        self._gear_rect = pygame.Rect(24, 20, 44, 44)
+        self._start_rect = pygame.Rect(0, 0, 380, 56)
         self._btn_rects = []
 
         # Cache estático do fundo + grade + textos fixos
@@ -106,6 +109,7 @@ class MainMenu:
         self._help_panel: Optional[pygame.Surface] = None
 
     def update(self, dt: float) -> None:
+        self._last_dt = dt
         self._pulse += dt * 2.2
         for p in self._particles:
             p["x"] = (p["x"] + p["vx"] * dt) % SCREEN_WIDTH
@@ -121,20 +125,25 @@ class MainMenu:
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 for action, rect in self._settings_btn_rects.items():
                     if rect.collidepoint(event.pos):
-                        if action == "theme_padrao":
-                            theme_manager.set_theme(THEME_DEFAULT)
+                        if action == "toggle_bg":
+                            theme_manager.toggle_bg()
                             if self.audio:
                                 self.audio.play("click")
-                            return "save_theme"
-                        if action == "theme_natalino":
-                            theme_manager.set_theme(THEME_CHRISTMAS)
-                            if self.audio:
-                                self.audio.play("click")
-                            return "save_theme"
+                            return ""
                         if action == "fullscreen":
                             if self.audio:
                                 self.audio.play("click")
                             return "fullscreen"
+                        if action == "help":
+                            self.show_settings = False
+                            self.show_help = True
+                            if self.audio:
+                                self.audio.play("click")
+                            return ""
+                        if action == "quit":
+                            if self.audio:
+                                self.audio.play("click2")
+                            return "quit"
                         if action == "back":
                             self.show_settings = False
                             if self.audio:
@@ -164,6 +173,13 @@ class MainMenu:
                         self.audio.play("tap2")
                     self._selected = i
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self._gear_rect.collidepoint(event.pos):
+                self.show_settings = True
+                if self.audio:
+                    self.audio.play("click")
+                return ""
+            if self._start_rect.collidepoint(event.pos):
+                return "play"
             for i, r in enumerate(self._btn_rects):
                 if r.collidepoint(event.pos):
                     return self._activate(i)
@@ -187,8 +203,16 @@ class MainMenu:
 
     def draw(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
-        if theme_manager.is_christmas() and sprite_manager.is_real("bg.menu"):
-            surface.blit(sprite_manager.get_scaled("bg.menu", sw, sh), (0, 0))
+        if theme_manager.show_bg and sprite_manager.is_real("bg.menu"):
+            surface.blit(sprite_manager.get_animated("bg.menu", sw, sh, self._last_dt), (0, 0))
+            self._gear_rect = pygame.Rect(int(sw * 0.015), int(sh * 0.025), 54, 54)
+            self._start_rect = pygame.Rect(sw // 2 - 200, int(sh * 0.84), 400, 62)
+            if self.show_settings:
+                self._draw_settings(surface)
+            elif self.show_help:
+                self._draw_help(surface)
+            self._btn_rects = []
+            return
         else:
             surface.blit(self._bg_surf, (0, 0))
         for p in self._particles:
@@ -278,23 +302,23 @@ class MainMenu:
         start_y = card.y + 104
         gap = 12
         self._settings_btn_rects = {
-            "theme_padrao":   pygame.Rect(card.x + 32, start_y, btn_w, btn_h),
-            "theme_natalino": pygame.Rect(card.x + 32, start_y + (btn_h + gap), btn_w, btn_h),
-            "fullscreen":     pygame.Rect(card.x + 32, start_y + 2 * (btn_h + gap), btn_w, btn_h),
-            "back":           pygame.Rect(card.x + 32, start_y + 3 * (btn_h + gap), btn_w, btn_h),
+            "toggle_bg":  pygame.Rect(card.x + 32, start_y, btn_w, btn_h),
+            "fullscreen": pygame.Rect(card.x + 32, start_y + (btn_h + gap), btn_w, btn_h),
+            "help":       pygame.Rect(card.x + 32, start_y + 2 * (btn_h + gap), btn_w, btn_h),
+            "back":       pygame.Rect(card.x + 32, start_y + 3 * (btn_h + gap), btn_w, btn_h),
         }
 
         mouse = pygame.mouse.get_pos()
         mouse_down = pygame.mouse.get_pressed()[0]
         font_s = self.assets.font("small")
 
-        is_xmas = theme_manager.is_christmas()
+        bg_txt = "Background: Ativado" if theme_manager.show_bg else "Background: Desativado"
         fs_txt = "Tela Cheia: Ativada" if self.fullscreen else "Tela Cheia: Desativada"
         items = [
-            ("theme_padrao",   "Tema Padrão",   (42, 74, 132), (120, 210, 255) if not is_xmas else (92, 148, 232), not is_xmas),
-            ("theme_natalino", "Tema Natalino", (28, 115, 68), (110, 240, 145) if is_xmas else (225, 80, 90),   is_xmas),
-            ("fullscreen",     fs_txt,          (52, 64, 96),  (110, 135, 185), None),
-            ("back",           "Voltar",        (60, 56, 76),  (130, 125, 160), None),
+            ("toggle_bg",  bg_txt,       (34, 68, 128), (245, 200, 75), theme_manager.show_bg),
+            ("fullscreen", fs_txt,       (34, 68, 128), (245, 200, 75), self.fullscreen),
+            ("help",       "Como Jogar", (34, 68, 128), (245, 200, 75), None),
+            ("back",       "Voltar",     (55, 62, 84),  (150, 165, 200), None),
         ]
         for key, text, bg, border, active in items:
             rect = self._settings_btn_rects[key]
@@ -690,6 +714,7 @@ class GameOverScreen:
         self.reason     = reason
         self._pulse     = 0.0
         self._selected  = 0
+        self._last_dt   = 0.016
 
     def update(self, dt: float) -> None:
         self._pulse += dt * 2.0
