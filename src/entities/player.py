@@ -203,6 +203,15 @@ class Entity:
             pygame.draw.circle(surface, (255, 110, 220), (sx, sy), r + 9, 1)
 
         # Tenta usar sprite SVG real tingido pela cor da skin e rotacionado; fallback procedural
+        if getattr(self, "skin_name", "") == "Personalizada" and sprite_manager.is_real("skin.custom"):
+            diam = max(4, int(self.radius * 2))
+            scaled = sprite_manager.get_scaled("skin.custom", diam, diam)
+            circ = pygame.Surface((diam, diam), pygame.SRCALPHA)
+            pygame.draw.circle(circ, (255, 255, 255, 255), (diam // 2, diam // 2), diam // 2)
+            masked = scaled.copy()
+            masked.blit(circ, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+            surface.blit(masked, (sx - diam // 2, sy - diam // 2))
+            return
         if sprite_manager.is_real("player.default"):
             diam   = r * 2 + 6
             ang    = self._dir_angle(self.direction)

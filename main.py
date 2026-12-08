@@ -415,7 +415,8 @@ def main() -> None:
 
             if _audio_flash_timer > 0.0:
                 _audio_flash_timer = max(0.0, _audio_flash_timer - frame_dt)
-            _draw_audio_hint(screen)
+            if state != STATE_SELECT:
+                _draw_audio_hint(screen)
 
             # Flip — envia o frame renderizado para o display
             pygame.display.flip()

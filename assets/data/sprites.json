@@ -384,5 +384,17 @@
     "fps": 0,
     "loop": false,
     "categoria": "data"
+  },
+  "skin.custom": {
+    "descricao": "Skin personalizada desenhada pelo jogador",
+    "path": "assets/sprites/players/custom_skin.png",
+    "scale": 1.0,
+    "width": 32,
+    "height": 32,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "skin"
   }
 }

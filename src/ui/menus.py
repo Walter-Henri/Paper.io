@@ -15,6 +15,7 @@ from src.config.game_config import (
 from src.systems.sprite_manager import sprite_manager
 from src.systems.theme_manager import theme_manager, THEME_DEFAULT
 from src.ui.ui_theme import fit_text, draw_panel, draw_button, draw_snow
+from src.ui.skin_editor import CustomSkinEditor, CUSTOM_SKIN_PATH
 
 try:
     from src.map.brazil_states import STATE_ORDER
@@ -69,6 +70,8 @@ class MainMenu:
                 "surf": ps,
             })
         self._selected  = 0
+        self._editor    = None
+        self._draw_btn_rect = pygame.Rect(0, 0, 0, 0)
         self._last_dt   = 0.016
         self._options   = ["Jogar", "Configurações", "Como Jogar", "Sair"]
         self.fullscreen = False
@@ -116,6 +119,20 @@ class MainMenu:
             p["y"] = (p["y"] + p["vy"] * dt) % SCREEN_HEIGHT
 
     def handle_event(self, event: pygame.event.Event) -> str:
+        if self._editor is not None:
+            res = self._editor.handle_event(event)
+            if res == "saved":
+                self._editor = None
+                self.selected = len(self._visible_skins()) - 1
+            elif res == "close":
+                self._editor = None
+            return ""
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self._draw_btn_rect.collidepoint(event.pos):
+                self._editor = CustomSkinEditor(self.assets, self.audio)
+                if self.audio:
+                    self.audio.play("click")
+                return ""
         if self.show_settings:
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 self.show_settings = False
@@ -276,6 +293,15 @@ class MainMenu:
             surface.blit(slbl, (lr.x + 1, lr.y + 2))
             surface.blit(lbl, lr)
         surface.blit(self._hint_surf, self._hint_surf.get_rect(midleft=(14, SCREEN_HEIGHT - 24)))
+        hov_draw = self._draw_btn_rect.collidepoint(pygame.mouse.get_pos())
+        draw_button(
+            surface, self._draw_btn_rect, "Desenhar Skin",
+            self.assets.font("small"),
+            bg=(34, 68, 128), border=(245, 200, 75),
+            hovered=hov_draw, pressed=hov_draw and pygame.mouse.get_pressed()[0], radius=8,
+        )
+        if self._editor is not None:
+            self._editor.draw(surface)
 
     def _draw_settings(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
@@ -403,6 +429,8 @@ class SkinSelect:
         self.assets         = assets
         self.audio          = audio
         self.selected       = 0
+        self._editor        = None
+        self._draw_btn_rect = pygame.Rect(SCREEN_WIDTH - 210, SCREEN_HEIGHT - 56, 184, 38)
         self.level          = 1
         self.max_level      = len(STATE_ORDER)
         self._card_rects    = []
@@ -457,6 +485,20 @@ class SkinSelect:
         return STATE_ORDER[(self.level - 1) % len(STATE_ORDER)]
 
     def handle_event(self, event: pygame.event.Event) -> str:
+        if self._editor is not None:
+            res = self._editor.handle_event(event)
+            if res == "saved":
+                self._editor = None
+                self.selected = len(self._visible_skins()) - 1
+            elif res == "close":
+                self._editor = None
+            return ""
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self._draw_btn_rect.collidepoint(event.pos):
+                self._editor = CustomSkinEditor(self.assets, self.audio)
+                if self.audio:
+                    self.audio.play("click")
+                return ""
         n_skins = max(1, len(self._visible_skins()))
         if event.type == pygame.KEYDOWN:
             moved = False
@@ -502,10 +544,33 @@ class SkinSelect:
         return ""
 
     def _visible_skins(self) -> list[dict]:
-        """Retorna skins padrão ou todas (incluindo natalinas) conforme o tema ativo."""
-        if theme_manager.is_christmas():
-            return SKINS
-        return [s for s in SKINS if s["id"] < 10]
+        """Retorna skins padrão ou todas (incluindo personalizada) conforme disponibilidade."""
+        base = list(SKINS)
+        if CUSTOM_SKIN_PATH.is_file():
+            prim = (70, 170, 255)
+            try:
+                img = pygame.image.load(str(CUSTOM_SKIN_PATH))
+                rs, gs, bs, cnt = 0, 0, 0, 0
+                w, h = img.get_size()
+                for y in range(h):
+                    for x in range(w):
+                        c = img.get_at((x, y))
+                        if c.a > 20:
+                            rs += c.r; gs += c.g; bs += c.b; cnt += 1
+                if cnt > 0:
+                    prim = (rs // cnt, gs // cnt, bs // cnt)
+            except pygame.error:
+                pass
+            sec = (max(0, prim[0] - 50), max(0, prim[1] - 50), max(0, prim[2] - 50))
+            base.append({
+                "id": 99,
+                "name": "Personalizada",
+                "primary": prim,
+                "secondary": sec,
+                "accent": (245, 200, 75),
+                "custom": True,
+            })
+        return base
 
     def get_skin(self) -> dict:
         skins = self._visible_skins()
@@ -612,6 +677,10 @@ class SkinSelect:
                 hi = tuple(min(255, c + 90) for c in skin["primary"])
                 pygame.draw.circle(surface, hi, (cx - r_out // 3, cy - r_out // 3), r_out // 3)
                 pygame.draw.circle(surface, skin["accent"], (cx + 8, cy), 5)
+            if (i, sel) not in self._name_cache:
+                self._name_cache[(i, sel)] = self.assets.font("small").render(
+                    skin["name"], True, YELLOW if sel else WHITE
+                )
             nm = self._name_cache[(i, sel)]
             surface.blit(nm, nm.get_rect(center=(cx, rect.bottom - 30)))
             if sel:
@@ -672,6 +741,15 @@ class SkinSelect:
         )
 
         surface.blit(self._hint_surf, self._hint_surf.get_rect(midleft=(14, SCREEN_HEIGHT - 24)))
+        hov_draw = self._draw_btn_rect.collidepoint(pygame.mouse.get_pos())
+        draw_button(
+            surface, self._draw_btn_rect, "Desenhar Skin",
+            self.assets.font("small"),
+            bg=(34, 68, 128), border=(245, 200, 75),
+            hovered=hov_draw, pressed=hov_draw and pygame.mouse.get_pressed()[0], radius=8,
+        )
+        if self._editor is not None:
+            self._editor.draw(surface)
 
 
 # Game Over / Vitória
@@ -714,6 +792,8 @@ class GameOverScreen:
         self.reason     = reason
         self._pulse     = 0.0
         self._selected  = 0
+        self._editor    = None
+        self._draw_btn_rect = pygame.Rect(0, 0, 0, 0)
         self._last_dt   = 0.016
 
     def update(self, dt: float) -> None:
@@ -730,6 +810,20 @@ class GameOverScreen:
         return ["next_level", "restart", "menu"] if self.won else ["restart", "menu"]
 
     def handle_event(self, event: pygame.event.Event) -> str:
+        if self._editor is not None:
+            res = self._editor.handle_event(event)
+            if res == "saved":
+                self._editor = None
+                self.selected = len(self._visible_skins()) - 1
+            elif res == "close":
+                self._editor = None
+            return ""
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if self._draw_btn_rect.collidepoint(event.pos):
+                self._editor = CustomSkinEditor(self.assets, self.audio)
+                if self.audio:
+                    self.audio.play("click")
+                return ""
         actions = self._actions_list()
         if event.type == pygame.KEYDOWN:
             if event.key in (pygame.K_UP, pygame.K_w):
