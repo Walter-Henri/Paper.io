@@ -1,5 +1,11 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.4.2 (2026-12-08)
+
+### Versão e Documentação
+- Atualizada a versão do jogo para `1.4.2` em `src/config/game_config.py`, `README.md` e `CHANGELOG.md`.
+- Revisão e alinhamento da documentação com o estado atual do código-fonte.
+
 ## 1.4.0 (2026-12-07)
 
 ### Áudio e Música
