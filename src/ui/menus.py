@@ -10,26 +10,17 @@ from typing import Dict, Optional
 import pygame
 
 from src.config.game_config import (
-    SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW, GREEN, SKINS, GAME_VERSION,
+    SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW, SKINS, GAME_VERSION,
 )
 from src.systems.sprite_manager import sprite_manager
-from src.systems.theme_manager import theme_manager, THEME_DEFAULT
+from src.systems.theme_manager import theme_manager
 from src.ui.ui_theme import fit_text, draw_panel, draw_button, draw_snow
 from src.ui.skin_editor import CustomSkinEditor, CUSTOM_SKIN_PATH
 
-try:
-    from src.map.brazil_states import STATE_ORDER
-except ImportError:
-    try:
-        from src.world.brazil_states import STATE_ORDER
-    except ImportError:
-        STATE_ORDER = [
-            "São Paulo", "Rio de Janeiro", "Minas Gerais", "Bahia", "Rio Grande do Sul",
-            "Paraná", "Santa Catarina", "Pernambuco", "Ceará", "Goiás",
-            "Pará", "Maranhão", "Amazonas", "Mato Grosso", "Mato Grosso do Sul",
-            "Rio Grande do Norte", "Paraíba", "Espírito Santo", "Piauí", "Alagoas",
-            "Rondônia", "Tocantins", "Sergipe", "Amapá", "Roraima", "Acre", "Distrito Federal",
-        ]
+# Fonte única da ordem de níveis: src/core/brazil_maps.py (ordenada por área).
+# O fallback antigo duplicava a ordem pré-correção (SP em 1º) e divergia
+# silenciosamente de GameSession — removido.
+from src.core.brazil_maps import STATE_ORDER
 
 
 def _draw_ui_button(surface: pygame.Surface, rect: pygame.Rect,
@@ -71,12 +62,15 @@ class MainMenu:
             })
         self._selected  = 0
         self._editor    = None
-        self._draw_btn_rect = pygame.Rect(0, 0, 0, 0)
+        self._draw_btn_rect = pygame.Rect(SCREEN_WIDTH - 210, SCREEN_HEIGHT - 56, 184, 38)
         self._last_dt   = 0.016
-        self._options   = ["Jogar", "Configurações", "Como Jogar", "Sair"]
+        self._options   = ["Jogar", "Multijogador (LAN)", "Configurações", "Como Jogar", "Sair"]
         self.fullscreen = False
         self.show_settings = False
+        self.show_interface_settings = False
         self._settings_btn_rects: Dict[str, pygame.Rect] = {}
+        self._interface_btn_rects: Dict[str, pygame.Rect] = {}
+        self._iface_selected = 0
         self._gear_rect = pygame.Rect(24, 20, 44, 44)
         self._start_rect = pygame.Rect(0, 0, 380, 56)
         self._btn_rects = []
@@ -133,6 +127,46 @@ class MainMenu:
                 if self.audio:
                     self.audio.play("click")
                 return ""
+        if self.show_interface_settings:
+            from src.systems.theme_manager import INTERFACE_THEMES
+            n_iface = len(INTERFACE_THEMES)
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                self.show_interface_settings = False
+                self.show_settings = True
+                if self.audio:
+                    self.audio.play("click2")
+                return ""
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_UP, pygame.K_w):
+                self._iface_selected = (self._iface_selected - 1) % n_iface
+                if self.audio:
+                    self.audio.play("tap")
+                return ""
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_DOWN, pygame.K_s):
+                self._iface_selected = (self._iface_selected + 1) % n_iface
+                if self.audio:
+                    self.audio.play("tap")
+                return ""
+            if event.type == pygame.KEYDOWN and event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                from src.systems.theme_manager import INTERFACE_THEMES
+                theme_manager.set_interface_theme(list(INTERFACE_THEMES)[self._iface_selected])
+                if self.audio:
+                    self.audio.play("click")
+                return ""
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                for action, rect in self._interface_btn_rects.items():
+                    if rect.collidepoint(event.pos):
+                        if action in INTERFACE_THEMES:
+                            theme_manager.set_interface_theme(action)
+                            if self.audio:
+                                self.audio.play("click")
+                            return ""
+                        if action == "back":
+                            self.show_interface_settings = False
+                            self.show_settings = True
+                            if self.audio:
+                                self.audio.play("click2")
+                            return ""
+            return ""
         if self.show_settings:
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 self.show_settings = False
@@ -142,6 +176,16 @@ class MainMenu:
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                 for action, rect in self._settings_btn_rects.items():
                     if rect.collidepoint(event.pos):
+                        if action == "interface":
+                            self.show_settings = False
+                            self.show_interface_settings = True
+                            from src.systems.theme_manager import INTERFACE_THEMES
+                            _keys = list(INTERFACE_THEMES)
+                            self._iface_selected = _keys.index(theme_manager.interface_theme) \
+                                if theme_manager.interface_theme in _keys else 0
+                            if self.audio:
+                                self.audio.play("click")
+                            return ""
                         if action == "toggle_bg":
                             theme_manager.toggle_bg()
                             if self.audio:
@@ -205,6 +249,7 @@ class MainMenu:
     def _activate(self, index: int) -> str:
         opt = self._options[index]
         if opt == "Jogar":         return "play"
+        if opt == "Multijogador (LAN)": return "multiplayer"
         if opt == "Sair":          return "quit"
         if opt == "Tela Cheia":    return "fullscreen"
         if opt == "Configurações":
@@ -220,11 +265,17 @@ class MainMenu:
 
     def draw(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
-        if theme_manager.show_bg and sprite_manager.is_real("bg.menu"):
+        if theme_manager.is_christmas() and sprite_manager.is_real("bg.menu_natal"):
+            # Tema Natalino: imagem ilustrada (título desenhado nela) + botões
+            # Pygame por cima — mesmo fluxo da versão antiga.
+            surface.blit(sprite_manager.get_scaled("bg.menu_natal", sw, sh), (0, 0))
+        elif theme_manager.show_bg and sprite_manager.is_real("bg.menu"):
             surface.blit(sprite_manager.get_animated("bg.menu", sw, sh, self._last_dt), (0, 0))
             self._gear_rect = pygame.Rect(int(sw * 0.015), int(sh * 0.025), 54, 54)
             self._start_rect = pygame.Rect(sw // 2 - 200, int(sh * 0.84), 400, 62)
-            if self.show_settings:
+            if self.show_interface_settings:
+                self._draw_interface_settings(surface)
+            elif self.show_settings:
                 self._draw_settings(surface)
             elif self.show_help:
                 self._draw_help(surface)
@@ -235,6 +286,10 @@ class MainMenu:
         for p in self._particles:
             surface.blit(p["surf"], (int(p["x"]), int(p["y"])))
         draw_snow(surface)
+        if self.show_interface_settings:
+            self._draw_interface_settings(surface)
+            self._btn_rects = []
+            return
         if self.show_settings:
             self._draw_settings(surface)
             self._btn_rects = []
@@ -256,6 +311,10 @@ class MainMenu:
         self._btn_rects = []
         btn_styles = {
             "Jogar":         ("ui.btn_green",  "ui.btn_green_hover",  None,            (30, 150, 70),  (50, 200, 100)),
+            # BUG latente exposto pelo Tema Padrão: "Multijogador (LAN)"
+            # estava em _options mas faltava aqui — o ramo com sprite de bg
+            # retornava antes do loop e o KeyError nunca aparecia.
+            "Multijogador (LAN)": ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
             "Configurações": ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
             "Tela Cheia":    ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
             "Como Jogar":    ("ui.btn_yellow", "ui.btn_yellow_hover", None,            (50, 90, 160),  (80, 130, 210)),
@@ -278,16 +337,18 @@ class MainMenu:
 
             label = ("Tela Cheia: ON" if self.fullscreen else "Tela Cheia: OFF") if opt == "Tela Cheia" else opt
             col = YELLOW if hov else WHITE
-            lkey = (label, col)
+            lkey = (label, col, box.width)
             lbl = self._label_cache.get(lkey)
             if lbl is None:
-                lbl = self.assets.font("body").render(label, True, col)
+                # fit_text encolhe o rótulo p/ caber no botão (antes: render
+                # direto, "MULTIJOGADOR (LAN)"/"CONFIGURAÇÕES" transbordavam).
+                lbl = fit_text(self.assets.font("body"), label, col, box.width - 24)
                 self._label_cache[lkey] = lbl
             # Sombra leve no texto para legibilidade sobre sprites claros
-            skey = (label, (15, 20, 30))
+            skey = (label, (15, 20, 30), box.width)
             slbl = self._label_cache.get(skey)
             if slbl is None:
-                slbl = self.assets.font("body").render(label, True, (15, 20, 30))
+                slbl = fit_text(self.assets.font("body"), label, (15, 20, 30), box.width - 24)
                 self._label_cache[skey] = slbl
             lr = lbl.get_rect(center=(box.centerx, box.centery - 2))
             surface.blit(slbl, (lr.x + 1, lr.y + 2))
@@ -303,10 +364,66 @@ class MainMenu:
         if self._editor is not None:
             self._editor.draw(surface)
 
+    def _draw_interface_settings(self, surface: pygame.Surface) -> None:
+        """Tela de escolha do tema de interface (três temas, sem sprites
+        ausentes: usa apenas painéis/botões desenhados via Pygame)."""
+        from src.systems.theme_manager import INTERFACE_THEMES
+        sw, sh = surface.get_size()
+        pw = min(480, max(320, sw - 48))
+        ph = min(460, max(320, sh - 48))
+        px = (sw - pw) // 2
+        py = (sh - ph) // 2
+        card = pygame.Rect(px, py, pw, ph)
+        draw_panel(surface, card, radius=16)
+        title = fit_text(self.assets.font("title"), "INTERFACE", WHITE, pw - 40)
+        surface.blit(title, (card.centerx - title.get_width() // 2, card.y + 20))
+        sub = fit_text(self.assets.font("small"), "Escolha o tema visual do jogo", YELLOW, pw - 40)
+        surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 88))
+        btn_w = pw - 64
+        btn_h = 64
+        start_y = card.y + 128
+        gap = 12
+        keys = list(INTERFACE_THEMES)
+        self._interface_btn_rects = {
+            key: pygame.Rect(card.x + 32, start_y + i * (btn_h + gap), btn_w, btn_h)
+            for i, key in enumerate(keys)
+        }
+        self._interface_btn_rects["back"] = pygame.Rect(
+            card.x + 32, start_y + len(keys) * (btn_h + gap) + 10, btn_w, 46)
+        descs = {
+            "padrao": "Renderização limpa, sem sprites de background.",
+            "atual": "Visual atual, com sprites de background.",
+            "natalino": "Backgrounds natalinos com neve caindo.",
+        }
+        mouse = pygame.mouse.get_pos()
+        mouse_down = pygame.mouse.get_pressed()[0]
+        font_s = self.assets.font("small")
+        font_t = self.assets.font("tiny")
+        for i, key in enumerate(keys):
+            rect = self._interface_btn_rects[key]
+            active = theme_manager.interface_theme == key
+            hov = rect.collidepoint(mouse) or self._iface_selected == i
+            draw_button(surface, rect, INTERFACE_THEMES[key], font_s,
+                        bg=(34, 68, 128) if not active else (30, 110, 60),
+                        border=(245, 200, 75) if active else (110, 160, 230),
+                        hovered=hov, pressed=hov and mouse_down, radius=10)
+            # rádio: selecionado = círculo verde cheio
+            rx, ry = rect.x + 24, rect.y + 20
+            if active:
+                pygame.draw.circle(surface, (90, 235, 130), (rx, ry), 8)
+                pygame.draw.circle(surface, WHITE, (rx, ry), 3)
+            else:
+                pygame.draw.circle(surface, (140, 155, 185), (rx, ry), 8, 2)
+            d = fit_text(font_t, descs[key], (200, 210, 230), rect.w - 60)
+            surface.blit(d, (rect.x + 42, rect.y + 38))
+        back = self._interface_btn_rects["back"]
+        draw_button(surface, back, "Voltar", font_s, bg=(55, 62, 84), border=(150, 165, 200),
+                    hovered=back.collidepoint(mouse), pressed=back.collidepoint(mouse) and mouse_down, radius=10)
+
     def _draw_settings(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
         pw = min(440, max(300, sw - 48))
-        ph = min(380, max(300, sh - 48))
+        ph = min(440, max(300, sh - 48))
         px = (sw - pw) // 2
         py = (sh - ph) // 2
         card = pygame.Rect(px, py, pw, ph)
@@ -317,21 +434,22 @@ class MainMenu:
 
         sub = fit_text(
             self.assets.font("small"),
-            f"Temas  •  Ativo: {theme_manager.label()}",
+            f"Tema de interface: {theme_manager.label()}",
             YELLOW,
             pw - 40,
         )
-        surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 64))
+        surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 88))
 
         btn_w = pw - 64
         btn_h = 46
-        start_y = card.y + 104
+        start_y = card.y + 128
         gap = 12
         self._settings_btn_rects = {
-            "toggle_bg":  pygame.Rect(card.x + 32, start_y, btn_w, btn_h),
-            "fullscreen": pygame.Rect(card.x + 32, start_y + (btn_h + gap), btn_w, btn_h),
-            "help":       pygame.Rect(card.x + 32, start_y + 2 * (btn_h + gap), btn_w, btn_h),
-            "back":       pygame.Rect(card.x + 32, start_y + 3 * (btn_h + gap), btn_w, btn_h),
+            "interface":  pygame.Rect(card.x + 32, start_y, btn_w, btn_h),
+            "toggle_bg":  pygame.Rect(card.x + 32, start_y + (btn_h + gap), btn_w, btn_h),
+            "fullscreen": pygame.Rect(card.x + 32, start_y + 2 * (btn_h + gap), btn_w, btn_h),
+            "help":       pygame.Rect(card.x + 32, start_y + 3 * (btn_h + gap), btn_w, btn_h),
+            "back":       pygame.Rect(card.x + 32, start_y + 4 * (btn_h + gap), btn_w, btn_h),
         }
 
         mouse = pygame.mouse.get_pos()
@@ -341,6 +459,7 @@ class MainMenu:
         bg_txt = "Background: Ativado" if theme_manager.show_bg else "Background: Desativado"
         fs_txt = "Tela Cheia: Ativada" if self.fullscreen else "Tela Cheia: Desativada"
         items = [
+            ("interface",  "Configurações de Interface", (34, 68, 128), (245, 200, 75), None),
             ("toggle_bg",  bg_txt,       (34, 68, 128), (245, 200, 75), theme_manager.show_bg),
             ("fullscreen", fs_txt,       (34, 68, 128), (245, 200, 75), self.fullscreen),
             ("help",       "Como Jogar", (34, 68, 128), (245, 200, 75), None),
@@ -524,6 +643,8 @@ class SkinSelect:
                 return ""
             if self._play_rect and self._play_rect.collidepoint(event.pos):
                 return "confirm"
+            if getattr(self, "_lan_rect", None) and self._lan_rect.collidepoint(event.pos):
+                return "multiplayer"
             if self._back_rect and self._back_rect.collidepoint(event.pos):
                 return "back"
             for i, r in enumerate(self._card_rects):
@@ -607,8 +728,9 @@ class SkinSelect:
             )
         font_b = self.assets.font("body")
         col = YELLOW if hovered else WHITE
-        txt = font_b.render(label, True, col)
-        shd = font_b.render(label, True, (15, 20, 30))
+        max_w = max(40, rect.width - 28)
+        txt = fit_text(font_b, label, col, max_w)
+        shd = fit_text(font_b, label, (15, 20, 30), max_w)
         tr = txt.get_rect(center=(rect.centerx, rect.centery - 1))
         surface.blit(shd, (tr.x + 1, tr.y + 2))
         surface.blit(txt, tr)
@@ -721,11 +843,13 @@ class SkinSelect:
         # Botões Voltar e Jogar
         btn_y = panel_rect.bottom + 14
         btn_h = 48
-        self._back_rect = pygame.Rect(SCREEN_WIDTH // 2 - 220, btn_y, 190, btn_h)
-        self._play_rect = pygame.Rect(SCREEN_WIDTH // 2 - 10,  btn_y, 230, btn_h)
+        self._back_rect = pygame.Rect(SCREEN_WIDTH // 2 - 349, btn_y, 190, btn_h)
+        self._play_rect = pygame.Rect(SCREEN_WIDTH // 2 - 135, btn_y, 210, btn_h)
+        self._lan_rect  = pygame.Rect(SCREEN_WIDTH // 2 + 99,  btn_y, 250, btn_h)
 
         hov_back = self._back_rect.collidepoint(mouse)
         hov_play = self._play_rect.collidepoint(mouse)
+        hov_lan  = self._lan_rect.collidepoint(mouse)
         self._draw_action_btn(
             surface, self._back_rect, "Voltar",
             "ui.btn_yellow", "ui.btn_yellow_hover",
@@ -738,6 +862,12 @@ class SkinSelect:
             "ui.btn_green", "ui.btn_green_hover",
             hov_play, hov_play and mouse_down,
             bg=(30, 150, 70), border=(50, 200, 100),
+        )
+        self._draw_action_btn(
+            surface, self._lan_rect, "Multijogador",
+            "ui.btn_green", "ui.btn_green_hover",
+            hov_lan, hov_lan and mouse_down,
+            bg=(34, 95, 170), border=(90, 175, 255),
         )
 
         surface.blit(self._hint_surf, self._hint_surf.get_rect(midleft=(14, SCREEN_HEIGHT - 24)))
@@ -780,16 +910,32 @@ class GameOverScreen:
         self._stats_bg.fill((16, 20, 32, 200))
         pygame.draw.rect(self._stats_bg, (70, 85, 130), (0, 0, 420, 112), 1, border_radius=10)
         self._label_cache: Dict[tuple, pygame.Surface] = {}
+        # Antes: _editor/_draw_btn_rect só existiam após set_stats() —
+        # handle_event() antes disso levantava AttributeError.
+        self._editor    = None
+        self._draw_btn_rect = pygame.Rect(0, 0, 0, 0)
+        self._last_dt   = 0.016
+        self.summary: list = []
+        self.winner_name: str = ""
+        self.placement: int = 0
+        self.end_reason: str = ""
+        self.is_lan: bool = False
 
     def set_stats(self, score: float, kills: int,
                   won: bool, level: int, state_name: str,
-                  reason: str = "") -> None:
+                  reason: str = "", summary=None, winner_name: str = "",
+                  placement: int = 0, end_reason: str = "", is_lan: bool = False) -> None:
         self.score      = score
         self.kills      = kills
         self.won        = won
         self.level      = level
         self.state_name = state_name
         self.reason     = reason
+        self.summary    = list(summary or [])
+        self.winner_name = winner_name
+        self.placement  = placement
+        self.end_reason = end_reason
+        self.is_lan     = is_lan
         self._pulse     = 0.0
         self._selected  = 0
         self._editor    = None
@@ -807,7 +953,14 @@ class GameOverScreen:
                     c["x"] = random.uniform(0, SCREEN_WIDTH)
 
     def _actions_list(self) -> list[str]:
-        return ["next_level", "restart", "menu"] if self.won else ["restart", "menu"]
+        # LAN: sem "Próximo Nível" — o próximo mapa é escolhido no lobby.
+        # "Jogar Novamente" na LAN = voltar ao lobby com a mesma sala.
+        # Último nível (27, Amazonas): não há próximo — campanha concluída.
+        if self.is_lan:
+            return ["restart", "menu"]
+        if self.won and self.level < len(STATE_ORDER):
+            return ["next_level", "restart", "menu"]
+        return ["restart", "menu"]
 
     def handle_event(self, event: pygame.event.Event) -> str:
         if self._editor is not None:
@@ -840,7 +993,7 @@ class GameOverScreen:
                 return "restart"
             elif event.key == pygame.K_ESCAPE:
                 return "menu"
-            elif self.won and event.key == pygame.K_n:
+            elif self.won and "next_level" in actions and event.key == pygame.K_n:
                 return "next_level"
         if event.type == pygame.MOUSEMOTION:
             rects = [r for r in (self._next_rect, self._retry_rect, self._menu_rect) if r is not None]
@@ -881,7 +1034,8 @@ class GameOverScreen:
                 )
 
         pw = min(460, max(300, sw - 48))
-        ph = min(500 if self.won else 440, max(320, sh - 48))
+        extra = min(150, 28 + 22 * len(self.summary)) if self.summary else 0
+        ph = min((524 if self.won else 464) + extra, max(320, sh - 48))
         px = (sw - pw) // 2
         py = (sh - ph) // 2
         card = pygame.Rect(px, py, pw, ph)
@@ -897,7 +1051,10 @@ class GameOverScreen:
             t = math.sin(self._pulse) * 0.5 + 0.5
             tc = (int(80 + 160 * t), 235, int(100 + 100 * t))
             title = fit_text(self.assets.font("title"), "VITÓRIA!", tc, pw - 90)
-            sub_txt = f"Nível {self.level - 1} concluído  •  {self.state_name}"
+            if self.level >= len(STATE_ORDER):
+                sub_txt = "Campanha concluída! Todos os 27 estados conquistados."
+            else:
+                sub_txt = f"Nível {self.level} concluído  •  {self.state_name}"
             sub_col = YELLOW
         else:
             title = fit_text(self.assets.font("title"), "GAME OVER", (255, 95, 105), pw - 48)
@@ -912,31 +1069,45 @@ class GameOverScreen:
             surface.blit(star, (tr.right + 8, tr.centery - 15))
 
         sub = fit_text(self.assets.font("small"), sub_txt, sub_col, pw - 48)
-        surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 108))
+        surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 128))
 
-        stats_rect = pygame.Rect(card.x + 28, card.y + 146, pw - 56, 84)
+        stats_rect = pygame.Rect(card.x + 28, card.y + 166, pw - 56, 84)
         draw_panel(surface, stats_rect, bg=(12, 16, 28, 220), border=(60, 80, 120), radius=12, shadow_offset=0)
         s1 = fit_text(self.assets.font("body"), f"Território: {self.score:.1f}%", YELLOW, stats_rect.w - 24)
         s2 = fit_text(self.assets.font("body"), f"Eliminações: {self.kills}", WHITE, stats_rect.w - 24)
         surface.blit(s1, (stats_rect.centerx - s1.get_width() // 2, stats_rect.y + 14))
         surface.blit(s2, (stats_rect.centerx - s2.get_width() // 2, stats_rect.y + 46))
+        btn_y0 = stats_rect.bottom + 24
+        if self.summary:
+            rows = self.summary[:5]
+            rh = 26 + 20 * len(rows)
+            rank_rect = pygame.Rect(card.x + 28, stats_rect.bottom + 10, pw - 56, rh)
+            draw_panel(surface, rank_rect, bg=(12, 16, 28, 220), border=(60, 80, 120), radius=12, shadow_offset=0)
+            hdr = f"Vencedor: {self.winner_name or '—'}" + (f"  •  Você: #{self.placement}" if self.placement else "")
+            surface.blit(fit_text(self.assets.font("tiny"), hdr, (160, 185, 230), rank_rect.w - 16),
+                         (rank_rect.x + 10, rank_rect.y + 6))
+            for i, r in enumerate(rows):
+                txt = f"#{i+1}  {str(r.get('name','?'))[:14]}  {r.get('score',0):.1f}%  {r.get('kills',0)} elim."
+                col = (255, 230, 100) if (self.placement and i + 1 == self.placement) else (220, 225, 235)
+                surface.blit(self.assets.font("tiny").render(txt, True, col), (rank_rect.x + 10, rank_rect.y + 26 + i * 20))
+            btn_y0 = rank_rect.bottom + 18
 
         mouse = pygame.mouse.get_pos()
         mouse_down = pygame.mouse.get_pressed()[0]
         font_b = self.assets.font("body")
         btn_w = pw - 64
         btn_h = 46
-        btn_y = stats_rect.bottom + 24
+        btn_y = btn_y0
         gap = 12
         btn_idx = 0
 
         self._next_rect = None
-        if self.won:
+        if self.won and not self.is_lan and "next_level" in self._actions_list():
             self._next_rect = pygame.Rect(card.x + 32, btn_y, btn_w, btn_h)
             h = self._next_rect.collidepoint(mouse) or self._selected == btn_idx
             btn_idx += 1
             draw_button(
-                surface, self._next_rect, "Próximo Nível  ▶", font_b,
+                surface, self._next_rect, "Próximo Nível", font_b,
                 bg=(34, 130, 76), border=(72, 210, 130),
                 hovered=h, pressed=h and mouse_down, radius=10,
             )

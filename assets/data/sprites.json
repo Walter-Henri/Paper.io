@@ -229,6 +229,66 @@
     "loop": false,
     "categoria": "background"
   },
+  "bg.menu_natal": {
+    "descricao": "Fundo natalino do menu principal",
+    "path": "assets/sprites/backgrounds/interface_natal.png",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
+  "bg.select": {
+    "descricao": "Fundo natalino da tela de seleção de skin",
+    "path": "assets/sprites/backgrounds/selecao_natal.jpeg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
+  "bg.gameover": {
+    "descricao": "Fundo natalino da tela de Game Over",
+    "path": "assets/sprites/backgrounds/eliminado_natal.jpeg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
+  "bg.victory": {
+    "descricao": "Fundo natalino da tela de Vitória",
+    "path": "assets/sprites/backgrounds/vitoria_natal.jpeg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
+  "bg.game": {
+    "descricao": "Fundo natalino da arena de jogo (registrado; sem uso atual)",
+    "path": "assets/sprites/backgrounds/fundo_natal.jpeg",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
   "skin.papai_noel": {
     "descricao": "Sprite da skin natalina Papai Noel",
     "path": null,
