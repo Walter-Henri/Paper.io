@@ -24,6 +24,7 @@ class Assets:
         specs = [
             ("title",    "Future.ttf",        56),
             ("title_sm", "Future.ttf",        36),
+            ("medium",   "Future Narrow.ttf", 24),
             ("body",     "Future Narrow.ttf", 28),
             ("small",    "Future Narrow.ttf", 18),
             ("tag",      "Future Narrow.ttf", 15),

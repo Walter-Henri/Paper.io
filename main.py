@@ -27,13 +27,15 @@ from src.systems.theme_manager  import theme_manager
 from src.core.game              import GameSession
 from src.ui.hud                 import HUD
 from src.ui.menus               import MainMenu, SkinSelect, GameOverScreen
+from src.ui.lan_lobby           import LanLobbyScreen
 
 
 # Estados
-STATE_MENU     = "menu"
-STATE_SELECT   = "select"
-STATE_PLAYING  = "playing"
-STATE_GAMEOVER = "gameover"
+STATE_MENU      = "menu"
+STATE_SELECT    = "select"
+STATE_LAN_LOBBY = "lan_lobby"
+STATE_PLAYING   = "playing"
+STATE_GAMEOVER  = "gameover"
 
 TARGET_DT = 1.0 / FPS       # 1/60 s — passo fixo da simulação
 MAX_DT    = TARGET_DT * 5   # acumula no máximo ~5 frames de lag
@@ -117,6 +119,7 @@ def main() -> None:
     # Telas de UI (criadas uma única vez, reutilizadas)
     main_menu    = MainMenu(assets, audio)
     skin_select  = SkinSelect(assets, audio)
+    lan_lobby    = LanLobbyScreen(assets, audio)
     gameover_scr = GameOverScreen(assets, audio)
     hud          = HUD(assets)
 
@@ -164,16 +167,23 @@ def main() -> None:
         target.blit(_audio_hint_surf, (x, y))
 
     save_data  = _load_save()
-    theme_manager.set_theme(save_data.get("theme", "padrao"))
+    # Tema inicial: "padrao" quando não há preferência salva (ou valor inválido).
+    # Chave nova "interface_theme"; "theme" antiga é lida como fallback.
+    theme_manager.set_interface_theme(
+        save_data.get("interface_theme") or save_data.get("theme") or "padrao")
+    save_data["interface_theme"] = theme_manager.interface_theme
     high_score = float(save_data.get("high_score", 0))
-    level      = int(save_data.get("level", 1))
+    # Campanha solo começa no nível 1 (Distrito Federal); o save guarda o
+    # progresso como registro, não como ponto de partida.
+    level      = 1
     skin_idx   = int(save_data.get("skin_id", 0))
     skin_select.selected = skin_idx if 0 <= skin_idx < len(SKINS) else 0
-    skin_select.level    = max(1, min(skin_select.max_level, level))
+    skin_select.level    = 1
 
     # Máquina de estados
     state:   str                = STATE_MENU
     session: GameSession | None = None
+    gameover_is_lan: bool = False
     paused                      = False
     countdown                   = 0.0
     _last_cd_n                  = 0
@@ -202,6 +212,15 @@ def main() -> None:
                 main_menu.fullscreen = fullscreen
                 return screen
 
+    def _safe_session(skin, lvl, **kw):
+        """Cria GameSession sem crashar o loop: erro vira log + lobby/menu."""
+        try:
+            return GameSession(skin, lvl, audio=audio, **kw)
+        except Exception as exc:  # noqa: BLE001 — estabilidade > propagação
+            logger.exception("Falha ao iniciar partida (nível %s): %s", lvl, exc)
+            lan_lobby.error_msg = f"Não foi possível iniciar a partida: {exc}"
+            return None
+
     try:
         running = True
         while running:
@@ -216,6 +235,7 @@ def main() -> None:
                         "high_score": high_score,
                         "skin_id":    skin_select.selected,
                         "level":      level,
+                        "interface_theme": theme_manager.interface_theme,
                     })
                     _quit(session)
 
@@ -240,6 +260,7 @@ def main() -> None:
                             "high_score": high_score,
                             "skin_id":    skin_select.selected,
                             "level":      level,
+                            "interface_theme": theme_manager.interface_theme,
                         })
                         _quit(session)
 
@@ -248,21 +269,54 @@ def main() -> None:
                     action = main_menu.handle_event(event)
                     if action == "play":
                         audio.play("click")
-                        skin_select.level = max(1, min(skin_select.max_level, level))
+                        # "Jogar" = nova campanha no nível 1 (o jogador pode
+                        # mudar o nível nas setas da tela de seleção).
+                        level = 1
+                        skin_select.level = 1
                         state = STATE_SELECT
+                    elif action == "multiplayer":
+                        audio.play("click")
+                        lan_lobby.reset(skin_idx=skin_select.selected)
+                        state = STATE_LAN_LOBBY
                     elif action == "fullscreen":
                         audio.play("click")
                         screen = _toggle_fullscreen()
                     elif action == "save_theme":
-                        save_data["theme"] = theme_manager.current
+                        save_data["interface_theme"] = theme_manager.interface_theme
                         _write_save(save_data)
                     elif action == "quit":
                         _write_save({
                             "high_score": high_score,
                             "skin_id":    skin_select.selected,
                             "level":      level,
+                            "interface_theme": theme_manager.interface_theme,
                         })
                         _quit(session)
+
+                # Lobby Multijogador LAN
+                elif state == STATE_LAN_LOBBY:
+                    action = lan_lobby.handle_event(event)
+                    if action == "back":
+                        audio.play("click2")
+                        state = STATE_MENU
+                    elif action == "start_host":
+                        if session is not None:
+                            session.cleanup()
+                        lvl = lan_lobby.level_idx + 1
+                        session = _safe_session(
+                            SKINS[lan_lobby.skin_idx % len(SKINS)], lvl,
+                            lan_server=lan_lobby.server,
+                            match_format=lan_lobby.format_key,
+                            bots_enabled=lan_lobby.bots_enabled,
+                        )
+                        if session is None:
+                            break
+                        paused = False
+                        countdown = 3.0
+                        _last_cd_n = 3
+                        audio.play("tap2")
+                        audio.play_track("music_jogo.ogg")
+                        state = STATE_PLAYING
 
                 # Seleção de skin
                 elif state == STATE_SELECT:
@@ -272,13 +326,20 @@ def main() -> None:
                         level = skin_select.level
                         if session is not None:
                             session.cleanup()
-                        session = GameSession(skin_select.get_skin(), level, audio=audio)
+                        session = _safe_session(skin_select.get_skin(), level)
+                        if session is None:
+                            break
                         paused  = False
                         countdown = 3.0
                         _last_cd_n = 3
                         audio.play("tap2")
                         audio.play_track("music_jogo.ogg")
                         state   = STATE_PLAYING
+                    elif action == "multiplayer":
+                        audio.play("click")
+                        lan_lobby.reset(skin_idx=skin_select.selected)
+                        lan_lobby.level_idx = (skin_select.level - 1)
+                        state = STATE_LAN_LOBBY
                     elif action == "back":
                         audio.play("click2")
                         state = STATE_MENU
@@ -307,7 +368,7 @@ def main() -> None:
                         if event.key in (pygame.K_p, pygame.K_ESCAPE):
                             paused = not paused
                             audio.play("click2")
-                        elif not paused and countdown <= 0.0 and session is not None:
+                        elif not paused and session is not None:
                             session.player.handle_keydown(event.key)
 
                 # Game Over / Vitória
@@ -315,23 +376,46 @@ def main() -> None:
                     action = gameover_scr.handle_event(event)
                     if action == "restart":
                         audio.play("click")
-                        audio.play_track("music_menu.ogg")
-                        state = STATE_SELECT
+                        if not gameover_is_lan:
+                            skin_select.level = level  # repete o nível jogado
+                        if gameover_is_lan and lan_lobby.reuse_for_rematch():
+                            # Revanche LAN: mesma sala, lobby reaberto.
+                            audio.play_track("music_menu.ogg")
+                            state = STATE_LAN_LOBBY
+                        else:
+                            audio.play_track("music_menu.ogg")
+                            state = STATE_SELECT
                     elif action == "menu":
                         audio.play("click2")
                         audio.play_track("music_menu.ogg")
                         state = STATE_MENU
                     elif action == "next_level":
                         audio.play("click")
+                        # `level` é o nível concluído; o próximo é level+1.
+                        level = min(level + 1, skin_select.max_level)
+                        skin_select.level = level
                         if session is not None:
                             session.cleanup()
-                        session = GameSession(skin_select.get_skin(), level, audio=audio)
+                        session = _safe_session(skin_select.get_skin(), level)
+                        if session is None:
+                            break
                         paused  = False
                         countdown = 3.0
                         _last_cd_n = 3
                         audio.play("tap2")
                         audio.play_track("music_jogo.ogg")
                         state   = STATE_PLAYING
+
+            # Persiste a escolha de tema assim que ela muda (navegação e
+            # partidas não a resetam: theme_manager é singleton).
+            if save_data.get("interface_theme") != theme_manager.interface_theme:
+                save_data["interface_theme"] = theme_manager.interface_theme
+                _write_save({
+                    "high_score": high_score,
+                    "skin_id":    skin_select.selected,
+                    "level":      level,
+                    "interface_theme": theme_manager.interface_theme,
+                })
 
             # Update com passo fixo de 1/60 s
             while _sim_acc >= TARGET_DT:
@@ -343,6 +427,28 @@ def main() -> None:
 
                 elif state == STATE_SELECT:
                     skin_select.update(dt)
+
+                elif state == STATE_LAN_LOBBY:
+                    res = lan_lobby.update(dt)
+                    if res == "start_client":
+                        if session is not None:
+                            session.cleanup()
+                        lvl = lan_lobby.level_idx + 1
+                        session = _safe_session(
+                            SKINS[lan_lobby.skin_idx % len(SKINS)], lvl,
+                            lan_client=lan_lobby.client,
+                            match_format=lan_lobby.format_key,
+                            bots_enabled=lan_lobby.bots_enabled,
+                        )
+                        if session is None:
+                            state = STATE_LAN_LOBBY
+                            break
+                        paused = False
+                        countdown = 3.0
+                        _last_cd_n = 3
+                        audio.play("tap2")
+                        audio.play_track("music_jogo.ogg")
+                        state = STATE_PLAYING
 
                 elif state == STATE_PLAYING and session is not None:
                     if not paused:
@@ -357,7 +463,14 @@ def main() -> None:
                                 audio.play("tap2")
                         else:
                             keys = pygame.key.get_pressed()
-                            session.update(dt, keys)
+                            try:
+                                session.update(dt, keys)
+                            except Exception as exc:  # noqa: BLE001
+                                logger.exception("Erro no update da partida: %s", exc)
+                                session.cleanup()
+                                session = None
+                                state = STATE_MENU
+                                break
 
                         if session.finished:
                             score = session.player.score_percent
@@ -365,13 +478,20 @@ def main() -> None:
                                 high_score = score
                             if session.won:
                                 audio.play("victory")
-                                level += 1
                             else:
                                 audio.play("death")
-                            reason = ""
-                            if (not session.won
-                                    and getattr(session.player, "permanent_out", False)):
-                                reason = "Sem espaco livre para renascer."
+                            _reasons = {
+                                "trail_cut": f"Sua trilha foi cortada por {session.player.last_killer_name or 'um adversário'}.",
+                                "captured": f"{session.player.last_killer_name or 'Um adversário'} engoliu você.",
+                                "no_space": "Sem espaço livre para renascer.",
+                                "disconnect": "Conexão perdida com o anfitrião.",
+                                "paint": "Mapa conquistado.",
+                                "last_survivor": "Último sobrevivente.",
+                            }
+                            reason = _reasons.get(session.end_reason or session.player.death_reason or "", "")
+                            summary = session.match_summary or [e.to_summary() for e in session.entities]
+                            placement = next((i + 1 for i, r in enumerate(summary) if r["id"] == session.player.id), 0)
+                            gameover_is_lan = bool(session.is_lan)
                             gameover_scr.set_stats(
                                 score,
                                 session.player.kills,
@@ -379,13 +499,19 @@ def main() -> None:
                                 level=level,
                                 state_name=session.state_name,
                                 reason=reason,
+                                summary=summary,
+                                winner_name=session.winner_name,
+                                placement=placement,
+                                end_reason=session.end_reason,
+                                is_lan=session.is_lan,
                             )
                             _write_save({
                                 "high_score": high_score,
                                 "skin_id":    skin_select.selected,
                                 "level":      level,
+                                "interface_theme": theme_manager.interface_theme,
                             })
-                            session.cleanup()
+                            session.cleanup(keep_lan=session.is_lan)
                             session = None
                             state = STATE_GAMEOVER
                             break
@@ -400,9 +526,18 @@ def main() -> None:
             elif state == STATE_SELECT:
                 skin_select.draw(screen)
 
+            elif state == STATE_LAN_LOBBY:
+                lan_lobby.draw(screen)
+
             elif state == STATE_PLAYING and session is not None:
-                session.draw(screen, assets, paused)
-                hud.draw(screen, session, paused)
+                try:
+                    session.draw(screen, assets, paused)
+                    hud.draw(screen, session, paused)
+                except Exception as exc:  # noqa: BLE001
+                    logger.exception("Erro no draw da partida: %s", exc)
+                    session.cleanup()
+                    session = None
+                    state = STATE_MENU
                 if countdown > 0.0:
                     n = min(3, max(1, math.ceil(countdown)))
                     screen.blit(countdown_overlay, (0, 0))

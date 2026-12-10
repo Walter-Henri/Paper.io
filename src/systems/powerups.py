@@ -257,11 +257,17 @@ class PowerUpManager:
                bots: Optional[list] = None,
                bot_bomb_callback: Optional[Callable] = None,
                world=None,
-               on_player_collect: Optional[Callable[[str], None]] = None) -> None:
+               on_player_collect: Optional[Callable[[str], None]] = None,
+               collectors: Optional[list] = None,
+               collector_bomb_callback: Optional[Callable] = None) -> None:
         """
         bots                – lista de entidades Bot (para coleta por IA)
-        bot_bomb_callback   – função(bot, cx, cy, radius) chamada quando bot coleta bomba
+        bot_bomb_callback   – função(ent, cx, cy, radius) chamada quando bot coleta bomba
         world               – World para spawn so em area jogavel
+        collectors          – humanos remotos (LAN): ANTES só o jogador local e
+                              os bots coletavam — o remoto passava por cima do
+                              item e nada acontecia (item ficava para sempre).
+        collector_bomb_callback – função(ent, cx, cy, radius) p/ bomba de coletor
         """
 
         # Spawn periodico em lote (mais densidade, sem estourar MAX_ITEMS)
@@ -272,30 +278,34 @@ class PowerUpManager:
                 if not self._try_spawn(world):
                     break
 
-        # Atração magnética (ÍMÃ) para jogador e bots
-        mag_range = 240.0
-        mag_speed = 190.0 * dt
-        if self.magnet_active:
+        # Atração magnética (ÍMÃ) para jogador, bots e coletores remotos.
+        # Antes: o ímã arrastava o item sem checar a arena — o item podia
+        # parar fora do contorno do estado (void), inalcançável para sempre.
+        def _mag_pull(x: float, y: float) -> None:
             for item in self.items:
-                dx = player_x - item.x
-                dy = player_y - item.y
+                dx = x - item.x
+                dy = y - item.y
                 d2 = dx * dx + dy * dy
                 if 1.0 < d2 < mag_range * mag_range:
                     d = math.sqrt(d2)
-                    item.x += (dx / d) * mag_speed
-                    item.y += (dy / d) * mag_speed
+                    nx = item.x + (dx / d) * mag_speed
+                    ny = item.y + (dy / d) * mag_speed
+                    if world is not None and hasattr(world, "is_playable_point"):
+                        if not world.is_playable_point(nx, ny):
+                            continue
+                    item.x, item.y = nx, ny
+        mag_range = 240.0
+        mag_speed = 190.0 * dt
+        if self.magnet_active:
+            _mag_pull(player_x, player_y)
         if bots:
             for bot in bots:
-                if not bot.alive or not getattr(bot, "magnet_active", False):
-                    continue
-                for item in self.items:
-                    dx = bot.x - item.x
-                    dy = bot.y - item.y
-                    d2 = dx * dx + dy * dy
-                    if 1.0 < d2 < mag_range * mag_range:
-                        d = math.sqrt(d2)
-                        item.x += (dx / d) * mag_speed
-                        item.y += (dy / d) * mag_speed
+                if bot.alive and getattr(bot, "magnet_active", False):
+                    _mag_pull(bot.x, bot.y)
+        if collectors:
+            for c in collectors:
+                if c.alive and getattr(c, "magnet_active", False):
+                    _mag_pull(c.x, c.y)
 
         # Coleta pelo jogador (conta so aqui — bots nao entram no painel)
         collected_by_player = []
@@ -336,6 +346,25 @@ class PowerUpManager:
                             self.particles.append(_PUParticle(d))
                         self._apply_to_bot(item.kind, bot, bot_bomb_callback)
                         break   # um item por bot por tick
+
+        # Coleta por humanos remotos (LAN, lado do host): mesmo raio/regra
+        # dos bots, efeito aplicado à própria entidade (bot_effects genérico).
+        if collectors and self.items:
+            for ent in collectors:
+                if not ent.alive:
+                    continue
+                for i, item in enumerate(self.items):
+                    dx = ent.x - item.x
+                    dy = ent.y - item.y
+                    r_sum = ent.radius + item.radius + 4
+                    if dx * dx + dy * dy < r_sum * r_sum:
+                        self.items.pop(i)
+                        for d in item.emit_particles():
+                            self.particles.append(_PUParticle(d))
+                        self._apply_to_entity(
+                            item.kind, ent,
+                            collector_bomb_callback or bot_bomb_callback)
+                        break  # um item por coletor por tick
 
         # Efeitos ativos
         expired = [k for k, e in self.active.items() if not e.update(dt)]
@@ -384,38 +413,45 @@ class PowerUpManager:
                 "t": 0.0,
             })
 
-    def _apply_to_bot(self, kind: str, bot,
-                      bot_bomb_callback: Optional[Callable]) -> None:
-        """Aplica efeito de power-up a um bot."""
-        if not hasattr(bot, "bot_effects"):
-            bot.bot_effects: Dict[str, ActiveEffect] = {}
+    def _apply_to_entity(self, kind: str, ent,
+                         bomb_callback: Optional[Callable] = None) -> None:
+        """Aplica efeito de power-up a um bot ou humano remoto.
+        EAGLE não tem flag na entidade (é efeito de câmera do dono) — só
+        registra a duração, para o snapshot sincronizar o fx."""
+        if not hasattr(ent, "bot_effects") or ent.bot_effects is None:
+            ent.bot_effects = {}
 
         d = POWERUP_DEFS[kind]
         if d["duration"] > 0:
-            if kind in bot.bot_effects:
-                bot.bot_effects[kind].reset()
+            if kind in ent.bot_effects:
+                ent.bot_effects[kind].reset()
             else:
-                bot.bot_effects[kind] = ActiveEffect(kind, d["duration"])
+                ent.bot_effects[kind] = ActiveEffect(kind, d["duration"])
 
-        base_speed = getattr(bot, "base_speed", bot.speed)
+        base_speed = getattr(ent, "base_speed", ent.speed)
         if kind == PU_SPEED and d["duration"] > 0:
-            bot.speed = base_speed * 2.0
+            ent.speed = base_speed * 2.0
         elif kind == PU_SIZE_UP and d["duration"] > 0:
-            bot.size_multiplier = 2.0
+            ent.size_multiplier = 2.0
         elif kind == PU_SHIELD and d["duration"] > 0:
-            bot.shield_active = True
+            ent.shield_active = True
         elif kind == PU_MAGNET and d["duration"] > 0:
-            bot.magnet_active = True
+            ent.magnet_active = True
 
-        if kind == PU_BOMB and bot_bomb_callback:
+        if kind == PU_BOMB and bomb_callback:
             bomb_r = 90.0
-            bot_bomb_callback(bot, bot.x, bot.y, bomb_r)
+            bomb_callback(ent, ent.x, ent.y, bomb_r)
             self.bomb_anims.append({
-                "cx": bot.x, "cy": bot.y,
+                "cx": ent.x, "cy": ent.y,
                 "radius": bomb_r,
                 "color": POWERUP_DEFS[PU_BOMB]["color"],
                 "t": 0.0,
             })
+
+    def _apply_to_bot(self, kind: str, bot,
+                      bot_bomb_callback: Optional[Callable] = None) -> None:
+        """Compat: delega p/ _apply_to_entity."""
+        self._apply_to_entity(kind, bot, bot_bomb_callback)
 
     def update_bot_effects(self, dt: float, bots: list) -> None:
         """Atualiza efeitos temporários dos bots e reverte ao expirar."""

@@ -5,19 +5,15 @@ Responsabilidade:
     Detectar colisões entre a cabeça de cada entidade e os segmentos
     de trilha das demais entidades no mapa.
 
-Regras de eliminação:
-    - Nenhuma entidade (jogador ou bot) morre pela PRÓPRIA trilha.
-      Autocolisão é completamente ignorada para todos.
-    - Uma entidade morre ao tocar a trilha de OUTRA entidade.
-    - O escudo ativo protege o JOGADOR de morrer por trilha alheia.
+Regras de eliminação (Paper.io):
+    - Passar sobre o PRÓPRIO rastro NÃO mata, nem jogador nem bot.
+    - Quem CORTA a trilha alheia mata o DONO da trilha: o par é
+      (killer=cabeça que tocou, victim=dono da trilha). O cortador
+      nunca morre por isso; ele fica com o território da vítima.
+    - Escudo no DONO da trilha protege o dono contra o corte.
 
 Retorna lista de pares (killer, victim) sem duplicatas de vítima.
 Não aplica as mortes diretamente — isso é responsabilidade de game.py.
-
-Correção v1.3.2:
-    Autocolisão removida também para bots (antes era parcialmente
-    mantida via MIN_SELF_TRAIL / SELF_IMMUNITY_POINTS, o que causava
-    eliminação incorreta ao atravessar a própria trilha).
 """
 
 from __future__ import annotations
@@ -67,11 +63,10 @@ def check_collisions(
     Verifica colisões trilha→cabeça entre todas as entidades vivas.
 
     Regras implementadas:
-        1. Autocolisão ignorada para TODOS (jogador e bots).
-           Nenhuma entidade morre ao atravessar a própria trilha.
-        2. Colisão com trilha ALHEIA elimina a entidade colidindo (quem cortou é killer,
-           dono da trilha é victim).
-        3. Escudo ativo protege o jogador (e bots com escudo) de morrer ao tocar trilha.
+        1. Próprio rastro: ignorado para todos — nunca gera morte.
+        2. Trilha ALHEIA: quem corta mata o DONO da trilha
+           (killer=cabeça que tocou, victim=dono da trilha).
+        3. Escudo no dono da trilha protege o dono contra o corte.
     """
     kills: List[Tuple[Entity, Entity]] = []
 
@@ -81,16 +76,12 @@ def check_collisions(
         hx, hy = head.x, head.y
         radius = max(KILL_RADIUS, head.radius + 2)
         radius2 = radius * radius
-        head_shielded = (
-            (head is player_entity and shield_active)
-            or getattr(head, "shield_active", False)
-        )
 
         for trail_owner in entities:
             if not trail_owner.alive or not trail_owner.trail.active:
                 continue
 
-            # REGRA 1: autocolisão ignorada para todos
+            # Ignora o proprio rastro: passar sobre ele nao mata ninguem
             if trail_owner is head:
                 continue
 
@@ -99,12 +90,12 @@ def check_collisions(
             if len(points) < 2:
                 continue
 
-            # Rejeição rápida por AABB da trilha antes de iterar segmentos
+            # Rejeita rapido pela caixa da trilha antes de varrer os segmentos
             if (hx < trail.min_x - radius or hx > trail.max_x + radius
                     or hy < trail.min_y - radius or hy > trail.max_y + radius):
                 continue
 
-            # Verifica cada segmento da trilha alheia
+            # Testa cada segmento da trilha alheia contra a cabeca
             hit = False
             ax, ay = points[0]
             for i in range(1, len(points)):
@@ -117,17 +108,20 @@ def check_collisions(
             if not hit:
                 continue
 
-            # REGRA 2: escudo protege a entidade contra a trilha alheia,
-            # mas a trilha do protegido/atacante não causa morte indevida.
-            if head_shielded:
+            # Escudo no dono da trilha protege o dono contra o corte
+            trail_owner_shielded = (
+                (trail_owner is player_entity and shield_active)
+                or getattr(trail_owner, "shield_active", False)
+            )
+            if trail_owner_shielded:
                 if shield_blocks_out is not None:
-                    shield_blocks_out.append(head)
-                break   # protegido — ignora todos os hits desta iteração
+                    shield_blocks_out.append(trail_owner)
+                continue   # Dono protegido: ignora este corte e testa as outras trilhas
 
             kills.append((head, trail_owner))
-            break   # uma colisão por cabeça é suficiente
+            break   # Uma colisao por cabeca basta neste frame
 
-    # Remove duplicatas de vítimas (cada entidade morre no máximo uma vez)
+    # Remove vitimas duplicadas: cada entidade morre no maximo uma vez por frame
     seen:   set  = set()
     unique: list = []
     for killer, victim in kills:

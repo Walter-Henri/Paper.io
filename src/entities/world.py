@@ -32,11 +32,14 @@ Correções v1.3.16:
 
 from __future__ import annotations
 
+import logging
 import math
 from collections import deque
 from typing import List, Optional, Set, Tuple
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 from src.config.game_config import (
     CELL_SIZE, WORLD_COLS, WORLD_ROWS,
@@ -87,9 +90,12 @@ class World:
         self.outline:    List[Tuple[float, float]] = []
         self._outline_segs: List[Tuple[float, float, float, float, float, float, float, float, float, float, float]] = []
         self._outline_lengths: List[float] = []
-        self._counts:    dict = {}
+        self._counts:    dict = {0: self.total_cells}
         self.version:    int = 0
         self._dirty_bbox: Optional[Tuple[int, int, int, int]] = (0, 0, self.cols - 1, self.rows - 1)
+        # Bbox acumulada p/ rede — separada da de renderização: _sync_render_caches
+        # consome _dirty_bbox no draw, o que apagaria o diff antes do host enviá-lo.
+        self._net_dirty_bbox: Optional[Tuple[int, int, int, int]] = (0, 0, self.cols - 1, self.rows - 1)
         self.last_claimed_cells: Set[Tuple[int, int]] = set()
 
     def _mark_dirty(self, min_x: int, min_y: int, max_x: int, max_y: int) -> None:
@@ -102,6 +108,81 @@ class World:
                 min(ox0, min_x), min(oy0, min_y),
                 max(ox1, max_x), max(oy1, max_y),
             )
+        if self._net_dirty_bbox is None:
+            self._net_dirty_bbox = (min_x, min_y, max_x, max_y)
+        else:
+            ox0, oy0, ox1, oy1 = self._net_dirty_bbox
+            self._net_dirty_bbox = (
+                min(ox0, min_x), min(oy0, min_y),
+                max(ox1, max_x), max(oy1, max_y),
+            )
+
+    def pop_net_dirty_bbox(self):
+        bbox = self._net_dirty_bbox
+        self._net_dirty_bbox = None
+        return bbox
+
+    @staticmethod
+    def _rle_encode_grid(grid_slice) -> list:
+        """RLE por linha (não cruza linha): [[owner, run], ...] — JSON-friendly."""
+        out = []
+        for row in grid_slice:
+            prev = None; run = 0
+            for v in row.tolist():
+                v = int(v)
+                if v == prev:
+                    run += 1
+                else:
+                    if prev is not None:
+                        out.append([prev, run])
+                    prev, run = v, 1
+            if prev is not None:
+                out.append([prev, run])
+        return out
+
+    def grid_patch(self, bbox) -> Optional[dict]:
+        if bbox is None:
+            return None
+        x0, y0, x1, y1 = bbox
+        sl = self._grid_np[y0:y1 + 1, x0:x1 + 1]
+        return {"x0": int(x0), "y0": int(y0), "x1": int(x1), "y1": int(y1),
+                "w": int(x1 - x0 + 1), "h": int(y1 - y0 + 1),
+                "rle": self._rle_encode_grid(sl)}
+
+    def grid_full_patch(self) -> dict:
+        return self.grid_patch((0, 0, self.cols - 1, self.rows - 1))
+
+    def apply_grid_patch(self, patch: dict) -> None:
+        """Aplica patch RLE do host. Atualiza _counts por diferença (não reconta
+        o mundo inteiro) e marca dirty p/ renderização. Não toca _net_dirty."""
+        import numpy as _np
+        x0, y0, w, h = int(patch["x0"]), int(patch["y0"]), int(patch["w"]), int(patch["h"])
+        arr = _np.zeros((h, w), dtype=_np.int16)
+        idx = 0
+        rle = patch["rle"]
+        for ly in range(h):
+            lx = 0
+            while lx < w:
+                owner, run = rle[idx]; idx += 1
+                arr[ly, lx:lx + run] = int(owner)
+                lx += run
+        old = self._grid_np[y0:y0 + h, x0:x0 + w]
+        if _np.array_equal(old, arr):
+            return
+        ovals, ocnts = _np.unique(old, return_counts=True)
+        for ov, cnt in zip(ovals.tolist(), ocnts.tolist()):
+            self._counts[ov] = max(0, self._counts.get(ov, 0) - int(cnt))
+        nvals, ncnts = _np.unique(arr, return_counts=True)
+        for nv, cnt in zip(nvals.tolist(), ncnts.tolist()):
+            self._counts[nv] = self._counts.get(nv, 0) + int(cnt)
+        self._grid_np[y0:y0 + h, x0:x0 + w] = arr
+        # dirty de renderização direto (sem tocar _net_dirty_bbox)
+        self.version += 1
+        if self._dirty_bbox is None:
+            self._dirty_bbox = (x0, y0, x0 + w - 1, y0 + h - 1)
+        else:
+            ox0, oy0, ox1, oy1 = self._dirty_bbox
+            self._dirty_bbox = (min(ox0, x0), min(oy0, y0), max(ox1, x0 + w - 1), max(oy1, y0 + h - 1))
 
     def consume_dirty_bbox(self) -> Optional[Tuple[int, int, int, int]]:
         bbox = self._dirty_bbox
@@ -135,7 +216,9 @@ class World:
         old = int(self._grid_np[cy, cx])
         if old != owner_id:
             self._grid_np[cy, cx] = owner_id
-            self._counts[old]      = self._counts.get(old,      0) - 1
+            # Piso em zero: o contador nunca fica negativo, mesmo se um
+            # caminho pintar uma celula cuja contagem nao foi registrada.
+            self._counts[old]      = max(0, self._counts.get(old,      0) - 1)
             self._counts[owner_id] = self._counts.get(owner_id, 0) + 1
             self._mark_dirty(cx, cy, cx, cy)
 
@@ -202,7 +285,15 @@ class World:
             if far_enough:
                 slide_sign = 0
 
-        if self.is_playable_point(nx, ny) and not self._near_wall(nx, ny, SLIDE_MARGIN_PX):
+        # Checa tambem o ponto medio do passo: o teste so do destino
+        # deixava a entidade atravessar uma fenda nao-jogavel mais fina
+        # que o passo (~3 px) sem deteccao. O raio do corpo continua sem
+        # margem extra — a trilha e desenhada no centro e precisa colar
+        # na borda como no Paper.io original.
+        mx, my = (x + nx) * 0.5, (y + ny) * 0.5
+        if (self.is_playable_point(nx, ny)
+                and self.is_playable_point(mx, my)
+                and not self._near_wall(nx, ny, SLIDE_MARGIN_PX)):
             # Destino livre e com boa folga: movimento normal
             return nx, ny, slide_sign
 
@@ -569,12 +660,18 @@ class World:
             return
         arr, count = polygon_mask_world(self.cols, self.rows, float(self.cell), points)
         if count < 32:
+            # Antes falhava em silencio e o jogo seguia com a mascara do
+            # mapa anterior (ou o retangulo cheio): arena errada sem sinal.
+            logger.warning("apply_arena_polygon: poligono com %d celulas; mascara mantida", count)
             return
         self._play_np = np.ascontiguousarray(arr, dtype=np.uint8)
         self.playable = self._play_np.ravel()
         self.arena_cells = int(count)
         self.has_mask = True
         self.outline = list(points)
+        # Celulas sem dono = arena menos o que ja tem dono.
+        owned = sum(v for k, v in self._counts.items() if k != 0)
+        self._counts[0] = max(0, int(count) - owned)
 
         # Pré-calcula segmentos e comprimentos do contorno (evita alocação por frame)
         segs = []
@@ -594,10 +691,21 @@ class World:
             tx, ty = ex * inv, ey * inv
             n1x, n1y = -ty, tx
             mx, my = ax + ex * 0.5, ay + ey * 0.5
-            if self.is_playable_point(mx + n1x * 12.0, my + n1y * 12.0):
-                ix, iy = n1x, n1y
-            else:
-                ix, iy = -n1x, -n1y
+            # Normal para dentro: testa os DOIS lados a 6 px e a 12 px.
+            # Num istmo fino (< 24 px) os dois lados sao nao-jogaveis a
+            # 12 px e o teste antigo invertia a normal, empurrando a
+            # entidade para fora do contorno. Sem lado jogavel decisivo,
+            # mantem n1 em vez de inverter no escuro.
+            ix, iy = n1x, n1y
+            for _off in (6.0, 12.0):
+                _plus = self.is_playable_point(mx + n1x * _off, my + n1y * _off)
+                _minus = self.is_playable_point(mx - n1x * _off, my - n1y * _off)
+                if _plus and not _minus:
+                    ix, iy = n1x, n1y
+                    break
+                if _minus and not _plus:
+                    ix, iy = -n1x, -n1y
+                    break
             segs.append((ax, ay, ex, ey, len2, seg_len, inv, tx, ty, ix, iy))
         self._outline_segs = segs
         self._outline_lengths = lengths
@@ -684,18 +792,19 @@ class World:
             py = (cy + 0.5) * self.cell
             if self.has_clear_respawn_space(cx, cy, radius) and far_from_others(px, py):
                 return px, py
-        step = max(2, radius)
-        for cy in range(radius, self.rows - radius, step):
-            base = cy * self.cols
-            for cx in range(radius, self.cols - radius, step):
-                if self.grid[base + cx] != 0 or not self.playable[base + cx]:
-                    continue
-                if not self.has_clear_respawn_space(cx, cy, radius):
-                    continue
-                px = (cx + 0.5) * self.cell
-                py = (cy + 0.5) * self.cell
-                if far_from_others(px, py):
-                    return px, py
+        # Varredura completa das celulas vazias e jogaveis (numpy): o
+        # lattice antigo (passo 4) perdia bolsos pequenos fora da grade e
+        # o jogo declarava "sem espaco" havendo espaco livre real. A lista
+        # de candidatas so tem celulas vazias, entao o custo e baixo
+        # justamente quando o mapa esta lotado — o caso que importa.
+        ys, xs = np.nonzero((self._play_np == 1) & (self._grid_np == 0))
+        for cy, cx in zip(ys.tolist(), xs.tolist()):
+            if not self.has_clear_respawn_space(cx, cy, radius):
+                continue
+            px = (cx + 0.5) * self.cell
+            py = (cy + 0.5) * self.cell
+            if far_from_others(px, py):
+                return px, py
         return None
 
     def clear_owner(self, owner_id: int) -> None:
@@ -777,10 +886,23 @@ class World:
                     continue
                 for ddx, ddy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     nxt = (cx + ddx, cy + ddy)
-                    if nxt not in seen:
-                        seen.add(nxt)
-                        parent[nxt] = (cx, cy)
-                        queue.append((nxt[0], nxt[1], dist + 1))
+                    if nxt in seen:
+                        continue
+                    # A ponte so atravessa celula jogavel sem dono ou
+                    # propria: atravessar terra inimiga pintava um
+                    # corredor de ate 32 celulas por dentro dela quando
+                    # a base era roubada entre sair e voltar com a trilha.
+                    nx, ny = nxt
+                    if not self.in_bounds_cell(nx, ny):
+                        continue
+                    if not self._play_np[ny, nx]:
+                        continue
+                    _own = int(self._grid_np[ny, nx])
+                    if _own != 0 and _own != owner_id:
+                        continue
+                    seen.add(nxt)
+                    parent[nxt] = (cx, cy)
+                    queue.append((nxt[0], nxt[1], dist + 1))
             if found is None:
                 continue
             # Rasteriza o caminho inteiro ate o territorio (conexao solida)
@@ -788,46 +910,6 @@ class World:
             while cur is not None:
                 barrier.add(cur)
                 cur = parent.get(cur)
-
-    def _reachable_local(self, wall: bytearray,
-                          min_x: int, min_y: int,
-                          max_x: int, max_y: int,
-                          seen: bytearray | None = None) -> bytearray:
-        cols = self.cols
-        if seen is None:
-            seen = self._buf_a
-        # Zera apenas a janela do bounding box
-        for cy in range(min_y, max_y + 1):
-            base = cy * cols
-            seen[base + min_x:base + max_x + 1] = b"\x00" * (max_x - min_x + 1)
-        queue: deque = deque()
-
-        def push(cx: int, cy: int) -> None:
-            if cx < min_x or cy < min_y or cx > max_x or cy > max_y:
-                return
-            i = cy * cols + cx
-            if wall[i] or seen[i]:
-                return
-            seen[i] = 1
-            queue.append((cx, cy))
-
-        for cx in range(min_x, max_x + 1):
-            push(cx, min_y); push(cx, max_y)
-        for cy in range(min_y, max_y + 1):
-            push(min_x, cy); push(max_x, cy)
-        for cy in range(min_y, max_y + 1):
-            base = cy * cols
-            row  = self.playable
-            for cx in range(min_x, max_x + 1):
-                i = base + cx
-                if not row[i] and not wall[i] and not seen[i]:
-                    seen[i] = 1
-                    queue.append((cx, cy))
-        while queue:
-            cx, cy = queue.popleft()
-            push(cx + 1, cy); push(cx - 1, cy)
-            push(cx, cy + 1); push(cx, cy - 1)
-        return seen
 
     def claim_enclosed_area(self, trail_points: List[Tuple[float, float]],
                              owner_id: int) -> int:
@@ -895,7 +977,7 @@ class World:
             old_vals = grid_slice[apply_mask]
             vals, cnts = np.unique(old_vals, return_counts=True)
             for ov, cnt in zip(vals.tolist(), cnts.tolist()):
-                self._counts[ov] = self._counts.get(ov, 0) - cnt
+                self._counts[ov] = max(0, self._counts.get(ov, 0) - cnt)
             self._counts[owner_id] = self._counts.get(owner_id, 0) + claimed
             grid_slice[apply_mask] = owner_id
             self._mark_dirty(min_x, min_y, max_x, max_y)
@@ -916,7 +998,7 @@ class World:
                 old_vals = h_slice[enclosed]
                 vals, cnts = np.unique(old_vals, return_counts=True)
                 for ov, cnt in zip(vals.tolist(), cnts.tolist()):
-                    self._counts[ov] = self._counts.get(ov, 0) - cnt
+                    self._counts[ov] = max(0, self._counts.get(ov, 0) - cnt)
                 self._counts[owner_id] = self._counts.get(owner_id, 0) + extra
                 h_slice[enclosed] = owner_id
                 self._mark_dirty(hx0, hy0, hx0 + hw - 1, hy0 + hh - 1)

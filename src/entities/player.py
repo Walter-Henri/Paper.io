@@ -37,6 +37,7 @@ class Entity:
         self.secondary = secondary or tuple(max(0, c - 50) for c in color)
         self.accent    = accent    or (255, 255, 255)
         self.speed     = speed
+        self.base_speed = speed  # p/ reverter o efeito TURBO (SPEED)
         self.name      = name or f"P{self.id}"
         self.alive     = True
         self.direction = DIR_RIGHT
@@ -51,6 +52,11 @@ class Entity:
         self.slide_sign   = 0
         self.permanent_out = False
         self.lives = STARTING_LIVES
+        self.kind: str = "human"  # "human" | "bot" — interface única p/ HUD/rede/resumo
+        self.death_reason: Optional[str] = None  # trail_cut|captured|no_space|disconnect
+        self.last_killer_id: Optional[int] = None
+        self.last_killer_name: str = ""
+        self.deaths: int = 0
         self.size_multiplier: float = 1.0
         self.shield_active: bool = False
         self.magnet_active: bool = False
@@ -58,6 +64,8 @@ class Entity:
         self._glow_cache: dict[int, pygame.Surface] = {}
         self._tag_surf: Optional[pygame.Surface] = None
         self._tag_name: str = ""
+        self.last_net_seq: int = -1
+        self.last_net_ts: float = 0.0
 
     def update_visual(self, dt: float) -> None:
         target = float(self.radius)
@@ -134,8 +142,29 @@ class Entity:
 
         return 0
 
+    @property
+    def is_human(self) -> bool:
+        return self.kind == "human"
+
+    @property
+    def is_bot(self) -> bool:
+        return self.kind == "bot"
+
+    def to_summary(self) -> dict:
+        return {"id": self.id, "name": self.name, "kind": self.kind,
+                "alive": self.alive, "permanent_out": self.permanent_out,
+                "score": round(self.score_percent, 1), "kills": self.kills,
+                "lives": self.lives, "deaths": self.deaths,
+                "death_reason": self.death_reason, "killer": self.last_killer_name}
+
     # Morte
-    def kill(self) -> None:
+    def kill(self, killer=None, reason: Optional[str] = None) -> None:
+        if killer is not None:
+            self.last_killer_id = getattr(killer, "id", None)
+            self.last_killer_name = getattr(killer, "name", "") or ""
+        if reason:
+            self.death_reason = reason
+        self.deaths += 1
         self.alive        = False
         self.trail.clear()
         self.trail.active = False
@@ -145,6 +174,13 @@ class Entity:
         self.size_multiplier = 1.0
         self.shield_active   = False
         self.magnet_active   = False
+        # Efeitos de power-up morrem com a entidade: antes o humano remoto
+        # morto mantinha bot_effects e speed dobrada, e o cliente exibia
+        # escudo/tamanho/ima que o host nao tinha mais.
+        _effs = getattr(self, "bot_effects", None)
+        if _effs is not None:
+            _effs.clear()
+        self.speed = self.base_speed
         self._vis_radius     = float(PLAYER_RADIUS)
         if self.lives > 0:
             self.lives -= 1
@@ -277,20 +313,35 @@ class Player(Entity):
             secondary=skin["secondary"],
             accent=skin["accent"],
         )
+        self.kind      = "human"
         self.skin_id   = skin["id"]
         self.skin_name = skin["name"]
         self._buffered_dir: Optional[Tuple[int, int]] = None
+        self._buffered_key: Optional[int] = None
+        # Tecla do ultimo toque de direcao: enquanto ela estiver segurada,
+        # ela manda sobre qualquer outra tecla segurada.
+        self._override_key: Optional[int] = None
 
     def handle_keydown(self, key: int) -> None:
         d = self._KEY_DIR_MAP.get(key)
         if d is not None:
             self._buffered_dir = d
+            self._buffered_key = key
 
     def handle_input(self, keys) -> None:
         if self._buffered_dir is not None:
             self.set_direction(*self._buffered_dir)
+            self._override_key = self._buffered_key
             self._buffered_dir = None
+            self._buffered_key = None
             return
+        # Segurando DIREITA e tocando CIMA: antes o toque durava 1 frame e
+        # a tecla segurada voltava a mandar no frame seguinte. Agora a
+        # direcao do toque vale enquanto a tecla dela estiver pressionada.
+        if self._override_key is not None:
+            if keys[self._override_key]:
+                return
+            self._override_key = None
         if   keys[pygame.K_UP]    or keys[pygame.K_w]: self.set_direction(*DIR_UP)
         elif keys[pygame.K_DOWN]  or keys[pygame.K_s]: self.set_direction(*DIR_DOWN)
         elif keys[pygame.K_LEFT]  or keys[pygame.K_a]: self.set_direction(*DIR_LEFT)

@@ -213,7 +213,20 @@ def compute_claim_mask(
     wall[owner != 0] = 1
 
     reach = flood_exterior_local(wall)
-    by_flood = (playable != 0) & (reach == 0) & (owner == 0)
+    # A parede espessada evita vazamento diagonal do flood, mas o halo
+    # (espessamento) FORA do loop nao e trilha nem interior: o flood o
+    # marcava como inalcançavel e todo claim ganhava ~2 celulas extras
+    # por celula de trilha. Halo com vizinho do exterior e fora do loop
+    # e sai do claim; halo dentro do loop e area fechada e fica.
+    halo = (barrier != 0) & (barrier_local == 0)
+    ext = reach != 0
+    ext_dil = np.zeros_like(ext)
+    ext_dil[1:, :] |= ext[:-1, :]
+    ext_dil[:-1, :] |= ext[1:, :]
+    ext_dil[:, 1:] |= ext[:, :-1]
+    ext_dil[:, :-1] |= ext[:, 1:]
+    outside_halo = halo & ext_dil
+    by_flood = (playable != 0) & (reach == 0) & (owner == 0) & ~outside_halo
 
     # Scanline so como reforco em loops auto-fechados (sem territorio no bbox)
     has_own = bool(owner.any())
@@ -231,8 +244,11 @@ def compute_claim_mask(
     claim = np.zeros_like(playable)
     claim[fill_mask] = 1
 
-    # Trilha SEMPRE vira do dono (conexao com territorio antigo)
-    trail_mask = (barrier != 0) & (playable != 0) & (owner == 0)
+    # Trilha SEMPRE vira do dono (conexao com territorio antigo).
+    # Pinta a trilha FINA (barrier_local): a barreira espessada existe
+    # so como parede do flood (evita vazamento diagonal). Pintar a faixa
+    # espessada dava ~2 celulas extras por celula de trilha em todo claim.
+    trail_mask = (barrier_local != 0) & (playable != 0) & (owner == 0)
     claim[trail_mask] = 1
 
     # Fecha buracos internos (ate 4 passagens)

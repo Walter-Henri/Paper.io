@@ -28,7 +28,7 @@ from src.config.difficulty import DEFAULT_DIFFICULTY, DifficultyProfile, get_pro
 from src.config.game_config import (
     AI_DANGER_RANGE, AI_HUNT_RANGE,
     BOT_SPEED_BASE, CELL_SIZE,
-    DIRECTIONS, PLAYER_RADIUS, SCREEN_HEIGHT, SCREEN_WIDTH, TRAIL_WIDTH,
+    DIRECTIONS, SCREEN_HEIGHT, SCREEN_WIDTH, TRAIL_WIDTH,
 )
 from src.entities.player import Entity
 from src.systems.sprite_manager import sprite_manager
@@ -93,6 +93,7 @@ class Bot(Entity):
             secondary=skin["secondary"],
             accent=skin["accent"],
         )
+        self.kind = "bot"
         self.base_speed = speed
 
         # Valor numérico legado (usado em alguns cálculos internos)
@@ -105,11 +106,6 @@ class Bot(Entity):
         self._stuck_timer    = 0.0
         self._pu_target: Optional[Any] = None
         self.bot_effects: dict = {}     # efeitos de power-up ativos
-
-    def kill(self) -> None:
-        super().kill()
-        self.bot_effects.clear()
-        self.speed = self.base_speed
 
     #
     # Propriedade de perfil
@@ -190,7 +186,7 @@ class Bot(Entity):
 
         # Prioridade 4: Intercept
         if random.random() < self._profile.intercept_prob:
-            pt = self._find_intercept(entities)
+            pt = self._find_intercept(world, entities)
             if pt is not None:
                 self.state = "intercept"
                 self._steer_to(*pt)
@@ -237,7 +233,9 @@ class Bot(Entity):
         if best:
             self.set_direction(*best)
         else:
-            self._strategic_turn(world)
+            # Sem raio reto ate casa (mapa concavo): vira preferindo o
+            # proprio territorio, nunca expandindo com a trilha exposta.
+            self._strategic_turn(world, prefer_own=True)
 
     def _do_evade(self, world, entities: List[Entity]) -> None:
         """
@@ -247,7 +245,9 @@ class Bot(Entity):
         casa. Se as duas forem compatíveis, prioriza o retorno ao território.
         """
         threat_dir = self._threat_direction(entities)
-        home_dir   = self._best_direction_toward_own(world, lookahead=12)
+        # Mesmo alcance do retorno: casa a 150-336 px precisa ser vista
+        # justamente quando a trilha esta ameacada.
+        home_dir   = self._best_direction_toward_own(world, lookahead=28)
         if home_dir and threat_dir:
             if home_dir != (-threat_dir[0], -threat_dir[1]):
                 self.set_direction(*home_dir)
@@ -345,7 +345,7 @@ class Bot(Entity):
         return best_pt
 
     def _find_intercept(
-        self, entities: List[Entity]
+        self, world, entities: List[Entity]
     ) -> Optional[Tuple[float, float]]:
         """
         Prevê a posição futura de um inimigo e mira à frente dele.
@@ -369,10 +369,13 @@ class Bot(Entity):
                 continue
             if len(e.trail.points) < 10:
                 continue
-            # Posição prevista
+            # Posição prevista; se cair fora do mapa (inimigo rumo a borda),
+            # mira na posicao atual dele em vez de guiar o bot para a parede.
             step_dist = e.speed * self._profile.think_interval * look
             pred_x    = e.x + e.direction[0] * step_dist
             pred_y    = e.y + e.direction[1] * step_dist
+            if world is not None and not world.is_playable_point(pred_x, pred_y):
+                pred_x, pred_y = e.x, e.y
             dist      = math.hypot(pred_x - self.x, pred_y - self.y)
             if dist > hunt_range:
                 continue
@@ -466,11 +469,15 @@ class Bot(Entity):
         dx, dy   = tx - self.x, ty - self.y
         length   = math.hypot(dx, dy) or 1.0
         nx, ny   = dx / length, dy / length
-        candidates = list(DIRECTIONS)
+        # Exclui a reversao de 180 graus: voltar sobre a propria trilha
+        # gera poligono de claim degenerado ao fechar o loop. O bot chega
+        # ao alvo com dois giros de 90 graus nas proximas avaliacoes.
+        rev = (-self.direction[0], -self.direction[1])
+        candidates = [d for d in DIRECTIONS if d != rev]
         best_dir = max(candidates, key=lambda d: d[0] * nx + d[1] * ny)
         self.set_direction(*best_dir)
 
-    def _strategic_turn(self, world) -> None:
+    def _strategic_turn(self, world, prefer_own: bool = False) -> None:
         """
         Avalia cada direção candidata por uma função de pontuação multi-critério.
 
@@ -480,9 +487,13 @@ class Bot(Entity):
             3. Células próprias (-0.1 / step, evita entrar no próprio território)
             4. Proximidade de borda (-0.6, penalidade de risco)
             5. Ruído aleatório leve (evita comportamento determinístico)
+        Com prefer_own=True (retorno à base) o sentido inverte: célula
+        própria vale +0.5 / step e célula sem dono -0.1 / step, para o bot
+        voltar para casa em vez de continuar expandindo com a trilha exposta.
 
         Parâmetros:
             world — instância de World para consulta de ownership
+            prefer_own — True quando o bot precisa voltar ao próprio território
         """
         candidates = list(DIRECTIONS)
         scored = []
@@ -491,19 +502,22 @@ class Bot(Entity):
             px, py = self.x, self.y
             blocked = False
             for step in range(1, 7):
-                px += d[0] * CELL_SIZE * step
-                py += d[1] * CELL_SIZE * step
+                # Amostra uniforme: 6 px por passo (6, 12, 18, 24, 30, 36).
+                # Antes o passo era multiplicado pelo indice (6, 18, 36, 60,
+                # 90, 126 px) e uma parede a 24 px caia entre duas amostras.
+                px += d[0] * CELL_SIZE
+                py += d[1] * CELL_SIZE
                 if not world.is_playable_point(px, py):
                     score -= 0.70 / step
                     blocked = True
                     break
                 owner = world.get_owner(px, py)
                 if owner == 0:
-                    score += 0.50 / step
+                    score += (-0.10 if prefer_own else 0.50) / step
                 elif owner != self.id:
                     score += 0.30 / step
                 else:
-                    score -= 0.10 / step
+                    score += (0.50 if prefer_own else -0.10) / step
             if blocked and score < 0.0:
                 score -= 0.25
             scored.append((score, d))
@@ -557,14 +571,18 @@ class Bot(Entity):
             ( self.direction[1], -self.direction[0]),
         ]
         random.shuffle(perp)
-        for d in perp:
-            px = self.x + d[0] * 30
-            py = self.y + d[1] * 30
-            if world.is_playable_point(px, py):
-                self.set_direction(*d)
-                return
-        candidates = list(DIRECTIONS)
-        self.set_direction(*random.choice(candidates))
+        # Perto de um canto, o ponto a 30 px pode ser parede com espaco
+        # livre a 12 px: testa curto antes de testar longo.
+        for dist in (12, 30):
+            for d in perp:
+                px = self.x + d[0] * dist
+                py = self.y + d[1] * dist
+                if world.is_playable_point(px, py):
+                    self.set_direction(*d)
+                    return
+        # Ultimo recurso: uma das perpendiculares, nunca a direcao atual
+        # (continuar empurrando a parede) nem a reversao.
+        self.set_direction(*random.choice(perp))
         logger.debug("Bot '%s' anti-stuck ativado.", self.name)
 
     #

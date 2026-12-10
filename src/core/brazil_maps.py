@@ -34,13 +34,77 @@ def _load_outlines() -> dict[str, List[Point]]:
 
 STATES: dict[str, List[Point]] = _load_outlines()
 
+# Área geográfica (shoelace sobre lon/lat, lon corrigida por cos(lat média)).
+# Calculada de assets/data/state_outlines.json — ver scripts/compute_state_order.py.
+# NÃO usar a área após project_polygon(): cada estado é escalado para caber
+# no mundo 764x764, então um estado compacto (ex. DF) preenche ~305k células
+# e um estado longo/fino (ex. PE) só ~112k — a ordem por "arena ajustada"
+# inverte o tamanho real. A ordem abaixo é pela área geográfica real.
+# DF=0.4646 ... Amazonas=127.7958 (unidades lon*lat corrigidas).
+STATE_AREAS: dict[str, float] = {
+    "Distrito Federal": 0.4646,
+    "Sergipe": 1.7809,
+    "Alagoas": 2.2626,
+    "Rio de Janeiro": 3.5325,
+    "Espírito Santo": 3.7436,
+    "Rio Grande do Norte": 4.2823,
+    "Paraíba": 4.586,
+    "Santa Catarina": 7.6984,
+    "Pernambuco": 7.9678,
+    "Amapá": 11.6072,
+    "Ceará": 12.1063,
+    "Acre": 12.4121,
+    "Paraná": 16.1653,
+    "Roraima": 18.2461,
+    "Rondônia": 19.3145,
+    "São Paulo": 20.1102,
+    "Piauí": 20.4511,
+    "Rio Grande do Sul": 21.6796,
+    "Tocantins": 22.614,
+    "Maranhão": 26.8869,
+    "Goiás": 27.5722,
+    "Mato Grosso do Sul": 28.9257,
+    "Bahia": 45.7718,
+    "Minas Gerais": 47.5449,
+    "Mato Grosso": 73.5362,
+    "Pará": 101.9732,
+    "Amazonas": 127.7958,
+}
+
 STATE_ORDER: List[str] = [
-    "São Paulo", "Rio de Janeiro", "Minas Gerais", "Bahia", "Rio Grande do Sul",
-    "Paraná", "Santa Catarina", "Pernambuco", "Ceará", "Goiás",
-    "Pará", "Maranhão", "Amazonas", "Mato Grosso", "Mato Grosso do Sul",
-    "Rio Grande do Norte", "Paraíba", "Espírito Santo", "Piauí", "Alagoas",
-    "Rondônia", "Tocantins", "Sergipe", "Amapá", "Roraima", "Acre", "Distrito Federal",
+    "Distrito Federal",
+    "Sergipe",
+    "Alagoas",
+    "Rio de Janeiro",
+    "Espírito Santo",
+    "Rio Grande do Norte",
+    "Paraíba",
+    "Santa Catarina",
+    "Pernambuco",
+    "Amapá",
+    "Ceará",
+    "Acre",
+    "Paraná",
+    "Roraima",
+    "Rondônia",
+    "São Paulo",
+    "Piauí",
+    "Rio Grande do Sul",
+    "Tocantins",
+    "Maranhão",
+    "Goiás",
+    "Mato Grosso do Sul",
+    "Bahia",
+    "Minas Gerais",
+    "Mato Grosso",
+    "Pará",
+    "Amazonas",
 ]
+
+# Ordem canônica = sorted(STATE_AREAS) — STATE_ORDER já está nessa ordem.
+# Qualquer divergência futura é erro de edição, não de cálculo.
+assert STATE_ORDER == sorted(STATE_AREAS, key=STATE_AREAS.get), "STATE_ORDER fora da ordem de área"
+assert len(STATE_ORDER) == 27 and len(set(STATE_ORDER)) == 27
 
 
 def get_state_polygon(name: str) -> List[Point]:

@@ -8,7 +8,7 @@ SCREEN_WIDTH  = 1280
 SCREEN_HEIGHT = 720
 FPS           = 60
 WINDOW_TITLE  = "PAPERWORLD"
-GAME_VERSION  = "1.4.2"
+GAME_VERSION  = "1.4.4"
 
 # Mundo: area = 75% de 882x882 ( -25% area ). Escala linear = sqrt(0.75).
 CELL_SIZE    = 6
@@ -45,7 +45,20 @@ STARTING_LIVES = 4
 
 # Bots
 BOT_SPEED_BASE  = 125.0
-NUM_BOTS        = 8
+NUM_BOTS        = 8  # solo: 8 bots. Em LAN o nº é derivado do formato (ver abaixo).
+
+# Formatos multiplayer — FFA (cada um por si, sem times) em todos eles.
+# total = nº máximo de participantes (humanos + bots). Modular: basta
+# acrescentar uma entrada aqui; spawns, colisões e vitória usam total_slots.
+MATCH_FORMATS = {
+    "1v1": {"label": "1 vs 1", "total": 2},
+    "2v2": {"label": "2 vs 2", "total": 4},
+    "4v4": {"label": "4 vs 4", "total": 8},
+}
+MATCH_FORMAT_KEYS = list(MATCH_FORMATS)
+DEFAULT_MATCH_FORMAT = "1v1"
+MAX_LAN_PLAYERS = 8
+WIN_PERCENT = 99.5
 AI_THINK_MIN    = 0.18
 AI_THINK_MAX    = 0.45
 AI_HUNT_RANGE   = 160.0
