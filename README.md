@@ -1,6 +1,6 @@
 # 🌍 PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.4.4-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.4.5-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
@@ -38,7 +38,7 @@
 - 🧲 **6 Power-ups:** `EXPANSÃO`, `TURBO`, `BOMBA`, `ESCUDO`, `VISÃO` e o novo **`ÍMÃ`** — atrai itens próximos (240 px) e amplia o limiar de fechamento rápido de trilha em 1,6×.
 - 🌐 **Multiplayer (LAN):** até **8 jogadores simultâneos** em rede local, formatos **1v1 (2), 2v2 (4) e 4v4 (8)**, todos contra todos (FFA, sem times), com host autoritativo e sincronização da grade de território em tempo real.
 - 🗺️ **Campanha solo em 27 níveis:** mapas dos estados em ordem crescente de área geográfica real (1 Distrito Federal → 27 Amazonas), com tela de vitória e "Próximo Nível".
-- 🎨 **Temas de Interface:** Tema Padrão (padrão inicial, sem sprites de fundo), Tema Atual e Tema Natalino (backgrounds natalinos com neve), em Configurações → Configurações de Interface.
+- 🎨 **Temas de Interface:** Tema Padrão (padrão inicial, sem sprites de fundo), Arte (mapa do Brasil em papel), Arte (GIF) (a mesma arte animada) e Tema Natalino (backgrounds natalinos com neve), em Configurações → Configurações de Interface.
 
 ---
 
@@ -194,7 +194,7 @@ paperworlds/
 │   └── data/
 │       └── sprites.json      # Mapeamento de chaves → caminhos de sprites
 │
-├── tests/                    # 153 testes (pytest)
+├── tests/                    # 165 testes (pytest)
 │   ├── run_tests.py
 │   ├── test_world.py
 │   ├── test_collision.py
@@ -209,7 +209,8 @@ paperworlds/
 │   ├── test_map_order.py         # ordem dos estados por área real
 │   ├── test_stability_formats.py # formatos 1v1/2v2/4v4
 │   ├── test_powerups_lan.py      # coletáveis no multiplayer
-│   └── test_interface_theme.py   # Tema Padrão / Tema Atual / Tema Natalino
+│   ├── test_interface_theme.py   # Tema Padrão / Arte / Arte (GIF) / Tema Natalino
+│   └── test_arte_gif_theme.py      # Arte (GIF): registro, animação, fallback
 │
 └── docs/
     ├── ARQUITETURA.md        # Fluxo da partida, estados e estrutura de dados
@@ -294,8 +295,8 @@ A pasta `docs/diagramas/` contém a documentação técnica atomizada, com diagr
 - **Território:** claim pinta a trilha fina (sem faixa extra), flood exclui o halo externo, ponte de claim não atravessa terra inimiga, respawn encontra bolsos pequenos, claim rápido não é mais descartado.
 - **IA/bots:** amostragem uniforme, retorno preferindo o próprio território, evade com lookahead 28, sem reversão de 180°, intercept validado e anti-stuck corrigido. Jogador: toque de direção vence a tecla segurada; tecla vale no countdown.
 - **Mapas e progressão:** 27 estados em ordem crescente de área geográfica real (1 DF → 27 Amazonas); campanha começa no nível 1; vitória no 27 encerra a campanha.
-- **Temas de interface:** Tema Padrão (padrão), Tema Atual e Tema Natalino, com persistência em `save.json`.
-- **Verificação:** **153 testes passando** (`pytest`), `pyflakes` limpo, boot headless de 6 s sem crash. Detalhes em [AUDITORIA_CORRECAO.md](AUDITORIA_CORRECAO.md).
+- **Temas de interface:** Tema Padrão (padrão), Arte (mapa do Brasil em papel, JPG estático), Arte (GIF) (a mesma arte animada, 49 frames) e Tema Natalino, com persistência em `save.json`.
+- **Verificação:** **165 testes passando** (`pytest`), `pyflakes` limpo, boot headless de 6 s sem crash. Detalhes em [AUDITORIA_CORRECAO.md](AUDITORIA_CORRECAO.md).
 
 ### **v1.3.41** (2026-12-01)
 - **Renderização:** Overlay do mundo e Eagle View migrados para superfícies 32-bit com `surfarray.blit_array`, atualizando apenas o `dirty_bbox` modificado. Ganho de **3,0×** no tempo total de frame e **8,9×** na média de `update()`.

@@ -1,4 +1,4 @@
-# Arquitetura — PAPERWORLDS 1.4.4
+# Arquitetura — PAPERWORLDS 1.4.5
 
 O programa é um loop único no processo principal. A única thread extra é a de conquista grande (`_ClaimTask`), e o resultado só entra no grid no começo do próximo `update`.
 
@@ -100,7 +100,7 @@ Host autoritativo (`src/network/lan.py`, `src/ui/lan_lobby.py`): formatos FFA se
 
 ## Temas de interface
 
-Configurações → Configurações de Interface: **Tema Padrão** (padrão inicial, sem sprites de background), **Tema Atual** (com `bg.menu`) e **Tema Natalino** (backgrounds natalinos no menu, seleção de skin, vitória e game over, com neve caindo e paleta natalina). Escolha salva em `save.json` (`interface_theme`).
+Configurações → Configurações de Interface: **Tema Padrão** (padrão inicial, sem sprites de background), **Arte - mapa do Brasil em papel, arte única** (com `bg.menu`, JPG estático), **Arte (GIF) - mapa do Brasil em papel, arte única** (a mesma arte em GIF animado, `bg.menu_gif`, 49 frames) e **Tema Natalino** (backgrounds natalinos no menu, seleção de skin, vitória e game over, com neve caindo e paleta natalina). Escolha salva em `save.json` (`interface_theme`).
 
 ## Arquivos por responsabilidade
 

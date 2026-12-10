@@ -1,6 +1,6 @@
 # PAPERWORLDS — Documentação
 
-**Versão:** 1.4.4 (`VERSION` e `GAME_VERSION`)
+**Versão:** 1.4.5 (`VERSION` e `GAME_VERSION`)
 
 Índice: [README.md](README.md) · [CHANGELOG.md](CHANGELOG.md) · [docs/ARQUITETURA.md](docs/ARQUITETURA.md) · [docs/BIBLIOTECAS.md](docs/BIBLIOTECAS.md) · [docs/ESQUEMA.md](docs/ESQUEMA.md) · [docs/DIAGRAMAS.md](docs/DIAGRAMAS.md)
 
@@ -57,7 +57,7 @@ Até **8 jogadores simultâneos** em rede local, todos contra todos (FFA, sem ti
 ## Campanha solo e temas
 
 - **Campanha:** 27 níveis em ordem crescente de área geográfica real dos estados (1 Distrito Federal → 27 Amazonas). A campanha começa no nível 1; vencer mostra a tela de vitória com `Próximo Nível`; vencer o nível 27 encerra a campanha.
-- **Temas de interface:** Configurações → `Configurações de Interface`: `Tema Padrão` (padrão inicial, sem sprites de fundo), `Tema Atual` (com `bg.menu`) ou `Tema Natalino` (backgrounds natalinos no menu, seleção de skin, vitória e game over, com neve caindo e paleta natalina). A escolha é salva em `save.json` (`interface_theme`) e persiste entre telas e partidas. O botão Background, a partir do Natalino, volta para Padrão.
+- **Temas de interface:** Configurações → `Configurações de Interface`: `Tema Padrão` (padrão inicial, sem sprites de fundo), `Arte - mapa do Brasil em papel, arte única` (com `bg.menu`, JPG estático), `Arte (GIF) - mapa do Brasil em papel, arte única` (a mesma arte em GIF animado, `bg.menu_gif`, 49 frames) ou `Tema Natalino` (backgrounds natalinos no menu, seleção de skin, vitória e game over, com neve caindo e paleta natalina). A escolha é salva em `save.json` (`interface_theme`) e persiste entre telas e partidas. O botão Background, a partir do Natalino, volta para Padrão.
 
 ## Menus e Fluxo de Telas
 

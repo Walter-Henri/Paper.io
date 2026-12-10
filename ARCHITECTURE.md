@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — TerritórIO: Edição Brasil
 
 Documentação da arquitetura modular do projeto.  
-**Versão:** `1.4.4` &nbsp;|&nbsp; [Histórico de alterações →](CHANGELOG.md)
+**Versão:** `1.4.5` &nbsp;|&nbsp; [Histórico de alterações →](CHANGELOG.md)
 
 ---
 
@@ -83,7 +83,8 @@ territorIO/
     ├── test_powerups_lan.py       ← Coletáveis no multiplayer
     ├── test_map_order.py          ← Ordem dos mapas por área
     ├── test_level_progression.py  ← Progressão 1 → 27
-    ├── test_interface_theme.py    ← Tema Padrão / Tema Atual / Tema Natalino
+    ├── test_interface_theme.py    ← Tema Padrão / Arte / Arte (GIF) / Tema Natalino
+    ├── test_arte_gif_theme.py       ← Arte (GIF): registro, animação, fallback
     ├── test_christmas_theme.py    ← Tema Natalino: registro, persistência, assets
     ├── test_lan_color_selection.py ← Seleção exclusiva de cores no lobby LAN
     ├── test_menu_defects.py       ← Defeitos visuais do Tema Padrão
@@ -267,7 +268,8 @@ Configurações → Configurações de Interface, com persistência em `save.jso
 | Tema | Comportamento |
 |------|---------------|
 | `padrao` — Tema Padrão | Padrão inicial, sem sprites de background; fundo procedural com grade e partículas |
-| `atual` — Tema Atual | Com `bg.menu` (imagem `menu_paperworlds.jpg`) |
+| `atual` — Arte - mapa do Brasil em papel, arte única | Com `bg.menu` (imagem `menu_paperworlds.jpg`, estática) |
+| `arte_gif` — Arte (GIF) - mapa do Brasil em papel, arte única | A mesma arte em GIF animado (`bg.menu_gif` → `menu_paperworlds.gif`, 49 frames, único background animado do jogo), via `get_animated()`; se o GIF faltar, o menu cai no JPG estático sem crash |
 | `natalino` — Tema Natalino | Backgrounds recuperados da versão antiga (`bg.menu_natal`, `bg.select`, `bg.gameover`, `bg.victory` — `interface_natal.png`, `selecao_natal.jpeg`, `vitoria_natal.jpeg`, `eliminado_natal.jpeg`), neve caindo (`draw_snow`, 45 flocos) e paleta natalina; `bg.game` (`fundo_natal.jpeg`) está registrado, mas a arena continua procedural — nenhum código desenha fundo nela |
 
 O botão Background (`toggle_bg()`): de Natalino volta para Padrão; de Padrão vai para Atual. Sem o asset natalino, o menu cai no fundo procedural, sem crash. Skins natalinas não existem como arquivos (só `path: null` no `sprites.json` antigo); o tema cobre backgrounds, neve e paleta, não skins.
@@ -442,7 +444,7 @@ python main.py --debug
 # Testes (sem pytest)
 python tests/run_tests.py
 
-# Testes completos (com pytest) — 153 passed
+# Testes completos (com pytest) — 165 passed
 pip install pytest && python -m pytest tests/ -v
 ```
 

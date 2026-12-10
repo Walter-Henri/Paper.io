@@ -1,5 +1,13 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.4.5 (2026-12-10)
+
+### Tema Arte (GIF) e renomeação do tema Atual
+- Quarta opção em Configurações → Configurações de Interface: **Arte (GIF) - mapa do Brasil em papel, arte única** — a mesma arte do tema Atual, em GIF animado (`bg.menu_gif` → `menu_paperworlds.gif`, 49 frames); o tema Atual continua com o JPG estático (`bg.menu`). Se o GIF faltar, o menu cai no JPG estático sem crash.
+- Renomeação: "Tema Atual" passa a **Arte - mapa do Brasil em papel, arte única** (a chave `atual` não muda; saves antigos continuam válidos). Persistência em `save.json` (`interface_theme`) pelo mecanismo existente; `show_bg=True` também no novo tema.
+- Selo de versão desenhado dentro da arte do mapa do Brasil atualizado de "v1.3.41" para **"v1.4.5"** no JPG (`menu_paperworlds.jpg`) e em todos os 49 frames do GIF, preservando dimensões (1344×756 / 900×506), durações e loop infinito.
+- Verificação: `pytest` **165 passed** (12 testes novos em `tests/test_arte_gif_theme.py`), boot headless sem crash, screenshots do menu nos 4 temas conferidas (2 frames distintos do GIF para provar a animação).
+
 ## 1.4.4 (2026-12-10)
 
 ### Seleção exclusiva de cores no multiplayer LAN
