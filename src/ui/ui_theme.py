@@ -103,8 +103,12 @@ def draw_button(
     pressed: bool = False,
     radius: int = 10,
     text_color: tuple[int, int, int] = (245, 248, 255),
+    text_pad_left: int = 0,
 ) -> None:
-    """Desenha botão moderno com sombra, hover, feedback de clique e texto ajustado."""
+    """Desenha botão moderno com sombra, hover, feedback de clique e texto ajustado.
+
+    text_pad_left: reserva espaço à esquerda (ex.: círculo de rádio) —
+    o texto é centralizado no espaço restante, sem invadi-lo."""
     if rect.w <= 0 or rect.h <= 0:
         return  # retângulo vazio: antes, o texto era desenhado em (0,0)
     draw_rect = rect.copy()
@@ -131,11 +135,11 @@ def draw_button(
             (draw_rect.right - radius, draw_rect.y + 1), 2,
         )
 
-    lbl = fit_text(font, text, text_color, draw_rect.w - 24)
+    lbl = fit_text(font, text, text_color, draw_rect.w - 24 - text_pad_left)
     surface.blit(
         lbl,
         (
-            draw_rect.centerx - lbl.get_width() // 2,
+            draw_rect.centerx + text_pad_left // 2 - lbl.get_width() // 2,
             draw_rect.centery - lbl.get_height() // 2,
         ),
     )

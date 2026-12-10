@@ -8,7 +8,7 @@ SCREEN_WIDTH  = 1280
 SCREEN_HEIGHT = 720
 FPS           = 60
 WINDOW_TITLE  = "PAPERWORLD"
-GAME_VERSION  = "1.4.4"
+GAME_VERSION  = "1.4.5"
 
 # Mundo: area = 75% de 882x882 ( -25% area ). Escala linear = sqrt(0.75).
 CELL_SIZE    = 6

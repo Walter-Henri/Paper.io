@@ -26,7 +26,7 @@ def test_atual_enables_bg_sprites():
     tm = ThemeManager()
     tm.set_interface_theme("atual")
     assert tm.interface_theme == "atual" and tm.show_bg is True
-    assert tm.label() == "Tema Atual"
+    assert tm.label() == "Arte - mapa do Brasil em papel, arte única"
     assert tm.toggle_bg() is False  # volta p/ padrao
     assert tm.interface_theme == "padrao"
 
@@ -48,10 +48,13 @@ def test_settings_to_interface_and_back():
     _click(menu, menu._settings_btn_rects["interface"])
     assert menu.show_interface_settings is True
     menu.draw(surf)
-    assert set(menu._interface_btn_rects) == {"padrao", "atual", "natalino", "back"}
+    assert set(menu._interface_btn_rects) == {"padrao", "atual", "arte_gif", "natalino", "back"}
     _click(menu, menu._interface_btn_rects["atual"])
     assert theme_manager.interface_theme == "atual" and theme_manager.show_bg is True
     menu.draw(surf)  # tema atual: ramo com sprite de bg — sem crash
+    _click(menu, menu._interface_btn_rects["arte_gif"])
+    assert theme_manager.interface_theme == "arte_gif" and theme_manager.show_bg is True
+    menu.draw(surf)  # tema arte GIF: ramo com GIF animado — sem crash
     _click(menu, menu._interface_btn_rects["natalino"])
     assert theme_manager.interface_theme == "natalino" and theme_manager.show_bg is True
     menu.draw(surf)  # tema natalino: ramo com bg natalino + neve — sem crash

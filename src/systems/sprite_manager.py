@@ -145,6 +145,12 @@ class SpriteManager:
 
         try:
             img = pygame.image.load(str(abs_path))
+            # GIFs/PNGs paletizados (8 bits) quebram smoothscale no
+            # get_scaled(): converte para 32 bits sem depender de display.
+            if img.get_bytesize() == 1:
+                conv = pygame.Surface(img.get_size(), pygame.SRCALPHA, 32)
+                conv.blit(img, (0, 0))
+                img = conv
             # Converter superfície para o formato do display quando houver display ativo
             if pygame.display.get_surface() is not None:
                 if img.get_alpha() is not None or img.get_flags() & pygame.SRCALPHA:

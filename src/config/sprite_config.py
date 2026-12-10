@@ -220,6 +220,16 @@ SPRITE_CONFIG: dict = {
         "fps":     0,
         "loop":    False,
     },
+    "bg.menu_gif": {
+        "path":    "assets/sprites/backgrounds/menu_paperworlds.gif",
+        "scale":   1.0,
+        "width":   None,
+        "height":  None,
+        "opacity": 255,
+        "frames":  1,
+        "fps":     0,
+        "loop":    False,
+    },
     "bg.game": {
         "path":    "assets/sprites/backgrounds/fundo_natal.jpeg",
         "scale":   1.0,

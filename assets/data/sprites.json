@@ -229,6 +229,18 @@
     "loop": false,
     "categoria": "background"
   },
+  "bg.menu_gif": {
+    "descricao": "Fundo animado do menu principal (GIF da arte do mapa do Brasil)",
+    "path": "assets/sprites/backgrounds/menu_paperworlds.gif",
+    "scale": 1.0,
+    "width": null,
+    "height": null,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "background"
+  },
   "bg.menu_natal": {
     "descricao": "Fundo natalino do menu principal",
     "path": "assets/sprites/backgrounds/interface_natal.png",

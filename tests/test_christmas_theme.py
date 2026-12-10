@@ -23,7 +23,7 @@ NATAL_KEYS = ["bg.menu_natal", "bg.select", "bg.gameover", "bg.victory", "bg.gam
 def test_natalino_registered():
     assert "natalino" in INTERFACE_THEMES
     assert INTERFACE_THEMES["natalino"] == "Tema Natalino"
-    assert list(INTERFACE_THEMES) == ["padrao", "atual", "natalino"]
+    assert list(INTERFACE_THEMES) == ["padrao", "atual", "arte_gif", "natalino"]
     assert normalize_interface_theme("natalino") == "natalino"
     assert normalize_interface_theme("NATALINO") == "natalino"
 
@@ -84,12 +84,13 @@ def test_interface_menu_three_options_and_draws():
     surf = pygame.Surface((1280, 720))
     menu.show_interface_settings = True
     menu.draw(surf)
-    assert set(menu._interface_btn_rects) == {"padrao", "atual", "natalino", "back"}
+    assert set(menu._interface_btn_rects) == {"padrao", "atual", "arte_gif", "natalino", "back"}
     _click(menu, menu._interface_btn_rects["natalino"])
     assert theme_manager.interface_theme == "natalino"
     # menu com bg natalino + neve, sem crash; título Pygame some (está na imagem)
     menu.draw(surf)
-    # teclado: _iface_selected começa em 0 (padrao); 2× DOWN chega ao natalino
+    # teclado: _iface_selected começa em 0 (padrao); 3× DOWN chega ao natalino
+    menu.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN))
     menu.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN))
     menu.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN))
     menu.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN))

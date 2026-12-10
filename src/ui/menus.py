@@ -270,7 +270,13 @@ class MainMenu:
             # Pygame por cima — mesmo fluxo da versão antiga.
             surface.blit(sprite_manager.get_scaled("bg.menu_natal", sw, sh), (0, 0))
         elif theme_manager.show_bg and sprite_manager.is_real("bg.menu"):
-            surface.blit(sprite_manager.get_animated("bg.menu", sw, sh, self._last_dt), (0, 0))
+            # Tema Arte (GIF): mesma arte em GIF animado; se o GIF faltar,
+            # cai no JPG estático (bg.menu) sem crash.
+            menu_bg_key = "bg.menu_gif" if (
+                theme_manager.interface_theme == "arte_gif"
+                and sprite_manager.is_real("bg.menu_gif")
+            ) else "bg.menu"
+            surface.blit(sprite_manager.get_animated(menu_bg_key, sw, sh, self._last_dt), (0, 0))
             self._gear_rect = pygame.Rect(int(sw * 0.015), int(sh * 0.025), 54, 54)
             self._start_rect = pygame.Rect(sw // 2 - 200, int(sh * 0.84), 400, 62)
             if self.show_interface_settings:
@@ -365,7 +371,7 @@ class MainMenu:
             self._editor.draw(surface)
 
     def _draw_interface_settings(self, surface: pygame.Surface) -> None:
-        """Tela de escolha do tema de interface (três temas, sem sprites
+        """Tela de escolha do tema de interface (quatro temas, sem sprites
         ausentes: usa apenas painéis/botões desenhados via Pygame)."""
         from src.systems.theme_manager import INTERFACE_THEMES
         sw, sh = surface.get_size()
@@ -380,19 +386,20 @@ class MainMenu:
         sub = fit_text(self.assets.font("small"), "Escolha o tema visual do jogo", YELLOW, pw - 40)
         surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 88))
         btn_w = pw - 64
-        btn_h = 64
+        btn_h = 56  # compacto: 4 temas + Voltar cabem no painel de 460 px
         start_y = card.y + 128
-        gap = 12
+        gap = 10
         keys = list(INTERFACE_THEMES)
         self._interface_btn_rects = {
             key: pygame.Rect(card.x + 32, start_y + i * (btn_h + gap), btn_w, btn_h)
             for i, key in enumerate(keys)
         }
         self._interface_btn_rects["back"] = pygame.Rect(
-            card.x + 32, start_y + len(keys) * (btn_h + gap) + 10, btn_w, 46)
+            card.x + 32, start_y + len(keys) * (btn_h + gap) + 10, btn_w, 44)
         descs = {
             "padrao": "Renderização limpa, sem sprites de background.",
-            "atual": "Visual atual, com sprites de background.",
+            "atual": "Arte do mapa do Brasil em papel (imagem estática).",
+            "arte_gif": "Arte do mapa do Brasil em papel, animada (GIF).",
             "natalino": "Backgrounds natalinos com neve caindo.",
         }
         mouse = pygame.mouse.get_pos()
@@ -406,7 +413,8 @@ class MainMenu:
             draw_button(surface, rect, INTERFACE_THEMES[key], font_s,
                         bg=(34, 68, 128) if not active else (30, 110, 60),
                         border=(245, 200, 75) if active else (110, 160, 230),
-                        hovered=hov, pressed=hov and mouse_down, radius=10)
+                        hovered=hov, pressed=hov and mouse_down, radius=10,
+                        text_pad_left=42)  # reserva o círculo de rádio à esquerda
             # rádio: selecionado = círculo verde cheio
             rx, ry = rect.x + 24, rect.y + 20
             if active:
