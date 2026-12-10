@@ -12,6 +12,8 @@
 
 > 📊 **Acompanhe o progresso e atualizações do projeto:** https://status-weld-phi.vercel.app/
 
+> 🗺️ **Arquitetura interativa do projeto:** https://arvore-paper.vercel.app/
+
 ---
 
 ## 📑 Índice

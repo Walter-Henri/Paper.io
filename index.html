@@ -190,7 +190,7 @@ code{font-family:monospace;color:var(--accent);font-size:.95em}
     <button class="ntab"     onclick="sv('win')">Vitória & Derrota</button>
     <button class="ntab"     onclick="sv('deps')">Dependências</button>
   </nav>
-  <span class="vbadge">v1.3.41</span>
+  <span class="vbadge">v1.4.5</span>
 </header>
 
 <!-- ── SIDEBAR ── -->
@@ -206,14 +206,14 @@ code{font-family:monospace;color:var(--accent);font-size:.95em}
   <!-- OVERVIEW -->
   <div class="view on" id="view-overview">
     <div class="sgrid">
-      <div class="scard"><div class="sv">20</div><div class="sl">Módulos Python</div></div>
-      <div class="scard"><div class="sv">12+</div><div class="sl">Classes</div></div>
+      <div class="scard"><div class="sv">32</div><div class="sl">Módulos Python</div></div>
+      <div class="scard"><div class="sv">27</div><div class="sl">Classes</div></div>
       <div class="scard"><div class="sv">60</div><div class="sl">FPS estáveis</div></div>
       <div class="scard"><div class="sv">27</div><div class="sl">Mapas (estados BR)</div></div>
       <div class="scard"><div class="sv">8</div><div class="sl">Bots por partida</div></div>
-      <div class="scard"><div class="sv">53</div><div class="sl">Testes automatizados</div></div>
+      <div class="scard"><div class="sv">165</div><div class="sl">Testes automatizados</div></div>
       <div class="scard"><div class="sv">8×</div><div class="sl">ganho claim (37→4ms)</div></div>
-      <div class="scard"><div class="sv">882²</div><div class="sl">Células do mundo</div></div>
+      <div class="scard"><div class="sv">764²</div><div class="sl">Células do mundo</div></div>
     </div>
 
     <h2 class="sh">O que é o PAPERWORLDS?</h2>
@@ -221,13 +221,15 @@ code{font-family:monospace;color:var(--accent);font-size:.95em}
       Jogo de captura de território em <strong style="color:var(--t1)">Python + Pygame</strong>.
       Jogador e 8 bots traçam trilhas, fecham polígonos e pintam o mapa.
       As arenas são os contornos geográficos reais dos <strong style="color:var(--t1)">27 estados brasileiros</strong>.
-      Vence quem dominar <strong style="color:var(--accent)">100% da área jogável</strong>.
+      Vence quem pintar <strong style="color:var(--accent)">≥ 99,5% da área jogável</strong> ou for o <strong style="color:var(--accent)">último sobrevivente</strong>.
     </p>
 
     <h2 class="sh">Stack Tecnológica</h2>
     <div class="tgrid">
       <div class="tc2"><div class="tn2">pygame</div><div class="tv">≥ 2.5.0</div><div class="td2">Janela, eventos, superfícies, fontes, mixer de áudio e controle de FPS</div></div>
-      <div class="tc2"><div class="tn2">numpy</div><div class="tv">≥ 1.24.0</div><div class="td2">Exclusivamente para síntese de áudio procedural em audio.py</div></div>
+      <div class="tc2"><div class="tn2">numpy</div><div class="tv">≥ 1.24.0</div><div class="td2">Grade de território (world.py), flood fill/scanline (territory_fill.py), movimento (game.py) e síntese de áudio procedural (audio.py)</div></div>
+      <div class="tc2"><div class="tn2">Pillow</div><div class="tv">≥ 10.0.0</div><div class="td2">Decodificação do GIF animado do tema Arte (menu_paperworlds.gif, 49 frames) em sprite_manager.get_animated</div></div>
+      <div class="tc2"><div class="tn2">socket</div><div class="tv">stdlib</div><div class="td2">Multiplayer LAN: TCP do LanServer/LanClient (porta 50555)</div></div>
       <div class="tc2"><div class="tn2">threading</div><div class="tv">stdlib</div><div class="td2">Claims assíncronos em thread daemon (_ClaimTask)</div></div>
       <div class="tc2"><div class="tn2">math</div><div class="tv">stdlib</div><div class="td2">Geometria, scanline, projeção lon/lat→px</div></div>
       <div class="tc2"><div class="tn2">json</div><div class="tv">stdlib</div><div class="td2">Saves (territorio_save.json) e config de sprites</div></div>
@@ -247,7 +249,7 @@ code{font-family:monospace;color:var(--accent);font-size:.95em}
       <div class="lcard"><div class="lt" style="color:var(--cls);font-size:11px">Conquista (Scanline)</div><div class="lc" style="font-size:10px">Fecha polígono da trilha → scanline preenche interior completo. Sem buracos, sem retalhos inimigos.</div></div>
       <div class="lcard"><div class="lt" style="color:var(--acc,#38bdf8);color:var(--accent);font-size:11px">Wall-Slide</div><div class="lc" style="font-size:10px">1.5× velocidade ao encostar no contorno. Histerese de 10px evita oscilação. Suave em todos os 27 estados.</div></div>
       <div class="lcard"><div class="lt" style="color:var(--trg);font-size:11px">Ressurreição</div><div class="lc" style="font-size:10px">Disco de r=4 células livre e jogável. Sem disco → Game Over individual. Partida continua para os demais.</div></div>
-      <div class="lcard"><div class="lt" style="color:var(--pkg);font-size:11px">IA Adaptativa</div><div class="lc" style="font-size:10px">FSM de 6 estados. 3 perfis: fácil (2×/s), médio (3×/s), difícil (7×/s). Decisões, não velocidade artificial.</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--pkg);font-size:11px">IA Adaptativa</div><div class="lc" style="font-size:10px">FSM de 6 estados. Perfil único Difícil (~7×/s no nível 1), que evolui a cada fase. Decisões, não velocidade artificial.</div></div>
     </div>
   </div>
 
@@ -311,8 +313,8 @@ const tl=t=>TL[t]||t;
 // ════════════════════════════════════════════════════════════
 const T={
 id:'root',name:'PAPERWORLDS',type:'module',file:'territorIO/',
-description:'Jogo de captura de território em Python + Pygame. Arenas: 27 estados brasileiros. Vence quem dominar 100% da área jogável.',
-details:{Versão:'1.3.41',Linguagem:'Python ≥ 3.12',Engine:'pygame ≥ 2.5.0',Testes:'63 testes (pytest) + 49 (run_tests)'},
+description:'Jogo de captura de território em Python + Pygame. Arenas: 27 estados brasileiros. Vence quem pintar ≥ 99,5% da área jogável ou for o último sobrevivente.',
+details:{Versão:'1.4.5',Linguagem:'Python ≥ 3.12',Engine:'pygame ≥ 2.5.0',Testes:'165 testes (pytest)'},
 children:[
 // ─── RAÍZES ───────────────────────────────────────────────
 {id:'roots',name:'🌱 Raízes',type:'layer',file:'',
@@ -330,12 +332,17 @@ children:[
      {id:'pg_clock',name:'pygame.time.Clock',type:'system',file:'pygame',description:'tick_busy_loop(60): garante ±0.5ms de precisão por frame vs ±15ms do tick convencional.'},
    ]},
   {id:'numpy',name:'numpy ≥ 1.24.0',type:'dependency',file:'requirements.txt',
-   description:'Usado exclusivamente em systems/audio.py para sintetizar amostras de SFX procedurais. Não é usado na física, grid ou geometria.',
-   calledBy:['systems/audio.py']},
+   description:'Grade de território em entities/world.py, flood fill/scanline em systems/territory_fill.py, movimento em core/game.py e síntese de amostras de SFX procedurais em systems/audio.py.',
+   calledBy:['entities/world.py','systems/territory_fill.py','core/game.py','systems/audio.py']},
+  {id:'pillow',name:'Pillow ≥ 10.0.0',type:'dependency',file:'requirements.txt',
+   description:'Decodificação do GIF animado do tema Arte (menu_paperworlds.gif, 49 frames) via PIL.Image/ImageSequence em sprite_manager.get_animated().',
+   details:{Uso:'GIF animado do tema Arte (GIF)',Frames:'49',Fallback:'JPG estático se o GIF falhar'},
+   calledBy:['systems/sprite_manager.py']},
   {id:'stdlib',name:'Python stdlib',type:'dependency',file:'Python 3.9+',
    description:'Módulos da biblioteca padrão usados no projeto.',
    children:[
      {id:'std_thr',name:'threading',type:'system',file:'stdlib',description:'Thread daemon para _ClaimTask. Claims grandes (>60 pts) executados sem travar o game loop.'},
+     {id:'std_sock',name:'socket',type:'system',file:'stdlib',description:'TCP do multiplayer LAN: LanServer escuta na porta 50555; mensagens JSON com prefixo de tamanho.'},
      {id:'std_math',name:'math',type:'system',file:'stdlib',description:'Funções trigonométricas. Scanline, projeção lon/lat→px, colisão ponto-segmento.'},
      {id:'std_json',name:'json',type:'system',file:'stdlib',description:'Save (territorio_save.json) e config de sprites (assets/data/sprites.json).'},
      {id:'std_typing',name:'typing',type:'system',file:'stdlib',description:'Anotações: List, Dict, Optional, Tuple. Sem impacto em runtime.'},
@@ -345,14 +352,14 @@ children:[
    ]},
   {id:'game_cfg',name:'config/game_config.py',type:'config',file:'src/config/game_config.py',
    description:'Todas as constantes do jogo. Importado por praticamente todos os módulos. Nenhuma constante está hardcoded fora daqui.',
-   details:{SCREEN_W:'1280',SCREEN_H:'720',FPS:'60',WORLD_CELLS:'882',CELL_SIZE:'6 px',WORLD_SIZE:'5292 px',PLAYER_SPEED:'155',BOT_SPEED:'125',WALL_SLIDE_SPEED_MULT:'1.5×',SLIDE_RELEASE_PX:'10 px',RESPAWN_CLEAR_RADIUS_CELLS:'4',RESPAWN_SEED_RADIUS_CELLS:'4'},
+   details:{SCREEN_W:'1280',SCREEN_H:'720',FPS:'60',WORLD_CELLS:'764',CELL_SIZE:'6 px',WORLD_SIZE:'4584 px',PLAYER_SPEED:'155',BOT_SPEED:'125',WALL_SLIDE_SPEED_MULT:'1.5×',SLIDE_RELEASE_PX:'10 px',RESPAWN_CLEAR_RADIUS_CELLS:'4',RESPAWN_SEED_RADIUS_CELLS:'4'},
    calledBy:['main.py','core/game.py','entities/player.py','entities/bot.py','entities/world.py','systems/*','ui/*']},
   {id:'sprite_cfg',name:'config/sprite_config.py',type:'config',file:'src/config/sprite_config.py',
    description:'Fallback Python da configuração de sprites. Usado quando assets/data/sprites.json não pode ser carregado.',
    calledBy:['systems/sprite_manager.py']},
   {id:'diff_cfg',name:'config/difficulty.py',type:'config',file:'src/config/difficulty.py',
-   description:'Três perfis de dificuldade imutáveis. A diferença está na qualidade das decisões da IA, não em velocidade artificial.',
-   details:{facil:'think=0.55s, hunt=12%, intercept=8%, pu_range=110px',medio:'think=0.32s, hunt=28%, intercept=22%, pu_range=185px',dificil:'think=0.14s, hunt=45%, intercept=40%, pu_range=260px'},
+   description:'Perfil único "dificil" (imutável) com evolução por nível via evolve_for_level. Fácil/médio foram removidos: a dificuldade cresce com a fase, não com perfis misturados.',
+   details:{dificil:'think=0.14s, hunt=45%, intercept=40%, pu_range=260px, lookahead=4',evolucao:'think até 0.07s, hunt até 80%, intercept até 75%, pu_range até 420px, lookahead até 8'},
    calledBy:['core/game.py','entities/bot.py'],
    children:[
      {id:'diff_cls',name:'DifficultyProfile',type:'class',file:'src/config/difficulty.py',description:'Classe imutável (somente leitura). Instanciada em GameSession, passada para cada Bot como referência.'},
@@ -405,36 +412,39 @@ hud      = HUD()`},
    description:'Núcleo da partida. GameSession + _ClaimTask. Orquestra todos os subsistemas frame a frame.',
    children:[
      {id:'gamesession',name:'GameSession',type:'class',file:'src/core/game.py',
-      description:'Classe central da partida. Instancia e coordena World, Camera, ParticleSystem, PowerUpManager, Player e 8 Bots.',
+      description:'Classe central da partida. Instancia e coordena World, Camera, ParticleSystem, PowerUpManager, Player e bots (8 no solo; na LAN, humanos + bots até o total de slots do formato).',
       parameters:['skin: str','level: int'],
-      calls:['World','Camera','ParticleSystem','PowerUpManager','Player','Bot ×8','_ClaimTask'],
+      calls:['World','Camera','ParticleSystem','PowerUpManager','Player','Bot ×8 (solo)','_ClaimTask'],
       children:[
        {id:'gs_init',name:'__init__(skin, level)',type:'method',file:'src/core/game.py',
-        description:'Instancia World, Camera, ParticleSystem, PowerUpManager, Player e 8 Bots (2 fácil + 4 médio + 2 difícil). Distribui posições iniciais no mapa.'},
+        description:'Instancia World, Camera, ParticleSystem, PowerUpManager, Player e bots com o perfil Difícil (8 no solo; na LAN, o total segue o formato). Distribui posições iniciais no mapa.'},
        {id:'gs_update',name:'update(dt, keys)',type:'method',file:'src/core/game.py',
-        description:'Atualização principal. Ordem estrita garantida: join_claim → input → ai → position → trail/claim → collision → powerups → score → particles → camera → check_win.',
+        description:'Atualização principal. Ordem estrita garantida: join_claim → input → ai → resolve_motion → trail/claim → join_claim → colisões → powerups → score → LAN (host/cliente) → partículas → câmera → check_win.',
         code:`def update(self, dt, keys):
     self._join_pending_claim()          # aguarda thread anterior
     self.player.handle_input(keys)
-    self.player.speed *= self.pu.speed_multiplier
+    self.player.speed *= self.pu_manager.speed_multiplier
     for bot in self.bots:
-        bot.update_ai(dt, self.world, self.entities, self.pu.items)
+        bot.update_ai(dt, self.world, self.entities, self.pu_manager.items)
     for e in self.entities:
-        e.update_position(dt)
-        e.update_trail_and_claim(self.world)
-    collision.check_collisions(self.entities, self.player, self.shield)
-    self.pu.update(dt, ..., self.bots, self._bot_bomb_cb)
-    self.pu.update_bot_effects(dt, self.bots)
+        e.x, e.y, e.slide_sign = self.world.resolve_motion(...)
+        claimed = self._update_trail_async(e)  # claim ou _ClaimTask (>=60 pts)
+    self._join_pending_claim()
+    kills = check_collisions(self.entities, self.player, self.shield)
+    self.pu_manager.update(dt, ..., self.bots, collectors)
+    self.pu_manager.update_bot_effects(dt, self.bots + remote_humans)
     for e in self.entities:
         e.score_percent = self.world.ownership_percent(e.id)
+    if self.is_lan_host: self._lan_host_step(dt)      # snapshot ~20 Hz
+    if self.is_lan_client: self._lan_client_step(dt)  # aplica snapshot
     self.particles.update(dt)
-    self.camera.follow(self.player.x, self.player.y)
+    self.camera.follow(self.player.x, self.player.y, lerp=cam_lerp)
     self._check_win()`},
        {id:'gs_draw',name:'draw(screen, assets, paused)',type:'method',file:'src/core/game.py',
         description:'Renderização: World → Entities → PowerUps → HUD.',
         calls:['World.draw','Entity.draw','PowerUpManager.draw_world','HUD.draw']},
        {id:'gs_check_win',name:'_check_win()',type:'trigger',file:'src/core/game.py',
-        description:'Verifica ownership_percent ≥ 100% para qualquer entidade. Se verdadeiro, transita para WinScreen.'},
+        description:'Verifica vitória: alguma entidade com ≥ 99,5% das células jogáveis (WIN_PERCENT) ou o jogador como último sobrevivente. Se verdadeiro, transita para WinScreen (vitória) ou GameOverScreen (derrota).'},
        {id:'gs_join',name:'_join_pending_claim()',type:'method',file:'src/core/game.py',
         description:'Aguarda a thread _ClaimTask anterior finalizar antes de qualquer leitura do grid. Garante consistência entre frames.'},
       ]},
@@ -467,9 +477,9 @@ children:[
         description:'Classe base para jogador e bots. Posição, velocidade, trilha, território, kills e renderização.',
         details:{Atributos:'id, x, y, color, speed, direction, trail: Trail, alive, outside, drawing, kills, score_percent'},
         children:[
-         {id:'e_dir',name:'set_direction(dx, dy)',type:'method',file:'src/entities/player.py',description:'Define direção sem permitir reversão de 180° (retorno imediato proibido pela mecânica).',parameters:['dx: float','dy: float']},
+         {id:'e_dir',name:'set_direction(dx, dy)',type:'method',file:'src/entities/player.py',description:'Define a direção; permite virar 180°.',parameters:['dx: float','dy: float']},
          {id:'e_pos',name:'update_position(dt)',type:'method',file:'src/entities/player.py',description:'Move entidade por velocidade×dt. Aplica wall-slide (1.5×) se tocar contorno do estado com histerese de 10px.',parameters:['dt: float']},
-         {id:'e_trail',name:'update_trail_and_claim(world)',type:'method',file:'src/entities/player.py',description:'Adiciona ponto à trilha se fora da área própria. Fecha e dispara claim ao retornar à área.',calls:['Trail.add_point','Trail.is_near_start','World.claim_polygon']},
+         {id:'e_trail',name:'update_trail_and_claim(world)',type:'method',file:'src/entities/player.py',description:'Adiciona ponto à trilha se fora da área própria. Fecha e dispara claim ao retornar à área. (Legado: o caminho ativo é GameSession._update_trail_async.)',calls:['Trail.add_point','Trail.is_near_start','World.claim_polygon']},
          {id:'e_kill',name:'kill()',type:'method',file:'src/entities/player.py',description:'Marca entidade como morta. Incrementa kills do vencedor. Transfere território.'},
          {id:'e_draw',name:'draw(surface, camera_offset)',type:'method',file:'src/entities/player.py',description:'Renderiza sprite, trilha e área conquistada com offset de câmera.',calls:['sprite_manager.get(key)']},
          {id:'e_radius',name:'@property radius',type:'method',file:'src/entities/player.py',description:'Retorna PLAYER_RADIUS (game_config). Adicionado em v1.3.1 para corrigir AttributeError em Bot.',returns:'float'},
@@ -493,14 +503,14 @@ children:[
          {id:'b_evade',name:'_do_evade()',type:'method',file:'src/entities/bot.py',description:'Foge de ameaça detectada. Alta prioridade — sobrepõe outros estados.'},
          {id:'b_pu',name:'_best_powerup(items, entities)',type:'method',file:'src/entities/bot.py',description:'Calcula utilidade de cada power-up disponível e retorna o mais vantajoso dentro do alcance do perfil.'},
          {id:'b_hunt',name:'_find_hunt_target()',type:'method',file:'src/entities/bot.py',description:'Identifica a entidade mais vulnerável para atacar (trilha visível).'},
-         {id:'b_inter',name:'_find_intercept()',type:'method',file:'src/entities/bot.py',description:'Calcula ponto de interceptação prevendo N passos à frente (N=1 fácil, N=4 difícil).'},
+         {id:'b_inter',name:'_find_intercept()',type:'method',file:'src/entities/bot.py',description:'Calcula ponto de interceptação prevendo N passos à frente (lookahead_steps: 4 no nível 1, até 8 com a evolução por nível).'},
          {id:'b_danger',name:'_assess_danger()',type:'method',file:'src/entities/bot.py',description:'Avalia risco atual: inimigos próximos da trilha, posição vulnerável.'},
          {id:'b_steer',name:'_steer_to(tx, ty)',type:'method',file:'src/entities/bot.py',description:'Direciona o bot para coordenadas alvo evitando bordas.',parameters:['tx: float','ty: float']},
          {id:'b_unstick',name:'_force_unstick()',type:'method',file:'src/entities/bot.py',description:'Detecta e resolve travamentos em cantos ou áreas sem saída.'},
         ]},
      ]},
     {id:'ent_world',name:'entities/world.py',type:'module',file:'src/entities/world.py',
-     description:'Grade de ownership 882×882 células (6px = 5292px). Conquista e contagem de território.',
+     description:'Grade de ownership 764×764 células (6px = 4584px). Conquista e contagem de território.',
      children:[
        {id:'world_cls',name:'World',type:'class',file:'src/entities/world.py',
         description:'Ownership grid. Cada célula pertence a uma entidade (ou é neutra/fora do mapa).',
@@ -557,8 +567,8 @@ children:[
      description:'Ciclo completo dos power-ups: spawn, coleta, efeitos, bomba e renderização.',
      children:[
        {id:'pu_cls',name:'PowerUpManager',type:'class',file:'src/systems/powerups.py',
-        description:'Gerencia todos os power-ups ativos. 5 tipos: size_up, speed, bomb, shield, eagle.',
-        details:{size_up:'Dobra área conquistada',speed:'Dobra velocidade (speed_multiplier)',bomb:'Explosão circular de tinta',shield:'Imunidade a colisões',eagle:'Zoom aéreo da câmera'},
+        description:'Gerencia todos os power-ups ativos. 6 tipos: size_up, speed, bomb, shield, eagle, magnet. Spawn: até 26 itens, novos a cada 2,6 s em lotes de 4.',
+        details:{size_up:'Dobra o raio do personagem (×2) — 4 s',speed:'Dobra velocidade (×2) — 3 s',bomb:'Conquista círculo de 90 px — instantâneo',shield:'Imunidade a cortes de trilha — 3 s',eagle:'Zoom 0,70 da câmera — 5 s',magnet:'Atrai itens num raio de 240 px — 5 s'},
         children:[
          {id:'pu_upd',name:'update(dt, entities, bots, bot_bomb_cb)',type:'method',file:'src/systems/powerups.py',description:'Timer de spawn, coleta pelo jogador → _apply(), coleta por bots → _apply_to_bot().'},
          {id:'pu_beff',name:'update_bot_effects(dt, bots)',type:'method',file:'src/systems/powerups.py',description:'Atualiza duração dos efeitos nos bots. Remove expirados.'},
@@ -588,6 +598,12 @@ children:[
          {id:'sm_anim',name:'get_animation(key)',type:'method',file:'src/systems/sprite_manager.py',description:'AnimationState para sprites com múltiplos frames e FPS definido no JSON.',returns:'AnimationState'},
         ]},
      ]},
+    {id:'sys_thm',name:'systems/theme_manager.py',type:'module',file:'src/systems/theme_manager.py',
+     description:'4 temas de interface: Padrão, Arte, Arte (GIF) e Natalino. Padrão Observer + persistência em save.json (interface_theme).',
+     details:{Temas:'padrao, atual (Arte), arte_gif, natalino',GIF:'menu_paperworlds.gif, 49 frames',Neve:'45 flocos (natalino)'},
+     children:[
+       {id:'thm_cls',name:'ThemeManager',type:'class',file:'src/systems/theme_manager.py',description:'Aplica o tema, deriva show_bg e notifica observadores.'},
+     ]},
     {id:'sys_ast',name:'systems/assets.py',type:'module',file:'src/systems/assets.py',
      description:'Carregamento de fontes Kenney com fallback SysFont.',
      children:[
@@ -596,6 +612,17 @@ children:[
    ]},
 
   // ui
+  {id:'pkg_net',name:'src/network/',type:'package',file:'src/network/',
+   description:'Multiplayer LAN: host autoritativo em TCP, sincronização por snapshots.',
+   children:[
+    {id:'net_lan',name:'network/lan.py',type:'module',file:'src/network/lan.py',
+     description:'LanServer (host autoritativo) e LanClient. Snapshot ~20 Hz com diff RLE da grade, resync por gap de sequência e heartbeat de 5 s.',
+     children:[
+       {id:'lan_srv',name:'LanServer',type:'class',file:'src/network/lan.py',description:'Host: aceita clientes (porta 50555), valida cores exclusivas (request_skin), transmite lobby e snapshots, detecta desconexões.',details:{Porta:'50555',Snapshot:'~20 Hz (0,05 s)',Grade:'diff RLE; full na 1ª transmissão e no resync'}},
+       {id:'lan_cli',name:'LanClient',type:'class',file:'src/network/lan.py',description:'Cliente: conecta por IP, aplica snapshots (grade, entidades, trilhas, efeitos), pede resync ao detectar gap de seq; sem state por 5 s encerra por disconnect.',details:{Heartbeat:'5 s sem state → disconnect',Predicao:'resolve_motion local'}},
+       {id:'lan_nick',name:'sanitize_nickname()',type:'method',file:'src/network/lan.py',description:'Normaliza apelidos (máx. 16 caracteres, acentos preservados).'},
+     ]},
+   ]},
   {id:'pkg_ui',name:'src/ui/',type:'package',file:'src/ui/',
    description:'Interface do usuário: menus e HUD.',
    children:[
@@ -606,8 +633,12 @@ children:[
        {id:'cls_skin',name:'SkinSelect',type:'class',file:'src/ui/menus.py',description:'Seleção de skin antes de iniciar a partida.'},
        {id:'cls_go',name:'GameOverScreen',type:'class',file:'src/ui/menus.py',description:'Exibida ao jogador sem espaço para renascer. A partida continua para os demais.'},
        {id:'cls_pause',name:'PauseMenu',type:'class',file:'src/ui/menus.py',description:'Sobreposição de pausa (tecla P). Continuar, reiniciar ou sair.'},
-       {id:'cls_win',name:'WinScreen',type:'class',file:'src/ui/menus.py',description:'Exibida ao atingir 100% do território. Mostra estatísticas da partida.'},
+       {id:'cls_win',name:'WinScreen',type:'class',file:'src/ui/menus.py',description:'Exibida ao atingir ≥ 99,5% do território ou ser o último sobrevivente. Mostra estatísticas da partida.'},
+       {id:'cls_skin_ed',name:'CustomSkinEditor',type:'class',file:'src/ui/skin_editor.py',description:'Editor de pixel art 16×16 com paleta de 12 cores e borracha. Salva em assets/sprites/players/custom_skin.png e aparece como skin id 99 (Personalizada). Fora do lobby LAN.',details:{Grade:'16×16',Cores:'12',Arquivo:'custom_skin.png',Id:'99 (Personalizada)'}},
      ]},
+    {id:'ui_lobby',name:'ui/lan_lobby.py',type:'module',file:'src/ui/lan_lobby.py',
+     description:'Lobby LAN: criar/entrar em sala por IP, formatos 1v1/2v2/4v4, Com Bots/Só PvP e seleção exclusiva de cores (10 cores, skin_idx 0–9).',
+     details:{Formatos:'1v1 (2), 2v2 (4), 4v4 (8)',Maximo:'8 jogadores (humanos + bots)',Teclas:'F = formato, B = bots'}},
     {id:'ui_hud',name:'ui/hud.py',type:'module',file:'src/ui/hud.py',
      description:'HUD em overlay: barra superior, ranking, minimapa, power-ups e badge Predador.',
      children:[
@@ -635,8 +666,8 @@ const MODS=[
   {n:'main.py',t:'module',r:'Loop 60 FPS, máquina de estados, integração de sistemas, encerramento seguro',d:'pygame, log_setup, assets, audio, sprite_manager, menus, hud, game'},
   {n:'config/game_config.py',t:'config',r:'Todas as constantes: resolução, velocidades, cores, dimensões do mundo',d:'(nenhuma — fonte de dados)'},
   {n:'config/sprite_config.py',t:'config',r:'Configuração Python de fallback dos sprites',d:'(nenhuma)'},
-  {n:'config/difficulty.py',t:'config',r:'Três perfis imutáveis de dificuldade de bots (facil, medio, dificil)',d:'(nenhuma)'},
-  {n:'core/game.py',t:'module',r:'GameSession, _ClaimTask, update, draw, colisões, power-ups, fim de jogo',d:'world, player, bot, collision, powerups, particles, camera, hud, difficulty'},
+  {n:'config/difficulty.py',t:'config',r:'Perfil único "dificil" com evolução por nível (evolve_for_level)',d:'(nenhuma)'},
+  {n:'core/game.py',t:'module',r:'GameSession, _ClaimTask, update, draw, colisões, power-ups, fim de jogo',d:'world, player, bot, collision, powerups, particles, camera, hud, difficulty, lan, theme_manager'},
   {n:'core/brazil_maps.py',t:'module',r:'Polígonos dos 27 estados + suavização + projeção lon/lat→px',d:'json, math, game_config'},
   {n:'core/log_setup.py',t:'module',r:'Configuração do módulo logging (ativado com --debug)',d:'logging, sys'},
   {n:'entities/trail.py',t:'module',r:'Pontos da trilha, distância mínima, filtro deflexão, is_near_start',d:'game_config, math'},
@@ -648,10 +679,14 @@ const MODS=[
   {n:'systems/camera.py',t:'module',r:'Seguimento suave (lerp) + zoom Eagle Eye',d:'game_config'},
   {n:'systems/particles.py',t:'module',r:'Partículas de burst, trilha capturada e morte',d:'pygame, game_config, math'},
   {n:'systems/collision.py',t:'module',r:'Ponto-segmento, autocolisão removida, proteção escudo',d:'game_config, math'},
-  {n:'systems/powerups.py',t:'module',r:'Spawn, coleta, efeitos ativos, bomba, renderização',d:'pygame, game_config, sprite_manager, particles'},
+  {n:'systems/powerups.py',t:'module',r:'Spawn (até 26 itens, 2,6 s), coleta, 6 efeitos, bomba, renderização',d:'pygame, game_config, sprite_manager, particles'},
   {n:'systems/sprite_manager.py',t:'module',r:'JSON + cache + fallback + escalonamento + animações',d:'pygame, json, sprite_config, game_config'},
   {n:'ui/hud.py',t:'module',r:'Barra superior, ranking, minimapa, badge Predador, notificações',d:'pygame, game_config, assets, powerups'},
-  {n:'ui/menus.py',t:'module',r:'5 telas: MainMenu, SkinSelect, Pause, GameOver, WinScreen',d:'pygame, game_config, assets, sprite_manager, audio'},
+  {n:'ui/menus.py',t:'module',r:'5 telas: MainMenu, SkinSelect, Pause, GameOver, WinScreen; temas de interface (4 opções)',d:'pygame, game_config, assets, sprite_manager, audio, theme_manager'},
+  {n:'network/lan.py',t:'module',r:'LanServer/LanClient: TCP 50555, snapshot ~20 Hz diff RLE, resync, heartbeat 5 s, cores exclusivas',d:'socket, threading, json, game_config'},
+  {n:'ui/lan_lobby.py',t:'module',r:'Lobby LAN: criar/entrar, formatos 1v1/2v2/4v4, bots, cores exclusivas',d:'pygame, lan, game_config'},
+  {n:'systems/theme_manager.py',t:'module',r:'4 temas de interface (Padrão, Arte, Arte GIF, Natalino), Observer, persistência',d:'game_config'},
+  {n:'ui/skin_editor.py',t:'module',r:'Editor de skin personalizada 16×16, 12 cores, salva custom_skin.png (id 99)',d:'pygame, sprite_manager, ui_theme'},
 ];
 
 // ════════════════════════════════════════════════════════════
@@ -802,24 +837,25 @@ function renderMods(){
 function renderFlow(){
   const steps=[
     {title:'1. Inicialização',desc:'python main.py → configure_logging → pygame.init() → Assets → AudioManager → sprite_manager.preload → instanciar todas as telas',type:'module'},
-    {title:'2. MainMenu → SkinSelect',desc:'Usuário navega pelo menu, seleciona dificuldade e skin do personagem.',type:'event'},
-    {title:'3. GameSession(skin, level)',desc:'World (882×882), Camera, ParticleSystem, PowerUpManager, Player + 8 Bots (2 fácil + 4 médio + 2 difícil) instanciados e posicionados no mapa.',type:'class'},
+    {title:'2. MainMenu → SkinSelect',desc:'Usuário navega pelo menu, escolhe o tema de interface e a skin do personagem (10 cores + Personalizada).',type:'event'},
+    {title:'3. GameSession(skin, level)',desc:'World (764×764), Camera, ParticleSystem, PowerUpManager, Player + 8 bots (perfil Difícil) no solo — na LAN, humanos + bots até os slots do formato — instanciados e posicionados no mapa.',type:'class'},
     {title:'4. Contagem regressiva (3s)',desc:'Estado do mapa exibido com contagem antes da partida iniciar.',type:'trigger'},
     {title:'5. Loop Principal — 60 FPS (por frame)',desc:'dt = clock.tick_busy_loop(60). Sequência de update executada a cada frame.',type:'method',subs:[
       {l:'_join_pending_claim()',d:'Aguarda thread de claim anterior finalizar antes de qualquer leitura do grid.'},
       {l:'Player.handle_input(keys)',d:'WASD/setas → set_direction(). Aplica speed_multiplier do power-up Speed.'},
       {l:'Bot.update_ai() ×8',d:'FSM: evade→return→collect_pu→intercept→hunt→expand. Cada bot decide por DifficultyProfile.'},
-      {l:'Entity.update_position(dt)',d:'Move jogador e bots. Wall-slide 1.5× se tocar contorno do estado (histerese 10px).'},
-      {l:'update_trail_and_claim(world)',d:'Adiciona ponto à trilha se fora. Fecha ao retornar → claim_polygon (thread se ≥60 pts).'},
+      {l:'World.resolve_motion(...)',d:'Move jogador e bots com wall-slide 1.5× no contorno do estado (histerese 10px); posição final garantida dentro da arena.'},
+      {l:'GameSession._update_trail_async(e)',d:'Adiciona ponto à trilha se fora. Fecha ao retornar → claim_polygon (thread se ≥60 pts).'},
       {l:'collision.check_collisions()',d:'Ponto-segmento: cabeça vs trilha de outro. Colisão → kill() + transferência de território.'},
-      {l:'PowerUpManager.update()',d:'Spawn, coleta pelo jogador → _apply(), coleta por bots → _apply_to_bot().'},
+      {l:'PowerUpManager.update()',d:'Spawn (até 26, 2,6 s), coleta pelo jogador → _apply(), por bots e humanos remotos → _apply_to_entity().'},
+      {l:'LAN host/cliente',d:'Host: snapshot ~20 Hz (diff RLE). Cliente: aplica snapshot + predição local via resolve_motion.'},
       {l:'score + particles + camera',d:'Atualiza %, partículas visuais, câmera segue jogador com lerp.'},
-      {l:'_check_win()',d:'ownership_percent ≥ 100%? Sim → WinScreen. Não → próximo frame.'},
+      {l:'_check_win()',d:'≥ 99,5% ou último sobrevivente? Sim → _finish() → WinScreen/GameOverScreen. Não → próximo frame.'},
     ]},
     {title:'6. Renderização',desc:'World.draw → Entities.draw → PowerUps.draw_world → HUD.draw (minimap, ranking, badges).',type:'method'},
     {title:'7. pygame.display.flip()',desc:'Frame enviado para a janela. Sincronizado com o busy-loop a 60 FPS.',type:'system'},
     {title:'8. Fim da Partida',desc:'',type:'trigger',subs:[
-      {l:'100% → Vitória',d:'score_percent ≥ 100 → _check_win() → estado "victory" → WinScreen com estatísticas.'},
+      {l:'≥ 99,5% ou último sobrevivente → Vitória',d:'count_owned ≥ 99,5% das células jogáveis ou demais permanent_out → _finish() → WinScreen com estatísticas.'},
       {l:'Game Over individual',d:'Sem disco livre (r=4 células) → GameOverScreen. Os demais continuam a partida.'},
       {l:'Bot permanent_out',d:'Bot sem espaço para renascer → permanent_out=True. Sem updates de IA ou posição.'},
       {l:'ESC / Pausa / Sair',d:'_write_save() persiste recorde. Volta ao menu ou sys.exit(0).'},
@@ -845,14 +881,12 @@ function renderWin(){
     {e:'expand',d:'Padrão: expansão estratégica.',c:'#38bdf8'},
   ];
   const diff=[
-    {l:'facil',n:2,th:'0.55s (2×/s)',hu:'12%',ic:'8%',pu:'110px',c:'#34d399'},
-    {l:'medio',n:4,th:'0.32s (3×/s)',hu:'28%',ic:'22%',pu:'185px',c:'#fbbf24'},
-    {l:'dificil',n:2,th:'0.14s (7×/s)',hu:'45%',ic:'40%',pu:'260px',c:'#f87171'},
+    {l:'dificil',n:8,th:'0.14s (~7×/s)',hu:'45%',ic:'40%',pu:'260px',c:'#f87171'},
   ];
   document.getElementById('wincnt').innerHTML=`
 <div class="wcard">
-  <div class="wtitle">🏆 Vitória — 100% do Território</div>
-  <p style="font-size:11px;color:var(--t2);line-height:1.6;margin-bottom:10px">Verificada a cada frame em <code>_check_win()</code>. Qualquer entidade (jogador ou bot) que atinja 100% das células jogáveis vence.</p>
+  <div class="wtitle">🏆 Vitória — ≥ 99,5% do Território ou Último Sobrevivente</div>
+  <p style="font-size:11px;color:var(--t2);line-height:1.6;margin-bottom:10px">Verificada a cada frame em <code>update()</code>. Qualquer entidade que pinte ≥ 99,5% das células jogáveis (WIN_PERCENT) vence; o jogador também vence se todos os demais estiverem permanent_out (último sobrevivente).</p>
   <div style="font-size:10px;color:var(--t3);text-transform:uppercase;letter-spacing:.07em;margin-bottom:7px">Fluxo de vitória completo:</div>
   <div class="cflow">
     <div class="cstep">🟢 Fecha trilha</div><span class="carr">→</span>
@@ -861,7 +895,7 @@ function renderWin(){
     <div class="cstep">Scanline preenche</div><span class="carr">→</span>
     <div class="cstep">ownership_percent()</div><span class="carr">→</span>
     <div class="cstep">score_percent = %</div><span class="carr">→</span>
-    <div class="cstep">_check_win(): ≥ 100%</div><span class="carr">→</span>
+    <div class="cstep">_check_win(): ≥ 99,5% ou último sobrevivente</div><span class="carr">→</span>
     <div class="cstep" style="color:var(--cls)">🏆 WinScreen</div>
   </div>
 </div>
@@ -898,17 +932,17 @@ function renderWin(){
 </div>
 
 <div class="wcard">
-  <div class="wtitle" style="color:var(--mth)">📊 Perfis de Dificuldade (8 bots por partida)</div>
+  <div class="wtitle" style="color:var(--mth)">📊 Perfil de Dificuldade — único, com evolução por nível</div>
   <div class="diffgrid" style="margin-top:10px">
     ${diff.map(d=>`<div class="diffcard" style="border-color:${d.c}40">
       <div class="difflvl" style="color:${d.c}">${d.l}</div>
-      <div class="diffct">${d.n} bots por partida</div>
+      <div class="diffct">${d.n} bots no solo (LAN: até os slots do formato)</div>
       ${[['think_interval',d.th],['hunt_prob',d.hu],['intercept_prob',d.ic],['pu_range',d.pu]].map(([k,v])=>`<div class="diffrow"><span class="diffkey">${k}</span><span style="color:${d.c};font-weight:700">${v}</span></div>`).join('')}
     </div>`).join('')}
   </div>
 </div>
 
-<div class="wcard" style="margin-bottom:0">
+<div class="wcard" style="margin-bottom:0">  <p style="font-size:11px;color:var(--t2);line-height:1.6;margin-top:10px">Evolução por nível (<code>evolve_for_level</code>): a cada fase, think_interval ×0,92 (mín. 0,07 s), hunt_prob +3,5 pp (máx. 80%), intercept_prob +3,5 pp (máx. 75%), pu_range +18 px (máx. 420 px), lookahead +1 a cada 2 fases (máx. 8) e speed_multiplier +0,02 (máx. 1,25).</p>
   <div class="wtitle" style="color:var(--cfg)">⚙️ Constantes de Respawn</div>
   <table class="rtable">
     <tr><th>Constante</th><th>Valor</th><th>Significado</th></tr>
@@ -943,6 +977,10 @@ function renderDeps(){
     {s:'audio',ts:['main']},
     {s:'hud',ts:['main']},
     {s:'menus',ts:['main']},
+    {s:'lan',ts:['game','lan_lobby']},
+    {s:'lan_lobby',ts:['main']},
+    {s:'theme_manager',ts:['menus','game']},
+    {s:'skin_editor',ts:['menus']},
   ];
   const pipe=[
     {l:'assets/data/sprites.json',d:'Fonte primária (JSON externo)',c:'#34d399'},
