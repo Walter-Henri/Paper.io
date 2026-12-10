@@ -1,6 +1,6 @@
 # 🌍 PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.4.2-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.4.4-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
@@ -16,11 +16,12 @@
 1. [✨ Destaques do Jogo](#-destaques-do-jogo)
 2. [🚀 Como Executar](#-como-executar)
 3. [🎮 Como Jogar](#-como-jogar)
-4. [🏗️ Arquitetura do Projeto](#️-arquitetura-do-projeto)
-5. [📚 Tecnologias e Bibliotecas](#-tecnologias-e-bibliotecas)
-6. [📖 Documentação Completa](#-documentação-completa)
-7. [🗺️ Diagramas e Detalhes por Módulo](#️-diagramas-e-detalhes-por-módulo)
-8. [📜 Histórico Recente (Changelog)](#-histórico-recente-changelog)
+4. [🌐 Multiplayer (LAN)](#-multiplayer-lan)
+5. [🏗️ Arquitetura do Projeto](#️-arquitetura-do-projeto)
+6. [📚 Tecnologias e Bibliotecas](#-tecnologias-e-bibliotecas)
+7. [📖 Documentação Completa](#-documentação-completa)
+8. [🗺️ Diagramas e Detalhes por Módulo](#️-diagramas-e-detalhes-por-módulo)
+9. [📜 Histórico Recente (Changelog)](#-histórico-recente-changelog)
 
 ---
 
@@ -35,6 +36,9 @@
 - 🛡️ **Deslize na Barreira:** Mecânica de *wall-slide* suave a 1,5× de velocidade, seguindo o polígono vetorial do estado via `_outline_segs` pré-computados, com histerese (`SLIDE_RELEASE_PX = 10 px`) para eliminar o efeito serrote.
 - ❤️ **Sistema de Vidas:** Cada entidade começa com 4 vidas (`STARTING_LIVES`). Mortes consomem uma vida; chegar a 0 resulta em eliminação permanente (`permanent_out`).
 - 🧲 **6 Power-ups:** `EXPANSÃO`, `TURBO`, `BOMBA`, `ESCUDO`, `VISÃO` e o novo **`ÍMÃ`** — atrai itens próximos (240 px) e amplia o limiar de fechamento rápido de trilha em 1,6×.
+- 🌐 **Multiplayer (LAN):** até **8 jogadores simultâneos** em rede local, formatos **1v1 (2), 2v2 (4) e 4v4 (8)**, todos contra todos (FFA, sem times), com host autoritativo e sincronização da grade de território em tempo real.
+- 🗺️ **Campanha solo em 27 níveis:** mapas dos estados em ordem crescente de área geográfica real (1 Distrito Federal → 27 Amazonas), com tela de vitória e "Próximo Nível".
+- 🎨 **Temas de Interface:** Tema Padrão (padrão inicial, sem sprites de fundo), Tema Atual e Tema Natalino (backgrounds natalinos com neve), em Configurações → Configurações de Interface.
 
 ---
 
@@ -88,7 +92,7 @@
 
 4. **Deslize na Barreira:** Ao encostar no contorno do estado, a velocidade aumenta em 1,5×. O movimento segue suavemente o polígono vetorial do estado. O personagem só se solta da parede quando aponta para o interior e há folga suficiente (`SLIDE_RELEASE_PX = 10 px`).
 
-5. **Combate:** Cortar a trilha de um inimigo o elimina (consome uma das suas vidas) e transfere todo o seu território para você.
+5. **Combate:** Cortar a trilha de um inimigo o elimina (consome uma das suas vidas) e transfere todo o seu território para você. Passar sobre o **próprio rastro não mata** (regra do Paper.io) — só morre quem tem o rastro cortado por outro jogador ou bot.
 
 6. **Power-ups:** 6 tipos de itens espalhados pelo mapa:
    | Power-up | Label | Duração | Efeito |
@@ -104,9 +108,37 @@
 
 A partida termina de duas formas:
 - **Território:** Qualquer entidade (jogador ou bot) conquista ≥ **99,5%** das células jogáveis da arena.
-- **Eliminação:** O jogador está vivo e **todos os 8 bots** foram permanentemente eliminados (`permanent_out`).
+- **Eliminação:** O jogador está vivo e **todos os adversários** foram permanentemente eliminados (`permanent_out`) — no solo, os 8 bots; na LAN, os demais jogadores e bots.
 
 A condição de derrota individual (Game Over sem encerrar a partida) ocorre ao jogador consumir suas 4 vidas ou não haver espaço para renascer.
+
+---
+
+## 🌐 Multiplayer (LAN)
+
+Até **8 jogadores simultâneos** em rede local, todos contra todos (FFA, sem times).
+
+### Como jogar
+Menu principal → **Multijogador (LAN)** → **Criar Sala** (host) ou **Entrar em Sala** (cliente, pelo IP do host).
+
+### Formatos
+
+| Formato | Slots | Jogadores simultâneos |
+| :--- | :---: | :--- |
+| **1 vs 1** | 2 | 2 |
+| **2 vs 2** | 4 | 4 |
+| **4 vs 4** | 8 | 8 |
+
+O host escolhe o formato no lobby (botão ou tecla **F**) e se a sala usa bots (botão ou tecla **B**: **Com Bots / Só PvP**). Slots vazios são preenchidos por bots quando os bots estão ativos; no modo Só PvP são necessários pelo menos 2 humanos. Sala cheia é recusada.
+
+Cada jogador escolhe uma cor exclusiva no lobby (fileira de cores ou teclas **1–0**): a cor ocupada fica indisponível para os demais, trocar libera a anterior e sair da sala libera a cor. O host valida todas as escolhas.
+
+### Sincronização e regras
+- **Host autoritativo:** o host simula a partida e envia snapshots a ~20 Hz com o diff da grade de território (grade completa na primeira transmissão), nomes, cores, placar, power-ups e fim de partida.
+- **Ressincronização:** se o cliente detecta um gap na sequência dos snapshots, pede a grade completa ao host e o jogo continua sem divergência.
+- **Mesmas regras do solo:** próprio rastro não mata; cortar a trilha alheia elimina o dono; vitória por ≥ 99,5% do mapa ou último sobrevivente; 4 vidas por entidade.
+- **Desconexão:** jogador que cai é eliminado de verdade — o território dele volta a ser neutro e a partida continua para os demais. Sem resposta do host por 5 s, o cliente encerra por desconexão.
+- **Revanche:** "Jogar Novamente" volta ao lobby com a mesma sala, sem fechar os sockets.
 
 ---
 
@@ -127,9 +159,12 @@ paperworlds/
 │   │   └── sprite_config.py  # Fallback Python de sprites quando sprites.json indisponível
 │   │
 │   ├── core/
-│   │   ├── game.py           # GameSession, _ClaimTask, spawn, update, draw, claim assíncrono
+│   │   ├── game.py           # GameSession, _ClaimTask, spawn, update, draw, claim assíncrono, LAN host/cliente
 │   │   ├── brazil_maps.py    # Polígonos dos 27 estados + suavização (_simplify + _chamfer)
 │   │   └── log_setup.py      # Configuração de logging (ativado com --debug)
+│   │
+│   ├── network/
+│   │   └── lan.py            # LanServer / LanClient, protocolo JSON, sanitize_nickname, resync
 │   │
 │   ├── entities/
 │   │   ├── world.py          # Ownership grid NumPy, física de borda, resolve_motion, claim
@@ -149,6 +184,7 @@ paperworlds/
 │   │
 │   └── ui/
 │       ├── menus.py          # MainMenu, SkinSelect, GameOverScreen (cache de superfícies)
+│       ├── lan_lobby.py      # LanLobbyScreen: criar/entrar em sala, formato, bots
 │       └── hud.py            # Barra superior (vidas/score), ranking, minimapa, COLETADOS
 │
 ├── assets/
@@ -158,13 +194,22 @@ paperworlds/
 │   └── data/
 │       └── sprites.json      # Mapeamento de chaves → caminhos de sprites
 │
-├── tests/
+├── tests/                    # 153 testes (pytest)
 │   ├── run_tests.py
 │   ├── test_world.py
 │   ├── test_collision.py
 │   ├── test_trail.py
 │   ├── test_difficulty.py
-│   └── test_sprite_manager.py
+│   ├── test_sprite_manager.py
+│   ├── test_lan_sync.py          # sincronização de grade host/cliente
+│   ├── test_world_lan_fixes.py   # claim, respawn, desconexão, resync, heartbeat
+│   ├── test_bot_logic_fixes.py   # IA: amostragem, retorno, evade, reversão
+│   ├── test_self_trail_regression.py  # próprio rastro nunca mata
+│   ├── test_level_progression.py # campanha 1 → 27
+│   ├── test_map_order.py         # ordem dos estados por área real
+│   ├── test_stability_formats.py # formatos 1v1/2v2/4v4
+│   ├── test_powerups_lan.py      # coletáveis no multiplayer
+│   └── test_interface_theme.py   # Tema Padrão / Tema Atual / Tema Natalino
 │
 └── docs/
     ├── ARQUITETURA.md        # Fluxo da partida, estados e estrutura de dados
@@ -188,8 +233,10 @@ paperworlds/
 | `SLIDE_RELEASE_PX` | 10 px | Histerese para sair do wall-slide |
 | `STARTING_LIVES` | 4 | Vidas iniciais de cada entidade |
 | `RESPAWN_CLEAR_RADIUS_CELLS` | 4 | Raio mínimo de disco livre para renascer |
-| `NUM_BOTS` | 8 | Bots adversários por partida |
-| `PU_MAX_ITEMS` | 14 | Máximo de power-ups simultâneos no mapa |
+| `NUM_BOTS` | 8 | Bots adversários por partida no solo (na LAN, conforme os slots do formato) |
+| `MAX_LAN_PLAYERS` | 8 | Máximo de jogadores simultâneos no multiplayer LAN |
+| `MATCH_FORMATS` | 1v1/2v2/4v4 | Formatos FFA: 2, 4 e 8 slots |
+| `PU_MAX_ITEMS` | 26 | Máximo de power-ups simultâneos no mapa |
 | `_ASYNC_CLAIM_THRESHOLD` | 60 pts | Trilhas com ≥ 60 pontos usam thread daemon; abaixo, execução síncrona |
 
 ---
@@ -240,6 +287,15 @@ A pasta `docs/diagramas/` contém a documentação técnica atomizada, com diagr
 ---
 
 ## 📜 Histórico Recente (Changelog)
+
+### **Auditoria completa de lógica de jogo — fases 1 a 7** (2026-12-10)
+- **Multiplayer LAN:** host autoritativo com snapshot a ~20 Hz (diff RLE da grade), ressincronização por gap de sequência, desconexão como eliminação real, timeout de heartbeat de 5 s e revanche sem fechar sockets. Formatos FFA **1v1, 2v2 e 4v4** (até 8 jogadores).
+- **Regra do Paper.io:** passar sobre o próprio rastro **não mata** (jogador, humano remoto ou bot). Só morre quem tem o rastro cortado por outro.
+- **Território:** claim pinta a trilha fina (sem faixa extra), flood exclui o halo externo, ponte de claim não atravessa terra inimiga, respawn encontra bolsos pequenos, claim rápido não é mais descartado.
+- **IA/bots:** amostragem uniforme, retorno preferindo o próprio território, evade com lookahead 28, sem reversão de 180°, intercept validado e anti-stuck corrigido. Jogador: toque de direção vence a tecla segurada; tecla vale no countdown.
+- **Mapas e progressão:** 27 estados em ordem crescente de área geográfica real (1 DF → 27 Amazonas); campanha começa no nível 1; vitória no 27 encerra a campanha.
+- **Temas de interface:** Tema Padrão (padrão), Tema Atual e Tema Natalino, com persistência em `save.json`.
+- **Verificação:** **153 testes passando** (`pytest`), `pyflakes` limpo, boot headless de 6 s sem crash. Detalhes em [AUDITORIA_CORRECAO.md](AUDITORIA_CORRECAO.md).
 
 ### **v1.3.41** (2026-12-01)
 - **Renderização:** Overlay do mundo e Eagle View migrados para superfícies 32-bit com `surfarray.blit_array`, atualizando apenas o `dirty_bbox` modificado. Ganho de **3,0×** no tempo total de frame e **8,9×** na média de `update()`.

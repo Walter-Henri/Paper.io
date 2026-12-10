@@ -1,11 +1,11 @@
 # Diagramas atômicos — índice
 
-Versão **1.3.41**. Esta pasta reparte o inventário que antes estava em um único arquivo.
+Versão **1.4.4**. Esta pasta reparte o inventário que antes estava em um único arquivo.
 
 | Arquivo | Conteúdo |
 |---------|----------|
 | [00-indice.md](00-indice.md) | Este índice |
-| [01-regras-e-interacao.md](01-regras-e-interacao.md) | Vitória, derrota, níveis, input |
+| [01-regras-e-interacao.md](01-regras-e-interacao.md) | Vitória, derrota, níveis, input, multiplayer LAN |
 | [02-bibliotecas.md](02-bibliotecas.md) | pygame, numpy, stdlib |
 | [03-main.md](03-main.md) | main.py e estados |
 | [04-config.md](04-config.md) | game_config, difficulty, sprites |

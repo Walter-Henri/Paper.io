@@ -15,7 +15,7 @@
 | `state_arena_polygon` | final |
 | `point_in_polygon` | ray-cast |
 
-`STATE_ORDER`: 27 estados.
+`STATE_ORDER`: 27 estados em ordem crescente de área geográfica real (1 Distrito Federal … 27 Amazonas).
 
 ## game.py
 
@@ -26,8 +26,10 @@
 | `__init__` | mundo + entidades |
 | `update` | tick completo |
 | `draw` | render |
-| `_respawn` / `_award_territory` / `_finish` | ciclo de vida |
+| `_respawn` / `_award_territory` / `_finish` / `_eliminate` | ciclo de vida |
 | `_bomb_claim` | power-up |
+| `_lan_host_step` | host: snapshot ~20 Hz |
+| `_lan_client_step` | cliente: aplica snapshot, resync, heartbeat |
 
 ```mermaid
 flowchart TD
@@ -35,6 +37,6 @@ flowchart TD
   input --> motion[resolve_motion]
   motion --> trail
   trail --> col[check_collisions]
-  col --> win{100% arena?}
+  col --> win{99,5% arena ou último sobrevivente?}
   win -->|sim| finish
 ```

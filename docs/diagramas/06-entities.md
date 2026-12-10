@@ -11,7 +11,7 @@
 
 ## bot.py
 
-`Bot.update_ai` — FSM explore / claim / hunt / flee + `DifficultyProfile`
+`Bot.update_ai` — FSM expand / return / evade / hunt / intercept / collect_pu + `DifficultyProfile`
 
 ## world.py
 
@@ -19,11 +19,11 @@
 
 | API | Papel |
 |-----|-------|
-| `resolve_motion` | livre ou deslize |
-| `claim_polygon` | scanline |
+| `resolve_motion` | livre ou deslize (testa o ponto médio do passo) |
+| `claim_polygon` | flood exterior + scanline |
 | `transfer_owner` | pós-kill |
 | `apply_arena_polygon` | máscara estado |
-| respawn helpers | disco livre raio 4 |
+| respawn helpers | disco livre raio 4 (varredura completa) |
 
 ```mermaid
 flowchart TD
@@ -34,5 +34,5 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-  claim --> raster --> seal --> bridge --> scanline --> paint
+  claim --> raster --> seal --> bridge --> flood/scanline --> paint
 ```

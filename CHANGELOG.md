@@ -1,10 +1,37 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.4.4 (2026-12-10)
+
+### Seleção exclusiva de cores no multiplayer LAN
+- Lobby LAN ganha fileira com as 10 cores dos personagens (`SKINS`): cada jogador escolhe a sua antes da partida (clique ou teclas 1–0), com a própria destacada (borda dourada + check), ocupadas marcadas com X e lista de jogadores com bolinha na cor de cada um.
+- Exclusividade validada pelo host (não só na UI): `LanServer.request_skin()` decide sob lock por ordem de chegada — primeiro vence, o outro mantém a cor anterior; troca libera a anterior; saída/desconexão libera a cor (a entrada some do mapa e o host retransmite o lobby).
+- Join com cor ocupada não é rejeitado: o host atribui a primeira cor livre e informa no `welcome`; cliente pede troca via mensagem `skin` e só aplica quando o `lobby_state` confirmar. 10 cores para no máximo 8 jogadores, então sempre há cor livre.
+- Início da partida usa as cores escolhidas (`_init_lan_players` + desempate final anti-duplicata); bots nunca usam cor de humano (`_spawn_bots` evita humanos e bots existentes — corrigida duplicata no preenchimento incremental) e, se necessário, são recoloridos em `_init_lan_players`.
+- Verificação: `pytest` **153 passed** (10 testes novos em `tests/test_lan_color_selection.py`), boot headless sem crash, screenshots do lobby (host/cliente) conferidas.
+
+## 1.4.3 (2026-12-10)
+
+### Tema Natalino reimplementado
+- Terceira opção em Configurações → Configurações de Interface: **Tema Natalino**, ao lado de Padrão e Atual; persistência em `save.json` (`interface_theme`) pelo mecanismo existente.
+- Assets recuperados da versão antiga: `interface_natal.png` (menu), `selecao_natal.jpeg` (seleção de skin), `vitoria_natal.jpeg` (vitória), `eliminado_natal.jpeg` (game over) e `fundo_natal.jpeg` (arena, registrado como `bg.game`); registrados em `assets/data/sprites.json` (`bg.menu_natal`, `bg.select`, `bg.gameover`, `bg.victory`, `bg.game`) com fallback em `src/config/sprite_config.py`.
+- Neve caindo (`draw_snow`) restaurada em menu, HUD e telas; paleta natalina (painéis verde-escuro/borda vermelha) em `get_palette()`; fallback seguro — sem o asset natalino o menu cai no fundo procedural, sem crash.
+- `toggle_bg()` (botão Background): de Natalino volta para Padrão; de Padrão vai para Atual.
+- Verificação: `pytest` **143 passed** (9 testes novos em `tests/test_christmas_theme.py`), `pyflakes` limpo, boot headless sem crash, screenshots dos 3 temas conferidas.
+
 ## 1.4.2 (2026-12-08)
 
 ### Versão e Documentação
 - Atualizada a versão do jogo para `1.4.2` em `src/config/game_config.py`, `README.md` e `CHANGELOG.md`.
 - Revisão e alinhamento da documentação com o estado atual do código-fonte.
+
+### Auditoria completa de lógica de jogo — fases 1 a 7 (2026-12-10)
+- **Multiplayer LAN (fase 1):** corrigida a causa raiz — o host nunca enviava a grade de território ao cliente. Snapshot autoritativo a ~20 Hz (diff RLE, grade completa na 1ª transmissão) com nomes, cores, placar, power-ups e fim de partida. Formatos FFA **1v1 (2), 2v2 (4) e 4v4 (8)** — até 8 jogadores simultâneos; lobby com escolha de formato (`F`) e bots (`B`); `sanitize_nickname()` única (máx. 16 caracteres).
+- **Estabilização (fase 2):** corrigido `NameError` em `_finish()` (variável `winner` inexistente) que quebrava toda vitória/derrota; vitória por ≥ 99,5% ou último sobrevivente; resumo pós-partida top 5; revanche volta ao lobby sem fechar sockets.
+- **Temas de interface (fase 3):** Configurações → Configurações de Interface (`Tema Padrão` padrão, `Tema Atual`); persistência em `save.json`; corrigido `KeyError` de "Multijogador (LAN)" em `btn_styles`.
+- **Defeitos visuais e coletáveis (fase 4):** rótulos que transbordavam, títulos sobrepostos e botão com retângulo zero corrigidos; humano remoto passou a coletar power-ups (host envia `fx`, cliente aplica); ímã não arrasta item para fora da arena.
+- **Progressão (fase 6):** campanha começa no nível 1 (DF); "Próximo Nível" avança na ordem crescente (1 DF → 27 Amazonas); "Jogar Novamente" repete o nível; vitória no 27 encerra a campanha.
+- **Auditoria fase 7:** próprio rastro **não mata** (regra do Paper.io); claim pinta a trilha fina e o flood exclui o halo externo; ponte de claim não atravessa terra inimiga; respawn encontra bolsos pequenos; claim rápido não é mais descartado; ressincronização de grade por gap de sequência; desconexão vira eliminação real; timeout de heartbeat de 5 s; `shutdown()` antes de `close()` nos sockets LAN; bots com amostragem uniforme, retorno preferindo o próprio território, evade com lookahead 28 e sem reversão de 180°; toque de direção vence a tecla segurada.
+- **Verificação:** `pytest` **134 passed** (24 testes novos), `pyflakes` limpo, boot headless de 6 s sem crash. Detalhes em `AUDITORIA_CORRECAO.md` (seções Fases 1–7).
 
 ## 1.4.0 (2026-12-07)
 

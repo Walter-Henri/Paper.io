@@ -3,7 +3,7 @@
 ## Imports
 
 `sys`, `os`, `json`, `math`, `pygame`  
-`configure_logging`, `game_config`, `Assets`, `AudioManager`, `sprite_manager`, `GameSession`, `HUD`, `MainMenu`, `SkinSelect`, `GameOverScreen`
+`configure_logging`, `game_config`, `Assets`, `AudioManager`, `sprite_manager`, `GameSession`, `HUD`, `MainMenu`, `SkinSelect`, `GameOverScreen`, `LanLobbyScreen`
 
 ## Constantes
 
@@ -24,10 +24,14 @@
 stateDiagram-v2
   [*] --> menu
   menu --> select: Jogar
+  menu --> lobby: Multijogador (LAN)
+  lobby --> playing: start_match
+  lobby --> menu: voltar
   select --> playing: confirm
   playing --> gameover: finished
   gameover --> select: restart
   gameover --> menu: menu
   gameover --> playing: next_level
+  gameover --> lobby: revanche (LAN)
   playing --> menu: Esc
 ```

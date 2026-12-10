@@ -1,6 +1,6 @@
 # PAPERWORLDS — Documentação
 
-**Versão:** 1.3.23 (`VERSION` e `GAME_VERSION`)
+**Versão:** 1.4.4 (`VERSION` e `GAME_VERSION`)
 
 Índice: [README.md](README.md) · [CHANGELOG.md](CHANGELOG.md) · [docs/ARQUITETURA.md](docs/ARQUITETURA.md) · [docs/BIBLIOTECAS.md](docs/BIBLIOTECAS.md) · [docs/ESQUEMA.md](docs/ESQUEMA.md) · [docs/DIAGRAMAS.md](docs/DIAGRAMAS.md)
 
@@ -24,6 +24,7 @@ python main.py
 - Setas ou WASD. Pode virar 180 graus e voltar pelo mesmo caminho.
 - Saia da sua área, desenhe uma trilha e volte à sua área (ou feche o loop) para conquistar o interior.
 - Cortar a trilha de um inimigo elimina-o e transfere o território dele para quem cortou.
+- Passar sobre o **próprio rastro não mata** (regra do Paper.io) — jogador, humano remoto ou bot só morre quando outro corta seu rastro.
 - Jogadores ou bots que estiverem dentro da **área recém-conquistada** no exato instante do fechamento também são eliminados (territórios antigos não causam eliminação).
 - Cada participante começa com **4 vidas** (`STARTING_LIVES`). Ao morrer, perde 1 vida e renasce se houver espaço livre.
 
@@ -31,7 +32,7 @@ python main.py
 
 - **Vitória (avança para o próximo nível)**:
   1. Conquistar **≥ 99,5%** da área jogável do estado (`count_owned >= int(arena_cells * 0.995)`), **OU**
-  2. Eliminar permanentemente **todos os bots adversários** (`permanent_out == True` para todos os bots).
+  2. Eliminar permanentemente **todos os adversários** (`permanent_out == True` para todos) — no solo, os 8 bots; na LAN, os demais jogadores e bots (último sobrevivente).
 - **Derrota (Game Over)**:
   1. Perder todas as **4 vidas** (`lives == 0`), **OU**
   2. Não existir espaço livre mínimo (`RESPAWN_CLEAR_RADIUS_CELLS = 4`) para renascer após uma morte, **OU**
@@ -42,9 +43,25 @@ python main.py
   - **Minimapa**: sempre ativo no canto inferior direito mostrando territórios, itens e posições em tempo real.
   - **Painéis inferiores**: contadores de power-ups coletados (`COLETADOS`) e barras de duração dos efeitos ativos.
 
+## Multijogador (LAN)
+
+Até **8 jogadores simultâneos** em rede local, todos contra todos (FFA, sem times).
+
+- **Entrar:** Menu Principal → `Multijogador (LAN)` → `Criar Sala` (host) ou `Entrar em Sala` (cliente, pelo IP do host).
+- **Formatos:** `1 vs 1` (2 slots), `2 vs 2` (4 slots) e `4 vs 4` (8 slots). O host escolhe o formato no lobby (botão ou tecla `F`) e se a sala usa bots (botão ou tecla `B`: `Com Bots` / `Só PvP`). Slots vazios são preenchidos por bots quando ativos; no modo Só PvP são necessários pelo menos 2 humanos.
+- **Seleção de cores:** cada jogador escolhe uma cor exclusiva no lobby (fileira com as 10 cores dos personagens, clique ou teclas `1–0`); a cor ocupada fica indisponível para os demais, trocar libera a anterior e sair da sala libera a cor. O **host valida** todas as escolhas (primeiro pedido vence); o cliente só aplica a cor quando o `lobby_state` confirmar. Na partida, cada entidade usa a cor escolhida; bots nunca usam cor de humano. A skin Personalizada não participa do lobby LAN.
+- **Mesmas regras do solo:** próprio rastro não mata; cortar a trilha alheia elimina o dono; vitória por ≥ 99,5% do mapa ou último sobrevivente; 4 vidas por entidade; coletáveis funcionam para humanos remotos.
+- **Desconexão:** quem cai é eliminado de verdade — o território volta a ser neutro e a partida continua. Sem resposta do host por 5 s, o cliente encerra por desconexão.
+- **Revanche:** `Jogar Novamente` volta ao lobby com a mesma sala, sem fechar os sockets.
+
+## Campanha solo e temas
+
+- **Campanha:** 27 níveis em ordem crescente de área geográfica real dos estados (1 Distrito Federal → 27 Amazonas). A campanha começa no nível 1; vencer mostra a tela de vitória com `Próximo Nível`; vencer o nível 27 encerra a campanha.
+- **Temas de interface:** Configurações → `Configurações de Interface`: `Tema Padrão` (padrão inicial, sem sprites de fundo), `Tema Atual` (com `bg.menu`) ou `Tema Natalino` (backgrounds natalinos no menu, seleção de skin, vitória e game over, com neve caindo e paleta natalina). A escolha é salva em `save.json` (`interface_theme`) e persiste entre telas e partidas. O botão Background, a partir do Natalino, volta para Padrão.
+
 ## Menus e Fluxo de Telas
 
-- **Menu Principal**: `Jogar`, `Tela Cheia` (`ON`/`OFF`), `Como Jogar` (instruções completas e ícones de power-ups) e `Sair`.
+- **Menu Principal**: `Jogar`, `Multijogador (LAN)`, `Tela Cheia` (`ON`/`OFF`), `Configurações`, `Como Jogar` (instruções completas e ícones de power-ups) e `Sair`.
 - **Seleção de Personagem**: escolha entre 10 skins com pré-visualização do sprite real.
 - **Partida**: contagem regressiva de 3 segundos, pausa com `P` e retorno ao menu com `ESC`.
 - **Vitória / Game Over**: exibe resultado, estado, porcentagem e eliminações, com opções `Próximo Nível` (quando vence), `Jogar Novamente` e `Menu Principal` (navegação por setas + `Enter` ou mouse).
@@ -102,7 +119,8 @@ Sem esse disco, o jogador vai para a tela de GAME OVER e o bot fica `permanent_o
 | FPS | 60, passo fixo (`TARGET_DT` em `main.py`) |
 | Janela | 1280 × 720 |
 | Mapa | 764 × 764 células, 6 px, 4584 px |
-| Bots | 8 |
+| Bots (solo) | 8 |
+| Multiplayer LAN | até 8 jogadores simultâneos; formatos 1v1 (2), 2v2 (4), 4v4 (8), FFA |
 | Velocidade do jogador | 155 |
 | Velocidade base do bot | 125 |
 | Deslize na parede | 1,5× |

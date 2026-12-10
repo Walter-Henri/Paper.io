@@ -1,4 +1,4 @@
-# Esquema do código — PAPERWORLDS 1.3.17
+# Esquema do código — PAPERWORLDS 1.4.4
 
 Catálogo de constantes, classes e funções. O diagrama correspondente está em [DIAGRAMAS.md](DIAGRAMAS.md).
 
@@ -24,10 +24,10 @@ Catálogo de constantes, classes e funções. O diagrama correspondente está em
 | `SCREEN_WIDTH` / `SCREEN_HEIGHT` | 1280 / 720 |
 | `FPS` | 60 |
 | `WINDOW_TITLE` | PAPERWORLDS |
-| `GAME_VERSION` | 1.3.41 |
+| `GAME_VERSION` | 1.4.4 |
 | `CELL_SIZE` | 6 |
-| `WORLD_COLS` / `WORLD_ROWS` | 882 / 882 |
-| `WORLD_WIDTH` / `WORLD_HEIGHT` | 5292 / 5292 |
+| `WORLD_COLS` / `WORLD_ROWS` | 764 / 764 |
+| `WORLD_WIDTH` / `WORLD_HEIGHT` | 4584 / 4584 |
 | `PLAYER_SPEED` | 155 |
 | `PLAYER_RADIUS` | 9 |
 | `TRAIL_WIDTH` | 5 |
@@ -36,14 +36,19 @@ Catálogo de constantes, classes e funções. O diagrama correspondente está em
 | `CLOSE_THRESHOLD` | 22 |
 | `RESPAWN_CLEAR_RADIUS_CELLS` | 4 |
 | `RESPAWN_SEED_RADIUS_CELLS` | 4 |
+| `STARTING_LIVES` | 4 |
+| `WIN_PERCENT` | 99.5 |
 | `BOT_SPEED_BASE` | 125 |
-| `NUM_BOTS` | 8 |
+| `NUM_BOTS` | 8 (solo; na LAN, o nº de bots depende do formato) |
+| `MATCH_FORMATS` | 1v1 = 2 slots, 2v2 = 4 slots, 4v4 = 8 slots (FFA, sem times) |
+| `MAX_LAN_PLAYERS` | 8 |
+| `PU_MAX_ITEMS` | 26 |
 | `AI_THINK_MIN` / `AI_THINK_MAX` | 0.18 / 0.45 |
 | `AI_HUNT_RANGE` | 160 |
 | `AI_DANGER_RANGE` | 90 |
 | `BOT_NAMES` | lista de apelidos |
 | `KILL_RADIUS` | raio da cabeça contra a trilha |
-| `SELF_IMMUNITY_POINTS` / `MIN_SELF_TRAIL` | legado; autocolisão está desligada |
+| `SELF_IMMUNITY_POINTS` / `MIN_SELF_TRAIL` | legado; fase 7: o próprio rastro nunca mata |
 | `CAMERA_LERP` | suavização da câmera |
 | `BG_COLOR` `GRID_COLOR` `WHITE` `BLACK` `YELLOW` `RED` `GREEN` | cores |
 | `DIR_UP` `DIR_DOWN` `DIR_LEFT` `DIR_RIGHT` `DIRECTIONS` | vetores unitários |
@@ -113,19 +118,24 @@ Chaves: `player.default`, `player.shield`, `bot.default`, `powerup.size_up`, `po
 |--------|-------|
 | `__init__(skin, level)` | mundo, player, bots, câmera, efeitos, estado da fase |
 | `_spawn_player()` | território inicial do jogador |
-| `_spawn_bots()` | cria os 8 bots |
+| `_spawn_bots()` | cria os bots (solo: 8; LAN: conforme slots e humanos) |
+| `_trim_or_fill_bots()` | ajusta bots ao formato após conhecer os humanos (LAN) |
 | `_join_pending_claim()` | aplica claim pendente antes de ler o grid |
 | `_async_claim(e, trail_points)` | agenda ou executa o claim |
 | `update(dt, keys)` | um passo de simulação |
 | `_update_trail_async(e)` | trilha; claim síncrono ou thread |
 | `_ASYNC_CLAIM_THRESHOLD` | 60 pontos |
 | `_should_claim_async(trail_points)` | decide a thread |
-| `_respawn(entity)` | disco livre ou GAME OVER individual |
+| `_respawn(entity)` | disco livre ou eliminação individual |
+| `_eliminate(victim, killer, reason)` | caminho único de eliminação (causa, território, morte) |
 | `_award_territory(killer, victim, kills)` | `transfer_owner` |
 | `_player_on_edge()` | jogador fora da própria tinta |
 | `_bomb_claim(cx, cy, radius)` | bomba do jogador |
 | `_bot_bomb_claim(bot, cx, cy, radius)` | bomba do bot |
-| `_finish(won)` | encerra a partida |
+| `_lan_host_step(dt)` | host autoritativo: snapshot ~20 Hz |
+| `_lan_client_step(dt, keys)` | cliente: aplica snapshot, resync, heartbeat |
+| `_finish(won, winner_id, end_reason)` | encerra a partida |
+| `cleanup(keep_lan)` | limpa a sessão (revanche preserva a LAN) |
 | `_push_notif(text, color)` | fila de avisos |
 | `draw(surface, assets, paused)` | quadro do mundo |
 | `_draw_grid` | grade visível |
@@ -137,6 +147,36 @@ Chaves: `player.default`, `player.shield`, `bot.default`, `powerup.size_up`, `po
 | `_draw_eagle_view` | mapa inteiro com trilhas |
 | `_draw_player_marker` | círculo e seta por 2 s |
 | `_draw_shield_vfx` | anel do escudo |
+
+## Multiplayer LAN
+
+### `src/network/lan.py`
+
+Host autoritativo em TCP (framing de 4 bytes + JSON com zlib).
+
+| Nome | Papel |
+|------|-------|
+| `sanitize_nickname(name, fallback)` | apelido único, máx. 16 caracteres, acentos preservados |
+| `LanServer` | aceita clientes, aplica `input` em `_clients[cid]["dir"]`, broadcast, `pop_disconnected`, `pop_resync_requested` |
+| `LanServer.start_match()` | inicia a partida e avisa os clientes |
+| `LanServer.request_skin(cid, idx)` / `set_host_skin(idx)` | seleção exclusiva de cores: decide sob lock por ordem de chegada; rejeita cor ocupada por outro |
+| `LanServer.reset_match()` | reabre o lobby sem fechar sockets (revanche) |
+| `LanClient` | conecta por IP, thread de recepção, `send_input`, `pop_latest_state` |
+| `LanClient.last_state_age()` | segundos desde o último `state` (heartbeat, 5 s) |
+| `LanClient.send_resync()` | pede a grade completa ao host (máx. 1 vez a cada 0,5 s) |
+| `LanClient.reset_match_state()` | volta a aguardar o host, sem desconectar |
+
+Formatos FFA sem times: 1v1 (2 slots), 2v2 (4 slots), 4v4 (8 slots) — até 8 jogadores simultâneos. Seleção exclusiva de cores no lobby: 10 cores (`SKINS`, `skin_idx` 0–9); o host valida (`request_skin` sob lock, primeiro pedido vence), troca via mensagem `skin`, mapa propagado em `lobby_state`, trocar/sair libera a cor; bots só usam cores livres. O host envia snapshot a ~20 Hz (diff RLE da grade, grade completa na 1ª transmissão, nomes, cores, score, power-ups, notificações, fim de partida). Desconexão vira eliminação; `shutdown(SHUT_RDWR)` antes de `close()` para o par perceber a queda.
+
+### `src/ui/lan_lobby.py`
+
+| Nome | Papel |
+|------|-------|
+| `LanLobbyScreen` | criar sala / entrar por IP, lista de jogadores, formato, bots e seleção exclusiva de cores |
+| Tecla `F` | troca o formato (1v1 → 2v2 → 4v4) |
+| Teclas `1–0` / clique | escolhe a cor do jogador (ocupada fica indisponível) |
+| Tecla `B` | alterna Com Bots / Só PvP |
+| `reset(keep_lan)` / `reuse_for_rematch()` | revanche sem fechar sockets |
 
 ## src/entities/world.py
 
@@ -178,10 +218,13 @@ Constantes de módulo: `WALL_SLIDE_SPEED_MULT` 1.5, `SLIDE_MARGIN_PX` 1, `SLIDE_
 | `clear_owner(owner_id)` | apaga um dono |
 | `_rasterize_segment` | Bresenham supercover |
 | `_seal_diagonal_gaps` | fecha vazamento diagonal |
-| `_bridge_endpoints` | liga a trilha ao território |
-| `_reachable_local` | flood na janela (apoio) |
-| `claim_enclosed_area(trail_points, owner_id)` | scanline do polígono |
+| `_bridge_endpoints` | liga a trilha ao território (nunca atravessa terra inimiga) |
+| `claim_enclosed_area(trail_points, owner_id)` | flood exterior + scanline; pinta trilha fina e interior |
 | `claim_polygon` | alias de `claim_enclosed_area` |
+| `grid_patch(bbox)` | diff RLE da grade (rede) |
+| `grid_full_patch()` | grade completa (1ª transmissão) |
+| `apply_grid_patch(patch)` | aplica patch do host (cliente) |
+| `pop_net_dirty_bbox()` | região suja desde o último broadcast |
 
 ## src/entities/player.py
 
@@ -194,8 +237,8 @@ Constantes de módulo: `WALL_SLIDE_SPEED_MULT` 1.5, `SLIDE_MARGIN_PX` 1, `SLIDE_
 | `__init__(x, y, color, speed, name, secondary, accent)` | estado vivo, direção, trilha |
 | `radius` | propriedade, cresce com power-up de tamanho |
 | `set_direction(dx, dy)` | aceita 180 graus |
-| `update_trail_and_claim(world)` | fora pinta trilha; ao voltar chama `claim_polygon` |
-| `kill()` | morre e guarda `death_timer` |
+| `update_trail_and_claim(world)` | código morto (o caminho ativo é `GameSession._update_trail_async`) |
+| `kill()` | morre, limpa trilha/efeitos, restaura speed, guarda `death_timer` |
 | `draw(...)` | corpo e trilha |
 | `draw_name_tag(...)` | apelido flutuante |
 
@@ -206,7 +249,8 @@ Campos de instância usados pelo resto do jogo: `id`, `x`, `y`, `direction`, `sp
 | Método | Papel |
 |--------|-------|
 | `__init__(x, y, skin)` | aplica a skin |
-| `handle_input(keys)` | WASD e setas |
+| `handle_keydown(key)` | buffer de direção; vale no countdown |
+| `handle_input(keys)` | WASD e setas; toque de direção vence tecla segurada |
 
 ## src/entities/bot.py
 
@@ -219,17 +263,17 @@ Campos de instância usados pelo resto do jogo: `id`, `x`, `y`, `direction`, `sp
 | `profile` | perfil atual |
 | `update_ai(dt, world, entities, powerup_items)` | decide o próximo ato |
 | `_do_expand` | sai para desenhar |
-| `_do_return` | volta para a própria tinta |
-| `_do_evade` | foge de trilha próxima |
+| `_do_return` | volta para a própria tinta (prefere o próprio território) |
+| `_do_evade` | foge de trilha próxima (lookahead 28) |
 | `_best_powerup` | item dentro do alcance do perfil |
 | `_find_hunt_target` | cabeça inimiga caçável |
-| `_find_intercept` | ponto à frente da trilha inimiga |
+| `_find_intercept` | ponto à frente da trilha inimiga (validado no mapa) |
 | `_assess_danger` | risco imediato |
 | `_threat_direction` | vetor para longe da ameaça |
-| `_steer_to(tx, ty)` | escolhe um dos quatro eixos |
-| `_strategic_turn` | muda de eixo no território |
+| `_steer_to(tx, ty)` | escolhe um dos quatro eixos (sem reversão de 180°) |
+| `_strategic_turn` | muda de eixo no território (amostragem uniforme de 6 px) |
 | `_best_direction_toward_own` | volta para a base |
-| `_force_unstick` | se o passo não anda |
+| `_force_unstick` | se o passo não anda (só perpendiculares) |
 | `draw` | corpo do bot |
 | `_trail_color_by_state` | cor da trilha conforme a FSM |
 
@@ -290,7 +334,7 @@ Campos: `points`, `active`, `owner_id`, `color`.
 
 ## src/systems/powerups.py
 
-Constantes: `PU_SIZE_UP`, `PU_SPEED`, `PU_BOMB`, `PU_SHIELD`, `PU_EAGLE`, `SPAWN_INTERVAL`, `MAX_ITEMS`, `ITEM_RADIUS`.
+Constantes: `PU_SIZE_UP`, `PU_SPEED`, `PU_BOMB`, `PU_SHIELD`, `PU_EAGLE`, `PU_MAGNET`, `SPAWN_INTERVAL`, `MAX_ITEMS` (= `PU_MAX_ITEMS` = 26; o 14 é só fallback), `ITEM_RADIUS`.
 
 ### `PowerUpItem`
 
@@ -310,10 +354,11 @@ Constantes: `PU_SIZE_UP`, `PU_SPEED`, `PU_BOMB`, `PU_SHIELD`, `PU_EAGLE`, `SPAWN
 |--------|-------|
 | `__init__(world_width, world_height)` | listas e efeitos do jogador |
 | `_try_spawn()` | novo item se couber |
-| `update(...)` | spawn, coleta do jogador e dos bots |
+| `update(...)` | spawn, coleta do jogador, dos bots e dos humanos remotos |
 | `_apply(kind, px, py, claim_bomb_callback)` | efeito no jogador |
-| `_apply_to_bot(...)` | efeito no bot |
-| `update_bot_effects(dt, bots)` | timers dos bots |
+| `_apply_to_entity(...)` | efeito em bot ou humano remoto |
+| `_apply_to_bot(...)` | alias de compatibilidade de `_apply_to_entity` |
+| `update_bot_effects(dt, bots)` | timers dos bots e humanos remotos |
 | `has(kind)` | efeito do jogador ativo |
 | `speed_multiplier` | 1 ou dobro |
 | `size_multiplier` | 1 ou 2 |
@@ -321,6 +366,20 @@ Constantes: `PU_SIZE_UP`, `PU_SPEED`, `PU_BOMB`, `PU_SHIELD`, `PU_EAGLE`, `SPAWN
 | `eagle_active` | bool |
 | `draw_world` | itens no mapa |
 | `draw_hud` | ícones ativos |
+
+## src/systems/territory_fill.py
+
+| Nome | Papel |
+|------|-------|
+| `compute_claim_mask(...)` | claim = interior fechado + trilha fina (flood exclui halo externo) |
+| `flood_exterior_local(wall)` | flood 4-conectado por scanlines a partir das bordas |
+| `scanline_fill_local(...)` | preenchimento par-ímpar do polígono |
+| `find_enclosed_territory_holes(...)` | buracos internos cercados pelo território |
+| `thicken_barrier_local(barrier)` | espessa a barreira 1 célula (parede do flood) |
+| `fill_one_cell_holes(owner_mask, playable)` | fecha buracos de 1 célula |
+| `barrier_to_local(...)` | barreira global → janela local |
+| `polygon_mask_world(...)` | máscara da arena a partir do polígono |
+| `closed_polygon(points, eps)` | fecha o anel da trilha |
 
 ## src/systems/assets.py
 
