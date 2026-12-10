@@ -3,9 +3,12 @@
 [![Version](https://img.shields.io/badge/Version-1.4.5-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
+[![Tests](https://img.shields.io/badge/Tests-165%20passed-brightgreen)](tests/)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 **PAPERWORLDS** é um jogo de ação e estratégia de captura de território desenvolvido em Python e Pygame. Inspirado em clássicos do gênero, o jogo se destaca por utilizar os contornos geográficos reais dos **27 estados brasileiros** como arenas. O objetivo é traçar trilhas, fechar polígonos e pintar o mapa, eliminando adversários e sobrevivendo até dominar a área jogável.
+
+![Gameplay no Distrito Federal — jogador (azul) expandindo território contra 8 bots](docs/images/gameplay.png)
 
 > 📊 **Acompanhe o progresso e atualizações do projeto:** https://status-weld-phi.vercel.app/
 
@@ -16,12 +19,15 @@
 1. [✨ Destaques do Jogo](#-destaques-do-jogo)
 2. [🚀 Como Executar](#-como-executar)
 3. [🎮 Como Jogar](#-como-jogar)
-4. [🌐 Multiplayer (LAN)](#-multiplayer-lan)
-5. [🏗️ Arquitetura do Projeto](#️-arquitetura-do-projeto)
-6. [📚 Tecnologias e Bibliotecas](#-tecnologias-e-bibliotecas)
-7. [📖 Documentação Completa](#-documentação-completa)
-8. [🗺️ Diagramas e Detalhes por Módulo](#️-diagramas-e-detalhes-por-módulo)
-9. [📜 Histórico Recente (Changelog)](#-histórico-recente-changelog)
+4. [🖼️ Telas do Jogo](#️-telas-do-jogo)
+5. [🎁 Itens Coletáveis](#-itens-coletáveis)
+6. [🗺️ As 27 Fases](#️-as-27-fases)
+7. [🌐 Multiplayer (LAN)](#-multiplayer-lan)
+8. [🏗️ Arquitetura do Projeto](#️-arquitetura-do-projeto)
+9. [📚 Tecnologias e Bibliotecas](#-tecnologias-e-bibliotecas)
+10. [📖 Documentação Completa](#-documentação-completa)
+11. [🗺️ Diagramas e Detalhes por Módulo](#️-diagramas-e-detalhes-por-módulo)
+12. [📜 Histórico Recente (Changelog)](#-histórico-recente-changelog)
 
 ---
 
@@ -35,7 +41,7 @@
 - 🤖 **IA Progressiva:** Todos os bots usam o perfil máximo (`dificil`) com `evolve_for_level()`: a cada nível a IA reage mais rápido, caça mais longe e aceita trilhas mais longas — sem bônus artificial de velocidade.
 - 🛡️ **Deslize na Barreira:** Mecânica de *wall-slide* suave a 1,5× de velocidade, seguindo o polígono vetorial do estado via `_outline_segs` pré-computados, com histerese (`SLIDE_RELEASE_PX = 10 px`) para eliminar o efeito serrote.
 - ❤️ **Sistema de Vidas:** Cada entidade começa com 4 vidas (`STARTING_LIVES`). Mortes consomem uma vida; chegar a 0 resulta em eliminação permanente (`permanent_out`).
-- 🧲 **6 Power-ups:** `EXPANSÃO`, `TURBO`, `BOMBA`, `ESCUDO`, `VISÃO` e o novo **`ÍMÃ`** — atrai itens próximos (240 px) e amplia o limiar de fechamento rápido de trilha em 1,6×.
+- 🧲 **6 Power-ups:** `EXPANSÃO`, `TURBO`, `BOMBA`, `ESCUDO`, `VISÃO` e o **`ÍMÃ`** — veja a tabela completa com efeitos e durações em [🎁 Itens Coletáveis](#-itens-coletáveis).
 - 🌐 **Multiplayer (LAN):** até **8 jogadores simultâneos** em rede local, formatos **1v1 (2), 2v2 (4) e 4v4 (8)**, todos contra todos (FFA, sem times), com host autoritativo e sincronização da grade de território em tempo real.
 - 🗺️ **Campanha solo em 27 níveis:** mapas dos estados em ordem crescente de área geográfica real (1 Distrito Federal → 27 Amazonas), com tela de vitória e "Próximo Nível".
 - 🎨 **Temas de Interface:** Tema Padrão (padrão inicial, sem sprites de fundo), Arte (mapa do Brasil em papel), Arte (GIF) (a mesma arte animada) e Tema Natalino (backgrounds natalinos com neve), em Configurações → Configurações de Interface.
@@ -51,8 +57,8 @@
 ### Instalação
 1. Clone este repositório:
 ```bash
-   git clone https://github.com/seu-usuario/paperworlds.git
-   cd paperworlds
+   git clone https://github.com/Walter-Henri/Paper.io.git
+   cd Paper.io
 ```
 2. Crie e ative um ambiente virtual (recomendado):
 ```bash
@@ -67,6 +73,13 @@
 ```bash
    python main.py          # modo normal
    python main.py --debug  # ativa logging detalhado
+```
+
+### Testes
+```bash
+   pip install pytest
+   python -m pytest tests/ -v   # 165 testes passando
+   python tests/run_tests.py    # runner sem dependência de pytest
 ```
 
 ---
@@ -94,15 +107,7 @@
 
 5. **Combate:** Cortar a trilha de um inimigo o elimina (consome uma das suas vidas) e transfere todo o seu território para você. Passar sobre o **próprio rastro não mata** (regra do Paper.io) — só morre quem tem o rastro cortado por outro jogador ou bot.
 
-6. **Power-ups:** 6 tipos de itens espalhados pelo mapa:
-   | Power-up | Label | Duração | Efeito |
-   | :--- | :--- | :--- | :--- |
-   | `SIZE_UP` | EXPANSÃO | 4 s | Dobra a área conquistada por fechamento |
-   | `SPEED` | TURBO | 3 s | Dobra a velocidade de movimento |
-   | `BOMB` | BOMBA | instantâneo | Explosão circular de tinta ao redor da posição |
-   | `SHIELD` | ESCUDO | 3 s | Imunidade a cortes de trilha por inimigos |
-   | `EAGLE` | VISÃO | 5 s | Zoom afastado (Eagle View) com câmera aérea |
-   | `MAGNET` | ÍMÃ | 5 s | Atrai itens próximos (240 px); amplia fechamento rápido (1,6×) |
+6. **Power-ups:** 6 tipos de itens espalhados pelo mapa, com efeitos e durações em [🎁 Itens Coletáveis](#-itens-coletáveis).
 
 ### Condições de Vitória
 
@@ -114,9 +119,87 @@ A condição de derrota individual (Game Over sem encerrar a partida) ocorre ao 
 
 ---
 
+## 🖼️ Telas do Jogo
+
+### Menu inicial — 4 temas de interface
+
+A tela inicial muda conforme o tema escolhido em Configurações → Configurações de Interface. A escolha fica salva e vale para menu, seleção, vitória e game over.
+
+| Tema Padrão | Arte | Tema Natalino |
+| :---: | :---: | :---: |
+| ![Menu do Tema Padrão: fundo escuro procedural com grade e botões do jogo](docs/images/menu_padrao.png) | ![Menu do tema Arte: mapa do Brasil em papel, arte única](docs/images/menu_arte.jpg) | ![Menu do Tema Natalino: arte de Natal com neve, árvore e Papai Noel](docs/images/menu_natalino.jpg) |
+| Fundo procedural com grade e botões do jogo | Mapa do Brasil em papel, arte única | Arte de Natal com neve e flocos |
+
+O tema **Arte (GIF)** usa a mesma arte do tema Arte, mas animada (GIF de 49 frames) — é o único background animado do jogo.
+
+### Gameplay
+
+![Partida no Distrito Federal: jogador azul expandindo território, bots disputando o mapa, HUD com vidas, placar e ranking](docs/images/gameplay.png)
+
+Partida solo no nível 1 (Distrito Federal) contra 8 bots: o jogador desenha trilhas para fora do território e fecha polígonos para pintar o mapa. O HUD mostra vidas, porcentagem de território, ranking e os itens coletados.
+
+### Seleção de personagem e skin
+
+![Tela de seleção de personagem: 10 cores, card de skin personalizada, barra de nível e botões Voltar, Jogar e Multijogador](docs/images/selecao_skin.png)
+
+Antes de jogar, o jogador escolhe uma das **10 cores** (Azure, Crimson, Emerald, Amber, Violet, Rose, Teal, Gold, Indigo, Lime) ou a skin **Personalizada** (id 99), desenhada no editor de skins ("Desenhar Skin", grade 16×16 com 12 cores). Na mesma tela, escolhe-se o nível da campanha (D / E ou as setas). No multiplayer LAN, a skin personalizada não entra: lá a cor é o `skin_idx` (0–9), exclusivo por jogador e validado pelo host.
+
+### Tela de vitória
+
+![Tela de vitória do nível 1: painel com território conquistado, eliminações e botões Próximo Nível, Jogar Novamente e Menu Principal](docs/images/vitoria.png)
+
+Ao vencer um nível, a tela mostra o território conquistado e as eliminações, com os botões **Próximo Nível** (avança na campanha), **Jogar Novamente** (repete o nível) e **Menu Principal**. Vencer o nível 27 (Amazonas) encerra a campanha com "Campanha concluída!".
+
+### Tela de derrota
+
+![Tela de derrota: GAME OVER, território conquistado e eliminações, com botões Jogar Novamente e Menu Principal](docs/images/derrota.png)
+
+Ao perder as 4 vidas (ou ficar sem espaço para renascer), aparece o **GAME OVER** com o território conquistado e as eliminações da partida, e os botões **Jogar Novamente** e **Menu Principal**. Na LAN, a derrota de um jogador não encerra a partida para os demais.
+
+---
+
+## 🎁 Itens Coletáveis
+
+Os itens aparecem espalhados pela arena: **até 26 itens** simultâneos no mapa, com novos itens a cada **2,6 s**, em lotes de 4. Coletar o mesmo efeito de novo **reinicia o tempo** — os efeitos não acumulam. Bots e humanos remotos (LAN) também coletam e recebem os efeitos. Valores exatos de `POWERUP_DEFS` em `src/systems/powerups.py`.
+
+| Ícone | Item | Duração | Efeito |
+| :---: | :--- | :---: | :--- |
+| <img src="docs/images/powerups/size_up.png" alt="Ícone do item Expansão" width="48"> | **EXPANSÃO** (`SIZE_UP`) | 4 s | Dobra o tamanho do personagem (raio ×2): trilha mais larga e área de coleta maior. |
+| <img src="docs/images/powerups/speed.png" alt="Ícone do item Turbo" width="48"> | **TURBO** (`SPEED`) | 3 s | Velocidade dobrada (×2). |
+| <img src="docs/images/powerups/bomb.png" alt="Ícone do item Bomba" width="48"> | **BOMBA** (`BOMB`) | instantâneo | Conquista uma área circular de **90 px de raio** ao redor do ponto da coleta para quem coletou. |
+| <img src="docs/images/powerups/shield.png" alt="Ícone do item Escudo" width="48"> | **ESCUDO** (`SHIELD`) | 3 s | Protege a trilha do dono contra cortes: enquanto ativo, ninguém consegue cortar o seu rastro. |
+| <img src="docs/images/powerups/eagle.png" alt="Ícone do item Visão" width="48"> | **VISÃO** (`EAGLE`) | 5 s | Câmera afastada (zoom 0,70, visão ~43% maior) com o jogador no centro — o "Eagle View". |
+| <img src="docs/images/powerups/magnet.png" alt="Ícone do item Ímã" width="48"> | **ÍMÃ** (`MAGNET`) | 5 s | Atrai os itens próximos (raio de 240 px) para o jogador; também amplia em 1,6× o limiar de fechamento rápido da trilha. |
+
+O HUD exibe os efeitos ativos e o painel **COLETADOS** conta quantos itens de cada tipo o jogador já pegou na partida.
+
+---
+
+## 🗺️ As 27 Fases
+
+A campanha solo tem **27 fases**, uma para cada estado brasileiro. Os mapas usam os contornos geográficos reais dos estados, em **ordem crescente de área geográfica real** — do menor para o maior: o nível 1 é o Distrito Federal (menor) e o nível 27 é o Amazonas (maior). A ordem é calculada pela área do polígono (shoelace sobre lon·cos(lat)) em `src/core/brazil_maps.py` e travada por teste (`tests/test_map_order.py`).
+
+| Nível | Estado | Nível | Estado | Nível | Estado |
+| :---: | :--- | :---: | :--- | :---: | :--- |
+| 1 | Distrito Federal | 10 | Amapá | 19 | Tocantins |
+| 2 | Sergipe | 11 | Ceará | 20 | Maranhão |
+| 3 | Alagoas | 12 | Acre | 21 | Goiás |
+| 4 | Rio de Janeiro | 13 | Paraná | 22 | Mato Grosso do Sul |
+| 5 | Espírito Santo | 14 | Roraima | 23 | Bahia |
+| 6 | Rio Grande do Norte | 15 | Rondônia | 24 | Minas Gerais |
+| 7 | Paraíba | 16 | São Paulo | 25 | Mato Grosso |
+| 8 | Santa Catarina | 17 | Piauí | 26 | Pará |
+| 9 | Pernambuco | 18 | Rio Grande do Sul | 27 | Amazonas |
+
+Vencer um nível destrava o próximo; a vitória no nível 27 encerra a campanha. O progresso fica salvo e a campanha sempre recomeça do nível 1 para um save novo.
+
+---
+
 ## 🌐 Multiplayer (LAN)
 
 Até **8 jogadores simultâneos** em rede local, todos contra todos (FFA, sem times).
+
+![Lobby LAN do host: jogadores conectados, formato 4v4 e seleção exclusiva de cores](docs/images/lobby.png)
 
 ### Como jogar
 Menu principal → **Multijogador (LAN)** → **Criar Sala** (host) ou **Entrar em Sala** (cliente, pelo IP do host).
@@ -217,7 +300,8 @@ paperworlds/
     ├── BIBLIOTECAS.md        # Detalhamento de cada dependência
     ├── ESQUEMA.md            # Esquema completo de constantes, classes e funções
     ├── DIAGRAMAS.md          # Índice dos diagramas
-    └── diagramas/            # Diagramas atomizados por responsabilidade (00–09)
+    ├── diagramas/            # Diagramas atomizados por responsabilidade (00–09)
+    └── images/               # Imagens deste README (capturas reais do jogo)
 ```
 
 > **Nota:** Os arquivos `__init__.py` nos subdiretórios são intencionalmente vazios, servindo apenas para declarar os namespaces dos pacotes Python.
@@ -248,6 +332,7 @@ paperworlds/
 | :--- | :--- | :--- |
 | **pygame** | `2.5.0` | Janela SCALED+DOUBLEBUF, eventos, superfícies, fontes, mixer (22050 Hz) e controle de FPS. |
 | **numpy** | `1.24.0` | Grade de território (`int16`/`uint8`), paletas de renderização (`surfarray.blit_array`), algoritmos de preenchimento em `territory_fill.py` e síntese de áudio procedural em `audio.py`. |
+| **Pillow** | `10.0.0` | Leitura dos frames do GIF animado do tema Arte (GIF) e carregamento da skin personalizada desenhada pelo jogador. |
 | **stdlib** | Python 3.9+ | `threading` (claim assíncrono), `math` (geometria/outline), `json` (save/sprites), `typing` (anotações), `collections.deque` (flood fill em `territory_fill.py`). |
 
 ---
@@ -262,7 +347,8 @@ Para detalhes técnicos profundos, consulte os documentos especializados na raiz
 | [CHANGELOG.md](CHANGELOG.md) | Histórico completo de todas as versões e correções de bugs. |
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Fluxo da partida, estados da aplicação e estrutura de dados. |
 | [docs/BIBLIOTECAS.md](docs/BIBLIOTECAS.md) | Detalhamento de cada módulo da biblioteca padrão e externa utilizado. |
-| [docs/ESQUEMA.md](docs/ESQUEMA.md) | Esquema completo de constantes, classes e funções. |
+| [docs/ESQUEMA.md](docs/ESQUEMA.md) | Esquema completo de classes e funções. |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Arquitetura modular e fluxo de execução (em inglês). |
 
 ---
 
@@ -330,8 +416,9 @@ A pasta `docs/diagramas/` contém a documentação técnica atomizada, com diagr
 
 ### **v1.3.18** (2026-11-30)
 - **Novo módulo `src/systems/territory_fill.py`:** Flood exterior local (NumPy) unido a scanline de reforço e fechamento de buracos de 1 célula. Substitui scanline isolada que falhava em polígonos abertos.
-- Arena do estado gerada por scanline NumPy (~20 ms em vez de travar com `point_in_polygon`).
-- `World.claim_enclosed_area` delega ao novo módulo.
+- Deslize na barreira segue o contorno vetorial do estado (não a grade em escada). Sem saltos, sem inversão de lado; liberação apenas com folga e direção para o interior.
+- Conquista por scanline: interior completo, sem retalhos inimigos e sem buracos.
+- Reescrita completa de README, arquitetura, bibliotecas, esquema atômico e diagramas em `docs/`.
 
 ### **v1.3.17** (2026-11-29)
 - Deslize na barreira segue o contorno vetorial do estado (não a grade em escada). Sem saltos, sem inversão de lado; liberação apenas com folga e direção para o interior.
