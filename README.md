@@ -503,11 +503,11 @@ A tabela abaixo organiza as frentes de trabalho do projeto para facilitar a leit
 | Frente | O que envolve | Responsáveis (conforme a divisão registrada) |
 | :--- | :--- | :--- |
 | **Programação e implementação do jogo** | Loop principal, `GameSession`, regras, colisão, território, power-ups, HUD e menus | Walter (maior parte), com Roberta |
-| **Multiplayer / rede TCP** | `LanServer`/`LanClient`, snapshot, lobby, cores exclusivas, sincronização de estado | Walter, com Roberta |
+| **Multiplayer / rede TCP** | `LanServer`/`LanClient`, snapshot, lobby, cores exclusivas, sincronização de estado | Walter Henrique |
 | **Mapas e coordenadas** | `state_outlines.json`, `brazil_maps.py`, ordem dos estados por área, campanha 1→27 | Walter, com Roberta |
 | **Sprites, áudio e fontes** | `sprites.json`, SVGs dos coletáveis, artes dos menus, músicas e SFX, temas de interface | Pedro e Gabriel (visual/estética), com alterações no código |
 | **Movimentação e controles** | `handle_input`, WASD/setas, deslize na barreira, câmera | Walter, com Roberta |
-| **Sincronização de estado e bots** | FSM dos bots, `DifficultyProfile`, snapshot da grade, coletáveis no multiplayer | Walter, com Roberta |
+| **Sincronização de estado e bots** | FSM dos bots, `DifficultyProfile`, snapshot da grade, coletáveis no multiplayer | Walter Henrique |
 | **Relatório, organização e apresentação** | Relatório do projeto, slides, organização e participação no código | Landson |
 
 ### Comunicação e organização interna
