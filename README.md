@@ -4,7 +4,6 @@
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
 [![Tests](https://img.shields.io/badge/Tests-165%20passed-brightgreen)](tests/)
-[![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 **PAPERWORLDS** é um jogo de ação e estratégia de captura de território desenvolvido em Python e Pygame. Inspirado em clássicos do gênero, o jogo se destaca por utilizar os contornos geográficos reais dos **27 estados brasileiros** como arenas. O objetivo é traçar trilhas, fechar polígonos e pintar o mapa, eliminando adversários e sobrevivendo até dominar a área jogável.
 
@@ -648,11 +647,5 @@ O desafio mais profundo foi a lógica para compartilhar o estado do mapa e dos b
 
 - **Ler a documentação das bibliotecas é muito importante e evita bastante dor de cabeça.** Vários bugs do projeto (indexação do NumPy, GIF no Pygame, superfícies paletizadas) só existiram porque a equipe usou uma função sem ler como ela realmente se comporta. Depois que o hábito de consultar a documentação entrou no fluxo, os erros desse tipo praticamente sumiram.
 - **Até aquilo que parece simples pode virar um grande problema se for mal implementado ou mal importado.** Um eixo invertido, um import errado, um `path` trocado no JSON — detalhes pequenos travaram o projeto por horas. A resposta foi **modularizar o código** (cada módulo com uma responsabilidade só, ver Arquitetura do Projeto) e **separar os dados em JSON e configurações** (`sprites.json`, `state_outlines.json`, `game_config.py`): assim, um erro fica contido no módulo ou no dado onde nasceu, e corrigir não exige reescrever o resto.
-
-## 📄 Licença
-
-Este projeto está licenciado sob a **MIT License**. Sinta-se livre para estudar, modificar e contribuir com o desenvolvimento.
-
-> [VERIFICAR: o arquivo `LICENSE` com o texto da licença MIT não existe no repositório — o texto da licença precisa ser adicionado.]
 
 > Desenvolvido com ❤️ e Python.
