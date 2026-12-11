@@ -1,0 +1,421 @@
+{
+  "categorias": [
+    {
+      "cor": "#6366f1",
+      "icone": "📚",
+      "id": "documentacao",
+      "itens": [
+        {
+          "descricao": "Limpeza de referências ultrapassadas e re-PR",
+          "status": "concluido",
+          "titulo": "Clean-up"
+        },
+        {
+          "descricao": "389 linhas com histórico das versões 1.0.0 a 1.4.5, resumo, bugs conhecidos e versionamento semântico.",
+          "status": "concluido",
+          "titulo": "CHANGELOG.md"
+        },
+        {
+          "descricao": "451 linhas, 32 módulos em src/, 27 classes, FSM dos bots, pipeline de power-ups, fallback de sprites, multiplayer LAN e histórico de bugfixes.",
+          "status": "concluido",
+          "titulo": "ARCHITECTURE.md"
+        },
+        {
+          "descricao": "README completo conforme o relatório da disciplina: 436 linhas originais preservadas + 222 inserções e 0 remoções (b656c10), depois 7 linhas da seção de licença removidas (95cf2b5, arquivo LICENSE inexistente). Badge v1.4.5, imagens reais do jogo (menu, gameplay, lobby, vitória, derrota, seleção de skin), como jogar, tabela de coletáveis com efeitos e durações, as 27 fases, contagem real de testes (165 passed), equipe e divisão de trabalho do Grupo 9 (multiplayer/rede TCP e sincronização de estado e bots só de Walter Henrique, 608edda), conceitos da disciplina com o local exato no código e desafios/erros/lições.",
+          "status": "concluido",
+          "titulo": "README.md"
+        },
+        {
+          "descricao": "138 linhas com marca TerritórIO, territorio_save.json e notas da v1.4.5.",
+          "status": "concluido",
+          "titulo": "DOCUMENTACAO.md"
+        },
+        {
+          "descricao": "165 testes pytest, 0 falhas.",
+          "status": "concluido",
+          "titulo": "Suite de testes automatizados"
+        },
+        {
+          "descricao": "Alinhamento completo de run_tests.py (49/49) e pytest (63 testes) com AABB/radius em test_collision.py e métodos atuais do SpriteManager.",
+          "status": "concluido",
+          "titulo": "Atualização da suíte de testes e pytest.ini (v1.3.23)"
+        },
+        {
+          "descricao": "Workflow com espera de 3 minutos, execução de run_tests.py + pytest, remoção automática de __pycache__ e .gitignore configurado.",
+          "status": "concluido",
+          "titulo": "Workflow GitHub Actions em pt-BR e .gitignore"
+        },
+        {
+          "descricao": "Adicionado link direto para https://status-weld-phi.vercel.app/ e para o site de arquitetura https://arvore-paper.vercel.app/ no README.md.",
+          "status": "concluido",
+          "titulo": "Link do painel de status no README.md"
+        },
+        {
+          "descricao": "Página única (1029 linhas) com árvore arquitetural navegável, inventário de módulos, fluxo de partida e grafo de dependências, servida em https://arvore-paper.vercel.app/ e atualizada para a v1.4.5.",
+          "status": "concluido",
+          "titulo": "Site de arquitetura interativa (index.html)"
+        },
+        {
+          "descricao": "Código e documentação enviados para github.com/Walter-Henri/Paper.io: 4 commits na v1.4.4, 4 commits na v1.4.5 (feat temas Arte GIF, docs 1.4.5, README detalhado f0ec333 e site bd4c91c) e 3 commits de README completo na madrugada de 2026-12-11 (b656c10, 95cf2b5 e 608edda; HEAD atual 608edda), todos em português com [skip ci], autor Walter-Henri. Tag v1.4.5 enviada, apontando para bd4c91c.",
+          "status": "concluido",
+          "titulo": "Pushes ao GitHub (v1.4.4 e v1.4.5)"
+        },
+        {
+          "descricao": "Tag anotada v1.4.5 criada e enviada ao remoto, apontando para o commit bd4c91c (README detalhado e index.html do site atualizados; HEAD atual é 608edda, após os commits de README completo). Tagger Walter-Henri.",
+          "status": "concluido",
+          "titulo": "Tag v1.4.5 no GitHub"
+        },
+        {
+          "descricao": "Deck PaperWorld com design inspirado no jogo (papel quadriculado, cores das skins): objetivos, divisão de trabalho, organização (Telegram), ferramentas, estrutura, desafios, telas, temas do jogo e itens coletáveis.",
+          "status": "concluido",
+          "titulo": "Apresentação do Grupo 9 (10 slides)"
+        },
+        {
+          "descricao": "Roteiro técnico em DOCX (11 páginas, 18–22 min): lógicas do jogo, arquitetura e classes, bibliotecas externas, IA dos bots, multiplayer LAN e skins personalizadas.",
+          "status": "concluido",
+          "titulo": "Roteiro de apresentação"
+        }
+      ],
+      "nome": "Documentação e Testes"
+    },
+    {
+      "cor": "#10b981",
+      "icone": "🎮",
+      "id": "gameplay",
+      "itens": [
+        {
+          "descricao": "Aproveita a regra que limita o renascimento, em areas não conquistadas, dos BOTs/PLAYER, para acionar o gatilho de GAME-OVER, ",
+          "status": "concluido",
+          "titulo": "OTIMIZAR REGRAS DE RENASCIMENTO"
+        },
+        {
+          "descricao": "Aprimorar o gerenciamento de memoria, aplicar o uso de Mult-Threads ",
+          "status": "concluido",
+          "titulo": "Otimização de Desempenho"
+        },
+        {
+          "descricao": "Skins com cores únicas para personalização.",
+          "status": "concluido",
+          "titulo": "10 skins selecionáveis"
+        },
+        {
+          "descricao": "IA de 6 estados com coleta estratégica de power-ups.",
+          "status": "concluido",
+          "titulo": "8 bots adversários"
+        },
+        {
+          "descricao": "Todos os bots usam o perfil 'dificil' (think_interval 0,14 s, ~7×/s, hunt 45%, intercept 40%), que evolui a cada nível via evolve_for_level (think até 0,07 s, hunt até 80%). Perfis fácil/médio foram removidos.",
+          "status": "concluido",
+          "titulo": "Perfil único de dificuldade (Difícil)"
+        },
+        {
+          "descricao": "Dificuldade progressiva que deixa os bots mais espertos a cada nova fase/nível alcançado.",
+          "status": "concluido",
+          "titulo": "Evolução da inteligência dos bots"
+        },
+        {
+          "descricao": "Expansão (4 s, raio ×2), Turbo (3 s, velocidade ×2), Bomba (instantânea, círculo de 90 px), Escudo (3 s, protege a trilha), Visão (5 s, zoom 0,70) e Ímã (5 s, atrai itens num raio de 240 px). Ícones SVG próprios; spawn de até 26 itens, novos a cada 2,6 s em lotes de 4.",
+          "status": "concluido",
+          "titulo": "6 power-ups coletáveis"
+        },
+        {
+          "descricao": "Polígonos geográficos reais dos estados.",
+          "status": "concluido",
+          "titulo": "27 mapas dos estados brasileiros"
+        },
+        {
+          "descricao": "Os 27 estados em ordem crescente de área geográfica real (shoelace sobre lon·cos(lat)): nível 1 Distrito Federal → nível 27 Amazonas.",
+          "status": "concluido",
+          "titulo": "Ordem dos mapas por área real"
+        },
+        {
+          "descricao": "1 estado por nível, em sequência.",
+          "status": "concluido",
+          "titulo": "Progressão por nível"
+        },
+        {
+          "descricao": "Campanha solo começa no nível 1; vitória mostra tela de vitória e abre o próximo nível; vitória no nível 27 mostra 'Campanha concluída!'; telas de vitória e derrota com estatísticas da partida.",
+          "status": "concluido",
+          "titulo": "Progressão 1→27 e telas de vitória/derrota"
+        },
+        {
+          "descricao": "Radar tático e painel de estatísticas.",
+          "status": "concluido",
+          "titulo": "Modo Predador"
+        },
+        {
+          "descricao": "Correção das falhas no preenchimento da área de território conquistada.",
+          "status": "concluido",
+          "titulo": "Preenchimento de território"
+        },
+        {
+          "descricao": "Passar sobre a própria trilha NÃO elimina jogador nem bot (regra do Paper.io). A checagem de auto-trilha foi removida de collision.py; o motivo self_trail foi extinto do código.",
+          "status": "concluido",
+          "titulo": "Próprio rastro não mata"
+        },
+        {
+          "descricao": "Zoom afastado (escala 0,70) com o jogador sempre no centro da tela; trilhas e território continuam visíveis. Efeito do coletável Visão, dura 5 s.",
+          "status": "concluido",
+          "titulo": "Câmera Visão de Águia"
+        },
+        {
+          "descricao": "Mapas carregados não estão assumindo o formato dos estados do Brasil como esperado.",
+          "status": "concluido",
+          "titulo": "Geração do mapa"
+        },
+        {
+          "descricao": "Ordem lógica da contagem e sequência das novas fases (1, 2, 3, 4...).",
+          "status": "concluido",
+          "titulo": "Sequência de fases"
+        },
+        {
+          "descricao": "Exibição sequencial (Fase 1: {Estado}, Fase 2: {Estado}...) com transição e troca do formato do mapa.",
+          "status": "concluido",
+          "titulo": "Feedback visual das fases"
+        },
+        {
+          "descricao": "Player e bots renascem enquanto houver disco livre (r=4 células). Vitória: pintar ≥99,5% da área jogável (WIN_PERCENT) ou ser o último sobrevivente.",
+          "status": "concluido",
+          "titulo": "Ressurreição e vitória"
+        },
+        {
+          "descricao": "Implementar a mecânica de roubo e transferência do território de adversários eliminados para o Player ou Bot responsável pela eliminação, atualizando a propriedade real das áreas, pontuação e representação visual do mapa.",
+          "status": "concluido",
+          "titulo": "Conquista de território de jogadores eliminados"
+        },
+        {
+          "descricao": "Implementar movimentação adaptativa para Players e Bots nas barreiras externas dos mapas estaduais. Os personagens deverão deslizar suavemente acompanhando o contorno geométrico real, preservando a aceleração e a velocidade tangencial, sem ficarem presos, travados ou atravessarem os limites.",
+          "status": "concluido",
+          "titulo": "Deslizamento inteligente nas barreiras do mapa"
+        },
+        {
+          "descricao": "Tema de interface natalino: backgrounds de Natal (menu, seleção, vitória, game over) + neve caindo (45 flocos). As skins natalinas (Papai Noel, Elfo, Rena, Boneco de Neve) não existem como arquivos — só o tema.",
+          "status": "concluido",
+          "titulo": "Tema natalino (sem skins natalinas)"
+        },
+        {
+          "descricao": "Desenhe a própria skin em grade 16×16 com paleta de 12 cores e borracha; salva em custom_skin.png e aparece como skin id 99 (Personalizada). Fica fora do lobby LAN.",
+          "status": "concluido",
+          "titulo": "Editor de skin personalizada"
+        },
+        {
+          "descricao": "Humanos remotos coletam itens: o host aplica os efeitos e sincroniza via snapshot. O ímã não arrasta itens para fora da arena.",
+          "status": "concluido",
+          "titulo": "Coletáveis no multiplayer"
+        },
+        {
+          "descricao": "Rótulos que transbordavam dos botões, título/subtítulo sobrepostos e botão 'Desenhar Skin' cortado, corrigidos com fit_text e retângulos reais.",
+          "status": "concluido",
+          "titulo": "Correção dos menus do Tema Padrão"
+        },
+        {
+          "titulo": "Músicas do jogo e do menu",
+          "descricao": "AudioManager toca música de fundo com pygame.mixer.music: music_menu.ogg no menu e music_jogo.ogg na partida, em loop e volume 0.15; tecla M alterna o som.",
+          "status": "concluido"
+        },
+        {
+          "titulo": "Combo Expansão + Bomba",
+          "descricao": "Com a Expansão ativa, o raio da Bomba dobra junto (90 px × size_multiplier): a Bomba conquista uma área maior. Coletar o mesmo efeito reinicia o tempo, sem acumular.",
+          "status": "concluido"
+        }
+      ],
+      "nome": "Gameplay, Bots e Mapas"
+    },
+    {
+      "cor": "#0ea5e9",
+      "icone": "🌐",
+      "id": "multiplayer",
+      "itens": [
+        {
+          "descricao": "Host autoritativo em TCP (porta 50555); formatos 1v1, 2v2, 4v4 e FFA; bots preenchem os slots vazios até o total do formato.",
+          "status": "concluido",
+          "titulo": "Multiplayer LAN até 8 jogadores"
+        },
+        {
+          "descricao": "Diff RLE da grade de território (grade completa na 1ª transmissão), com nome, cor, score, células, power-ups, notificações e fim de partida.",
+          "status": "concluido",
+          "titulo": "Sincronização por snapshot (20 Hz)"
+        },
+        {
+          "descricao": "Cliente detecta gap de sequência e pede a grade completa; sem estado por 5 s, desconecta; desconexão vira eliminação (território volta a neutro).",
+          "status": "concluido",
+          "titulo": "Resync e heartbeat"
+        },
+        {
+          "descricao": "Criar/entrar por IP do host, troca de formato [F], Com Bots/Só PvP [B] e revanche sem fechar os sockets.",
+          "status": "concluido",
+          "titulo": "Lobby LAN"
+        },
+        {
+          "descricao": "Cor = skin_idx (0–9); host é autoridade (primeiro a chegar vence), join com cor ocupada ganha a primeira livre, troca/saída/desconexão libera a cor; bots usam só cores livres.",
+          "status": "concluido",
+          "titulo": "Seleção exclusiva de cores no multiplayer"
+        }
+      ],
+      "nome": "Multiplayer LAN"
+    },
+    {
+      "cor": "#f59e0b",
+      "icone": "⚙️",
+      "id": "sistema",
+      "itens": [
+        {
+          "descricao": "Interpolação e zoom Eagle Eye.",
+          "status": "concluido",
+          "titulo": "Câmera suave"
+        },
+        {
+          "descricao": "Efeitos visuais para ações do jogo.",
+          "status": "concluido",
+          "titulo": "Sistema de partículas"
+        },
+        {
+          "descricao": "Responsabilidades separadas entre módulos.",
+          "status": "concluido",
+          "titulo": "Arquitetura modular"
+        },
+        {
+          "descricao": "Via assets/data/sprites.json com cache e fallback seguro.",
+          "status": "concluido",
+          "titulo": "Sistema de sprites"
+        },
+        {
+          "descricao": "Utilizando tick_busy_loop.",
+          "status": "concluido",
+          "titulo": "Travamento de 60 FPS"
+        },
+        {
+          "descricao": "Revisar e garantir que movimentação, aceleração, colisões e animações utilizem delta time, mantendo comportamento consistente independentemente da taxa de atualização. Preservar o limite máximo de 60 FPS já implementado.",
+          "status": "concluido",
+          "titulo": "Estabilização da movimentação e física em 60 FPS"
+        },
+        {
+          "descricao": "Pelo X da janela (pygame.QUIT → sys.exit).",
+          "status": "concluido",
+          "titulo": "Fechamento correto"
+        },
+        {
+          "descricao": "Via --debug utilizando o módulo logging.",
+          "status": "concluido",
+          "titulo": "Logging configurável"
+        },
+        {
+          "descricao": "Progresso salvo em JSON.",
+          "status": "concluido",
+          "titulo": "Salvamento automático"
+        },
+        {
+          "descricao": "Instalação e inicialização para Ubuntu.",
+          "status": "concluido",
+          "titulo": "Script iniciar.sh"
+        },
+        {
+          "descricao": "Criado iniciar.bat (CRLF + .gitattributes) com ambiente virtual .venv e limpeza opcional de __pycache__ em iniciar.bat e iniciar.sh.",
+          "status": "concluido",
+          "titulo": "Script iniciar.bat para Windows e limpeza de __pycache__"
+        },
+        {
+          "descricao": "Aplicada máscara & 0xFFFFFFFF em np.uint32(map_rgb(...)) em game.py para evitar crash ao iniciar partida.",
+          "status": "concluido",
+          "titulo": "Correção de OverflowError com NumPy 2.x"
+        },
+        {
+          "descricao": "Ativada filtragem bilinear (SDL_RENDER_SCALE_QUALITY=1), VSync e pygame.display.toggle_fullscreen() para alternar tela cheia sem crash.",
+          "status": "concluido",
+          "titulo": "Qualidade gráfica e Tela Cheia (F11)"
+        },
+        {
+          "descricao": "Padrão Observer em theme_manager.py com salvamento automático do tema escolhido em save.json (interface_theme).",
+          "status": "concluido",
+          "titulo": "Gerenciador de Temas (ThemeManager) e persistência"
+        },
+        {
+          "descricao": "Mapeamento dos fundos de assets/sprites/backgrounds (incl. bg.menu_gif, o GIF animado de 49 frames), entradas de skins natalinas (path: null), limpeza de cache no reload, list_sprites(), validate_assets() e preload automático.",
+          "status": "concluido",
+          "titulo": "Evolução do sprites.json e SpriteManager"
+        }
+      ],
+      "nome": "Sistema, Câmera e Infraestrutura"
+    },
+    {
+      "cor": "#ec4899",
+      "icone": "🎨",
+      "id": "uiux",
+      "itens": [
+        {
+          "descricao": "Sobre o Player e os bots.",
+          "status": "concluido",
+          "titulo": "Nicknames flutuantes"
+        },
+        {
+          "descricao": "Círculo com seta indicando a posição/direção do Player.",
+          "status": "concluido",
+          "titulo": "Indicador de direção"
+        },
+        {
+          "descricao": "Adicionar círculo pulsante ou piscante com seta apontando para o personagem efetivamente controlado. Ativar automaticamente no início da partida e após cada ressurreição, acompanhando o personagem por no máximo 2 segundos. Não exibir para os Bots.",
+          "status": "concluido",
+          "titulo": "Indicador animado de identificação do Player"
+        },
+        {
+          "descricao": "Implementação de todos os sprites e artes finais.",
+          "status": "pendente",
+          "titulo": "Sprites e artes finais"
+        },
+        {
+          "descricao": "Alteração da identidade e do nome do jogo de PAPER.IO para PaperWorlds, incluindo tela inicial, menus, carregamento, identificação da janela e metadados pertinentes.",
+          "status": "concluido",
+          "titulo": "Renomeação do jogo"
+        },
+        {
+          "descricao": "Desenho vetorial nítido de 4 corações na barra superior do HUD, substituindo glifos Unicode.",
+          "status": "concluido",
+          "titulo": "Indicador de vidas com 4 corações vetoriais"
+        },
+        {
+          "descricao": "Ícone vetorial (⏸) posicionado antes de Vivos no HUD e pop-up responsivo com Continuar Jogando, Voltar ao Menu Principal e Fechar o Jogo Completamente.",
+          "status": "concluido",
+          "titulo": "Botão de Pausa vetorial e Menu Pop-up de Pausa"
+        },
+        {
+          "descricao": "Seleção de tema em tempo real: Padrão, Arte, Arte (GIF) e Natalino, com persistência em save.json (interface_theme).",
+          "status": "concluido",
+          "titulo": "Menu Configurações > Temas (4 opções)"
+        },
+        {
+          "descricao": "Backgrounds natalinos (menu, seleção, vitória, game over) + 45 flocos de neve caindo; 3ª opção em Configurações de Interface.",
+          "status": "concluido",
+          "titulo": "Tema Natalino"
+        },
+        {
+          "descricao": "4ª opção de tema: o mapa do Brasil em papel em GIF animado (49 frames); o selo de versão desenhado na arte foi refeito como v1.4.5 no JPG e em todos os frames do GIF.",
+          "status": "concluido",
+          "titulo": "Tema Arte (GIF)"
+        },
+        {
+          "descricao": "Sistema de tema compartilhado com fit_text(), draw_panel() e draw_button() corrigindo cortes de texto em Como Jogar, Pausa e Game Over/Vitória.",
+          "status": "concluido",
+          "titulo": "Redesign responsivo dos menus e pop-ups (ui_theme.py)"
+        },
+        {
+          "titulo": "Sprites originais criados pela equipe",
+          "descricao": "Ícones SVG dos coletáveis e artes dos menus criados pela equipe; arquivo KENNEY_LICENSE.txt removido do repositório e referências a Kenney retiradas dos sprites. As fontes Kenney Future continuam em uso.",
+          "status": "concluido"
+        },
+        {
+          "titulo": "Minimapa no HUD",
+          "descricao": "Minimapa no canto da tela com as posições de todas as entidades e a coloração do território; atualizado na v1.3.41 junto com os coletáveis e o fundo do menu.",
+          "status": "concluido"
+        }
+      ],
+      "nome": "UI / UX e Identidade"
+    }
+  ],
+  "metadata": {
+    "data_atualizacao": "2026-12-11",
+    "icone": "📊",
+    "subtitulo": "Projeto PaperWorlds",
+    "titulo": "Atualização de Progresso",
+    "versao": "1.4.5"
+  }
+}

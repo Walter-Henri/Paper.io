@@ -270,7 +270,7 @@ Configurações → Configurações de Interface, com persistência em `save.jso
 | `padrao` — Tema Padrão | Padrão inicial, sem sprites de background; fundo procedural com grade e partículas |
 | `atual` — Arte - mapa do Brasil em papel, arte única | Com `bg.menu` (imagem `menu_paperworlds.jpg`, estática) |
 | `arte_gif` — Arte (GIF) - mapa do Brasil em papel, arte única | A mesma arte em GIF animado (`bg.menu_gif` → `menu_paperworlds.gif`, 49 frames, único background animado do jogo), via `get_animated()`; se o GIF faltar, o menu cai no JPG estático sem crash |
-| `natalino` — Tema Natalino | Backgrounds recuperados da versão antiga (`bg.menu_natal`, `bg.select`, `bg.gameover`, `bg.victory` — `interface_natal.png`, `selecao_natal.jpeg`, `vitoria_natal.jpeg`, `eliminado_natal.jpeg`), neve caindo (`draw_snow`, 45 flocos) e paleta natalina; `bg.game` (`fundo_natal.jpeg`) está registrado, mas a arena continua procedural — nenhum código desenha fundo nela |
+| `natalino` — Tema Natalino | Background do menu com arte PaperWorld de Natal (`bg.menu_natal` — `interface_natal.png`, substituído em 2026-12-11 mantendo o nome do arquivo) e demais backgrounds recuperados da versão antiga (`bg.select`, `bg.gameover`, `bg.victory` — `selecao_natal.jpeg`, `vitoria_natal.jpeg`, `eliminado_natal.jpeg`), neve caindo (`draw_snow`, 45 flocos) e paleta natalina; `bg.game` (`fundo_natal.jpeg`) está registrado, mas a arena continua procedural — nenhum código desenha fundo nela |
 
 O botão Background (`toggle_bg()`): de Natalino volta para Padrão; de Padrão vai para Atual. Sem o asset natalino, o menu cai no fundo procedural, sem crash. Skins natalinas não existem como arquivos (só `path: null` no `sprites.json` antigo); o tema cobre backgrounds, neve e paleta, não skins.
 

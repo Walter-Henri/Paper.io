@@ -219,10 +219,30 @@ Até **8 jogadores simultâneos** em rede local, todos contra todos (FFA, sem ti
 
 ![Lobby LAN do host: jogadores conectados, formato 4v4 e seleção exclusiva de cores](docs/images/lobby.png)
 
-> [ADICIONAR CAPTURA DE TELA: partida multiplayer em andamento com 2 jogadores humanos (gameplay LAN) — a galeria atual comprova o lobby, mas ainda não há uma captura de gameplay com dois humanos conectados.]
+![Partida multiplayer LAN 1v1 com 2 jogadores humanos: tela do host (Anfitrião) à esquerda e tela do cliente (Convidado) à direita, com territórios e ranking sincronizados](docs/images/multiplayer-lan-2-jogadores.png)
+
+*Partida 1v1 com 2 jogadores humanos, sem bots: host (Anfitrião) à esquerda e cliente (Convidado) à direita. O multiplayer funciona entre 2 computadores diferentes, através do IP do host, e também em um único computador, com host e cliente na mesma máquina — como nesta captura, feita com as duas instâncias conectadas via `127.0.0.1`.*
 
 ### Como jogar
-Menu principal → **Multijogador (LAN)** → **Criar Sala** (host) ou **Entrar em Sala** (cliente, pelo IP do host).
+
+O multiplayer funciona de dois jeitos: entre **2 computadores diferentes** na mesma rede local (acesso remoto pelo IP do host) e também em **um único computador**, com duas instâncias do jogo abertas na mesma máquina.
+
+**Entre 2 computadores (rede local):**
+
+1. No PC do host: menu principal → **Multijogador (LAN)**, informe o nickname, escolha a cor e clique em **Criar Sala (Anfitrião)**. O lobby mostra **Seu IP Local** e a porta (**50555**).
+2. No outro PC: menu principal → **Multijogador (LAN)**, informe o nickname, escolha uma cor livre e clique em **Entrar em Sala (Cliente)**.
+3. No campo **Endereço IP do Anfitrião**, digite o IP mostrado no lobby do host e clique em **Conectar** (ou pressione **Enter**).
+4. Com todos no lobby, o host escolhe formato (**F**), **Com Bots / Só PvP** (**B**) e mapa, e clica em **Iniciar Partida**.
+
+**Na mesma máquina (1 computador, 2 instâncias):**
+
+1. Abra o jogo duas vezes no mesmo PC — por exemplo, `python main.py` em dois terminais, na pasta do projeto. Não há trava de instância única.
+2. Na primeira janela (host): menu principal → **Multijogador (LAN)**, informe o nickname, escolha a cor e clique em **Criar Sala (Anfitrião)**. Deixe o lobby aberto.
+3. Na segunda janela (cliente): menu principal → **Multijogador (LAN)**, informe outro nickname, escolha uma cor diferente e clique em **Entrar em Sala (Cliente)**.
+4. No campo **Endereço IP do Anfitrião**, mantenha `127.0.0.1` (já vem preenchido — é o endereço da própria máquina) e clique em **Conectar** (ou pressione **Enter**).
+5. De volta à janela do host, escolha formato (**F**), **Com Bots / Só PvP** (**B**) e mapa, e clique em **Iniciar Partida**. As duas janelas entram na mesma partida, cada uma com seu jogador.
+
+> Limitação da mesma máquina: só a janela em foco recebe o teclado, então os dois jogadores não controlam ao mesmo tempo no mesmo teclado — na prática, esse modo serve para testar a partida, tirar capturas ou alternar o controle entre as janelas. Para jogar de verdade, cada um no seu computador. As duas instâncias abertas da mesma pasta também compartilham o arquivo de save (`territorio_save.json`).
 
 ### Formatos
 

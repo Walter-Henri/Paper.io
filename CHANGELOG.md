@@ -2,6 +2,11 @@
 
 ## 1.4.5 (2026-12-10)
 
+### Atualização de assets e documentação (2026-12-11)
+- Novo background do menu do Tema Natalino: `assets/sprites/backgrounds/interface_natal.png` substituído pela arte PaperWorld de Natal (convertida para PNG válido, 1600×900), mantendo o nome do arquivo e sem alteração em `assets/data/sprites.json`. Galeria do README atualizada (`docs/images/menu_natalino.jpg`).
+- Captura de gameplay multiplayer com 2 jogadores humanos adicionada ao README (`docs/images/multiplayer-lan-2-jogadores.png`), com o detalhe de que o multiplayer funciona entre 2 computadores diferentes, através do IP do host, e também em um único computador (host e cliente na mesma máquina, como na captura via `127.0.0.1`).
+- Verificação: `pytest` **165 passed**, boot headless de 6 s sem crash, screenshot do menu natalino com o novo background conferida.
+
 ### Tema Arte (GIF) e renomeação do tema Atual
 - Quarta opção em Configurações → Configurações de Interface: **Arte (GIF) - mapa do Brasil em papel, arte única** — a mesma arte do tema Atual, em GIF animado (`bg.menu_gif` → `menu_paperworlds.gif`, 49 frames); o tema Atual continua com o JPG estático (`bg.menu`). Se o GIF faltar, o menu cai no JPG estático sem crash.
 - Renomeação: "Tema Atual" passa a **Arte - mapa do Brasil em papel, arte única** (a chave `atual` não muda; saves antigos continuam válidos). Persistência em `save.json` (`interface_theme`) pelo mecanismo existente; `show_bg=True` também no novo tema.
