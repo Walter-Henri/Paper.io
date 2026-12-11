@@ -234,6 +234,8 @@ O multiplayer funciona de dois jeitos: entre **2 computadores diferentes** na me
 3. No campo **Endereço IP do Anfitrião**, digite o IP mostrado no lobby do host e clique em **Conectar** (ou pressione **Enter**).
 4. Com todos no lobby, o host escolhe formato (**F**), **Com Bots / Só PvP** (**B**) e mapa, e clica em **Iniciar Partida**.
 
+**Testado entre computadores diferentes:** o modo LAN/Wi-Fi foi testado com computadores diferentes na mesma rede e funcionou perfeitamente — o host cria a sala e o cliente entra pelo IP do anfitrião (porta 50555).
+
 **Na mesma máquina (1 computador, 2 instâncias):**
 
 1. Abra o jogo duas vezes no mesmo PC — por exemplo, `python main.py` em dois terminais, na pasta do projeto. Não há trava de instância única.
