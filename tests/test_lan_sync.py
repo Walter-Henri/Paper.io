@@ -142,3 +142,34 @@ def test_first_snapshot_snaps_to_host_spawn():
         host.cleanup(); client.cleanup()
     finally:
         srv.stop(); cli.disconnect()
+
+def test_host_spawn_territory_rendered():
+    """Área inicial do anfitrião visível no host: está na grade E no
+    overlay de renderização. Antes: _init_render_caches rodava 2x no
+    __init__ LAN, a 2ª com dirty bbox já consumido — overlay em branco
+    e spawn invisível no host (cliente repintava no 1º snapshot)."""
+    srv = LanServer(host_name="Host", skin_idx=0, port=50562)
+    ok, err = srv.start()
+    assert ok, err
+    cli = LanClient()
+    try:
+        ok, err = cli.connect("127.0.0.1", name="Convidado", skin_idx=1, port=50562)
+        assert ok, err
+        time.sleep(0.3)
+        srv.start_match()
+        time.sleep(0.2)
+        from src.core.game import GameSession
+        host = GameSession(SKINS[0], 1, lan_server=srv)
+        p = host.player
+        assert host.world.get_owner(p.x, p.y) == p.id
+        assert host.world.count_owned(p.id) > 0
+        cx, cy = host.world.world_to_cell(p.x, p.y)
+        assert host._world_overlay.get_at((cx, cy))[3] == 255
+        # toda célula conquistada (host, remoto e bots) está pintada
+        import numpy as np
+        alpha = pygame.surfarray.array_alpha(host._world_overlay).T
+        owned = host.world._grid_np > 0
+        assert owned.any() and (alpha[owned] == 255).all()
+        host.cleanup()
+    finally:
+        srv.stop(); cli.disconnect()

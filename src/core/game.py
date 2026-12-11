@@ -211,6 +211,14 @@ class GameSession:
                 ec = (max(0, col[0] - 30), max(0, col[1] - 30), max(0, col[2] - 30))
                 self._eagle_pal[eid] = np.uint32(self._eagle_surf.map_rgb(ec) & 0xFFFFFFFF)
 
+        # Superfícies novas nascem em branco: repintura completa obrigatória.
+        # Em LAN esta função roda 2x no __init__ (_trim_or_fill_bots dentro
+        # de _init_lan_players e depois o próprio __init__); a 1ª consumia
+        # o dirty bbox cheio e a 2ª sincronizava nada — overlay vazio e a
+        # área inicial de spawn invisível no anfitrião (no cliente o 1º
+        # snapshot repintava via apply_grid_patch). Só dirty de render:
+        # não tocar _net_dirty_bbox (diff de rede do host).
+        self.world._dirty_bbox = (0, 0, cols - 1, rows - 1)
         self._sync_render_caches()
 
     def _sync_render_caches(self) -> None:
