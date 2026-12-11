@@ -3,6 +3,7 @@ from __future__ import annotations
 import random
 import math
 import threading
+import time
 import numpy as np
 import pygame
 from typing import Any, Dict, List, Optional, Tuple
@@ -953,6 +954,26 @@ class GameSession:
         # Força repintura das células desse dono (paleta mudou, grid não).
         self.world._mark_dirty(0, 0, self.world.cols - 1, self.world.rows - 1)
 
+    @staticmethod
+    def _net_trail_points(points, cap: int = 600) -> list:
+        """Pontos do rastro p/ o snapshot, SEM cortar o início.
+
+        Antes: points[-120:] — com amostragem de 3,5 px o rastro enviado
+        tinha no máximo ~420 px; passados ~2,7 s fora do território o
+        cliente perdia a ligação com a área conquistada e o rastro virava
+        uma "cobrinha" solta. Agora o rastro inteiro vai, decimado por
+        passo adaptativo quando passa do teto (início e fim sempre
+        preservados; o passo só cresce em rastros muito longos)."""
+        n = len(points)
+        if n <= cap:
+            chosen = points
+        else:
+            stride = -(-n // cap)  # ceil
+            chosen = points[::stride]
+            if chosen[-1] is not points[-1]:
+                chosen = chosen + [points[-1]]
+        return [[round(px, 1), round(py, 1)] for px, py in chosen]
+
     def _lan_host_step(self, dt: float) -> None:
         """Host autoritativo (~20 Hz, sempre transmite — heartbeat).
         Antes: só enviava entidades com sig alterada, nunca a grade, nunca
@@ -1026,7 +1047,7 @@ class GameSession:
                 "killer": e.last_killer_name,
                 "name": e.name, "kind": e.kind, "fx": list(sig[15]),
                 "color": list(e.color), "secondary": list(e.secondary),
-                "trail": [[round(px, 1), round(py, 1)] for px, py in e.trail.points[-120:]],
+                "trail": self._net_trail_points(e.trail.points),
             })
 
         pus_state = [
@@ -1143,6 +1164,13 @@ class GameSession:
                 # grade completa ao host em vez de divergir em silencio.
                 if self._lan_last_applied_seq >= 0 and seq > self._lan_last_applied_seq + 1:
                     self.lan_client.send_resync()
+                # 1º snapshot: as posições locais são spawns aleatórios do
+                # próprio cliente (a sessão nasce sem saber os spawns do
+                # host). Sem snap, a correção gradual (35%/lerp) deixava a
+                # cabeça a centenas de px do território inicial do host —
+                # área de spawn fora da tela ("invisível") e cabeça fora
+                # do próprio rastro. No 1º estado, posição = host, direto.
+                first_state = self._lan_last_applied_seq < 0
                 self._lan_last_applied_seq = seq
                 self._lan_seq = seq
                 if st.get("grid"):
@@ -1153,12 +1181,33 @@ class GameSession:
                     if ent is None:
                         continue
                     tx, ty = float(es["x"]), float(es["y"])
-                    if ent is self.player:
-                        if math.hypot(tx - ent.x, ty - ent.y) > 18.0:
-                            ent.x += (tx - ent.x) * 0.35
-                            ent.y += (ty - ent.y) * 0.35
-                    else:
+                    if first_state:
+                        ent.x, ent.y = tx, ty
                         ent._net_target = (tx, ty)
+                        ent._net_ts = time.monotonic()
+                        if ent is not self.player:
+                            ent.direction = (float(es["dx"]), float(es["dy"]))
+                    elif ent is self.player:
+                        dist = math.hypot(tx - ent.x, ty - ent.y)
+                        if dist > 80.0:
+                            # Respawn/teleporte do host: snap. A correção
+                            # gradual fazia a cabeça "voar" pelo mapa fora
+                            # do território/rastro até convergir.
+                            ent.x, ent.y = tx, ty
+                        elif dist > 8.0:
+                            # Correção mais firme (era >18 px / 35%): a
+                            # cabeça predita ficava até ~23 px fora do
+                            # rastro do host nas viradas. Em reta a
+                            # divergência é ~3 px, sem rubber-band.
+                            ent.x += (tx - ent.x) * 0.5
+                            ent.y += (ty - ent.y) * 0.5
+                    else:
+                        if math.hypot(tx - ent.x, ty - ent.y) > 160.0:
+                            # Respawn/teleporte de remoto: snap em vez de
+                            # deslizar pelo mapa cortando o rastro.
+                            ent.x, ent.y = tx, ty
+                        ent._net_target = (tx, ty)
+                        ent._net_ts = time.monotonic()
                         ent.direction = (float(es["dx"]), float(es["dy"]))
                     ent.alive = bool(es["alive"])
                     ent.permanent_out = bool(es["permanent_out"])
@@ -1192,6 +1241,10 @@ class GameSession:
                         [(float(p[0]), float(p[1])) for p in es.get("trail", [])]
                     )
                     ent.outside = ent.drawing = len(ent.trail.points) >= 2
+                if first_state:
+                    # Câmera já nasce sobre o spawn real (host), com o
+                    # território inicial visível sob a cabeça.
+                    self.camera.follow(self.player.x, self.player.y, lerp=1.0)
                 if "powerups" in st:
                     self.pu_manager.items = [
                         PowerUpItem(p["kind"], float(p["x"]), float(p["y"]))
@@ -1213,9 +1266,18 @@ class GameSession:
                     return
 
         interp = min(1.0, dt * 16.0)
+        now = time.monotonic()
         for ent in self.entities:
             if ent is not self.player and hasattr(ent, "_net_target"):
                 tx, ty = ent._net_target
+                # Extrapola o alvo pela idade do snapshot (teto 0,1 s):
+                # sem isto o lerp puro deixava a cabeça ~10 px atrás do
+                # fim do rastro e cortando a esquina nas viradas
+                # ("cabeça torta" em relação ao rastro).
+                if ent.alive:
+                    age = min(0.1, max(0.0, now - getattr(ent, "_net_ts", now)))
+                    tx += ent.direction[0] * ent.speed * age
+                    ty += ent.direction[1] * ent.speed * age
                 ent.x += (tx - ent.x) * interp
                 ent.y += (ty - ent.y) * interp
 
@@ -1377,9 +1439,15 @@ class GameSession:
 
         for e in self.entities:
             if len(e.trail.points) >= 2 and (e.alive or e.death_timer > 0):
+                # Rastro desenhado até o centro da cabeça: o último ponto
+                # amostrado/de rede fica atrás da cabeça e o rastro
+                # parecia desconectado dela.
+                trail_pts = list(e.trail.points)
+                if e.alive:
+                    trail_pts.append((e.x, e.y))
                 pts = [
                     (int(p[0] * scale + off_x), int(p[1] * scale + off_y))
-                    for p in e.trail.points
+                    for p in trail_pts
                 ]
                 width = max(2, int(TRAIL_WIDTH * scale) + 1)
                 pygame.draw.lines(surface, e.secondary, False, pts, width + 2)

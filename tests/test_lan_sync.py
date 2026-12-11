@@ -77,3 +77,68 @@ def test_host_client_grid_and_nickname():
         host.cleanup(); client.cleanup()
     finally:
         srv.stop(); cli.disconnect()
+
+def test_net_trail_points_keeps_start():
+    """Rastro longo não perde o início (antes: corte em 120 pts = cobrinha)."""
+    from src.core.game import GameSession
+    pts = [(1000.0 + i * 3.5, 500.0) for i in range(300)]
+    out = GameSession._net_trail_points(pts)
+    assert len(out) == 300
+    assert out[0] == [1000.0, 500.0] and out[-1] == [round(pts[-1][0], 1), 500.0]
+    big = [(float(i), float(i)) for i in range(3000)]
+    out = GameSession._net_trail_points(big)
+    assert len(out) <= 601
+    assert out[0] == [0.0, 0.0] and out[-1] == [2999.0, 2999.0]
+
+def test_dir_angle_dominant_axis():
+    from src.entities.player import Entity
+    assert Entity._dir_angle((1, 0)) == 0
+    assert Entity._dir_angle((0, -1)) == 90
+    assert Entity._dir_angle((-1, 0)) == 180
+    assert Entity._dir_angle((0, 1)) == 270
+    # diagonal com eixo vertical dominante (bot/remoto): sprite p/ cima/baixo
+    assert Entity._dir_angle((0.3, -0.95)) == 90
+    assert Entity._dir_angle((-0.3, 0.95)) == 270
+    assert Entity._dir_angle((0.95, 0.3)) == 0
+
+def test_first_snapshot_snaps_to_host_spawn():
+    """1º snapshot: cabeça e câmera no spawn do host, sobre o território
+    inicial (antes: spawn aleatório local + correção gradual = área
+    inicial fora da tela/invisível). Rastro longo chega inteiro."""
+    import math
+    srv = LanServer(host_name="Host", skin_idx=0, port=50559)
+    ok, err = srv.start()
+    assert ok, err
+    cli = LanClient()
+    try:
+        ok, err = cli.connect("127.0.0.1", name="Convidado", skin_idx=1, port=50559)
+        assert ok, err
+        time.sleep(0.3)
+        srv.start_match()
+        time.sleep(0.2)
+        from src.core.game import GameSession
+        host = GameSession(SKINS[0], 1, lan_server=srv)
+        client = GameSession(SKINS[1], 1, lan_client=cli)
+        remote = host._lan_players[cli.client_id]
+        # rastro longo do remoto no host (300 pts > corte antigo de 120)
+        remote.trail.set_points([(remote.x + i * 3.5, remote.y) for i in range(300)])
+        host._lan_host_step(0.06)
+        for _ in range(5):
+            client._lan_client_step(0.016, _Keys())
+            time.sleep(0.05)
+            if client._lan_last_applied_seq >= 0:
+                break
+        assert client._lan_last_applied_seq >= 0
+        # cabeça sobre o spawn/território do host, não no spawn local
+        assert math.hypot(client.player.x - remote.x, client.player.y - remote.y) < 2.0
+        assert client.world.get_owner(client.player.x, client.player.y) == client.player.id
+        # câmera centrada no jogador (território inicial na tela)
+        ox, oy = client.camera.offset()
+        assert abs((client.player.x - ox) - 640) < 60
+        assert abs((client.player.y - oy) - 360) < 60
+        # rastro inteiro, com o início junto ao território
+        assert len(client.player.trail.points) == 300
+        assert abs(client.player.trail.points[0][0] - remote.x) < 0.2
+        host.cleanup(); client.cleanup()
+    finally:
+        srv.stop(); cli.disconnect()

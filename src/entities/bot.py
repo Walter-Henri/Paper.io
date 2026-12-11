@@ -601,10 +601,12 @@ class Bot(Entity):
         # Trilha com cor modificada por estado (apenas enquanto vivo)
         if self.alive and len(self.trail.points) >= 2:
             t = self.trail
-            pad = TRAIL_WIDTH + 8
+            pad = TRAIL_WIDTH + 32  # inclui o segmento até a cabeça
             if (t.max_x >= ox - pad and t.min_x <= ox + SCREEN_WIDTH + pad
                     and t.max_y >= oy - pad and t.min_y <= oy + SCREEN_HEIGHT + pad):
+                # Rastro até o centro da cabeça (idem Entity.draw).
                 pts = [(int(p[0] - ox), int(p[1] - oy)) for p in t.points]
+                pts.append((int(self.x - ox), int(self.y - oy)))
                 pygame.draw.lines(surface, self.secondary, False, pts, TRAIL_WIDTH + 4)
                 trail_col = self._trail_color_by_state()
                 pygame.draw.lines(surface, trail_col, False, pts, TRAIL_WIDTH)

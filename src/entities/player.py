@@ -76,11 +76,16 @@ class Entity:
 
     @staticmethod
     def _dir_angle(direction: Tuple[int, int]) -> int:
+        # Eixo dominante: direção diagonal de bot/remoto (vetor normalizado)
+        # com |dy| > |dx| ainda apontava p/ leste/oeste — sprite "torto"
+        # em relação ao movimento e ao rastro.
         dx, dy = direction
-        if dx > 0: return 0
-        if dy < 0: return 90
-        if dx < 0: return 180
-        if dy > 0: return 270
+        if abs(dx) >= abs(dy):
+            if dx > 0: return 0
+            if dx < 0: return 180
+        else:
+            if dy < 0: return 90
+            if dy > 0: return 270
         return 0
 
     # Raio de colisão
@@ -215,10 +220,15 @@ class Entity:
         # Trilha (apenas enquanto vivo; nunca exibe rastro de entidade eliminada)
         if self.alive and len(self.trail.points) >= 2:
             t = self.trail
-            pad = TRAIL_WIDTH + 8
+            pad = TRAIL_WIDTH + 32  # inclui o segmento até a cabeça
             if (t.max_x >= ox - pad and t.min_x <= ox + SCREEN_WIDTH + pad
                     and t.max_y >= oy - pad and t.min_y <= oy + SCREEN_HEIGHT + pad):
+                # Rastro até o centro da cabeça: o último ponto amostrado
+                # (local) ou vindo do snapshot (remoto/predição) fica atrás
+                # da cabeça — sem este segmento o rastro parecia
+                # desconectado/torto em relação a ela.
                 pts = [(int(p[0] - ox), int(p[1] - oy)) for p in t.points]
+                pts.append((int(self.x - ox), int(self.y - oy)))
                 pygame.draw.lines(surface, self.secondary, False, pts, TRAIL_WIDTH + 4)
                 pygame.draw.lines(surface, self.color,     False, pts, TRAIL_WIDTH)
                 core = tuple(min(255, c + 50) for c in self.color)
