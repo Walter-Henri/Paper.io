@@ -14,6 +14,19 @@
 
 > 🗺️ **Arquitetura interativa do projeto:** https://arvore-paper.vercel.app/
 
+## 👥 Equipe — Grupo 9 (CIn/UFPE)
+
+**PaperWorld** é o projeto do **Grupo 9** do Centro de Informática da UFPE (CIn/UFPE). A divisão de trabalho está na seção [5. Divisão de trabalho dentro do grupo (quem fez o quê)](#5-divisão-de-trabalho-dentro-do-grupo-quem-fez-o-quê).
+
+| Nome | Login |
+| :--- | :--- |
+| Walter Henrique da Silva Vasconcelos | `<whsv>` |
+| Roberta Lemos de Freitas | `<rlf6>` |
+| Landson Ferrer de Albuquerque | `<lfa2>` |
+| Gabriel Rocha Oliveira | `<gro2>` |
+| Pedro Leandro de Souza Brito | `<plsb>` |
+
+
 ---
 
 ## 📑 Índice
@@ -30,6 +43,10 @@
 10. [📖 Documentação Completa](#-documentação-completa)
 11. [🗺️ Diagramas e Detalhes por Módulo](#️-diagramas-e-detalhes-por-módulo)
 12. [📜 Histórico Recente (Changelog)](#-histórico-recente-changelog)
+13. [👥 Equipe — Grupo 9 (CIn/UFPE)](#-equipe--grupo-9-cinufpe)
+14. [5. Divisão de trabalho dentro do grupo (quem fez o quê)](#5-divisão-de-trabalho-dentro-do-grupo-quem-fez-o-quê)
+15. [6. Conceitos da disciplina aplicados no projeto](#6-conceitos-da-disciplina-aplicados-no-projeto)
+16. [7. Desafios, erros enfrentados e lições aprendidas](#7-desafios-erros-enfrentados-e-lições-aprendidas)
 
 ---
 
@@ -203,6 +220,8 @@ Até **8 jogadores simultâneos** em rede local, todos contra todos (FFA, sem ti
 
 ![Lobby LAN do host: jogadores conectados, formato 4v4 e seleção exclusiva de cores](docs/images/lobby.png)
 
+> [ADICIONAR CAPTURA DE TELA: partida multiplayer em andamento com 2 jogadores humanos (gameplay LAN) — a galeria atual comprova o lobby, mas ainda não há uma captura de gameplay com dois humanos conectados.]
+
 ### Como jogar
 Menu principal → **Multijogador (LAN)** → **Criar Sala** (host) ou **Entrar em Sala** (cliente, pelo IP do host).
 
@@ -308,6 +327,35 @@ paperworlds/
 
 > **Nota:** Os arquivos `__init__.py` nos subdiretórios são intencionalmente vazios, servindo apenas para declarar os namespaces dos pacotes Python.
 
+### Módulos e arquivos complementares
+
+Além da árvore acima, estes arquivos fazem parte do projeto (não listados na árvore original):
+
+- **`src/systems/theme_manager.py`** — gerencia os 4 temas de interface (padrão Observer) com persistência no save; valor desconhecido cai no Tema Padrão.
+- **`src/ui/skin_editor.py`** — `CustomSkinEditor`: editor de skin personalizada (grade 16×16, 12 cores, borracha), salva em PNG (skin id 99).
+- **`src/ui/ui_theme.py`** — tema visual compartilhado (`fit_text`, `draw_panel`, `draw_button`) usado por menus e telas.
+- **`assets/data/state_outlines.json`** — coordenadas (longitude/latitude) dos contornos dos 27 estados; `src/core/brazil_maps.py` projeta para pixels e suaviza o polígono (`_simplify_ring` + `_chamfer_ring`).
+- **`index.html` / `arch_data.js` / `vercel.json`** — site navegável com a árvore completa da arquitetura (deploy via Vercel).
+- **`scripts/analyze_arch.py` / `scripts/compute_state_order.py`** — análise da arquitetura (gera os dados do site) e cálculo da ordem dos 27 estados por área real.
+- **`iniciar.sh` / `iniciar.bat`** — instalação e inicialização automática (Linux / Windows); **`pytest.ini`** — configuração do pytest.
+
+> Nota: o arquivo de save é `territorio_save.json` (`SAVE_FILE` em `src/config/game_config.py`).
+
+### Ordem do `update()` em `GameSession.update`
+
+1. `_join_pending_claim` (claim da thread anterior)
+2. `Player.handle_input` + velocidade × multiplicador dos power-ups
+3. `Bot.update_ai` (todos os bots)
+4. `World.resolve_motion` (todos) + `Entity.update_visual`
+5. `_update_trail_async` → `World.claim_polygon` (thread se ≥ 60 pontos)
+6. `_join_pending_claim` (antes de colisões, bombas e placar)
+7. `collision.check_collisions` (com proteção do escudo)
+8. `PowerUpManager.update` (coleta de jogador, bots e humanos remotos)
+9. `PowerUpManager.update_bot_effects`
+10. `score_percent = World.ownership_percent`
+11. LAN host → snapshot ~20 Hz / LAN cliente → aplica o snapshot
+12. `Camera.follow(player)`
+
 ### Parâmetros Fundamentais do Mundo
 
 | Constante | Valor | Significado |
@@ -336,6 +384,16 @@ paperworlds/
 | **numpy** | `1.24.0` | Grade de território (`int16`/`uint8`), paletas de renderização (`surfarray.blit_array`), algoritmos de preenchimento em `territory_fill.py` e síntese de áudio procedural em `audio.py`. |
 | **Pillow** | `10.0.0` | Leitura dos frames do GIF animado do tema Arte (GIF) e carregamento da skin personalizada desenhada pelo jogador. |
 | **stdlib** | Python 3.9+ | `threading` (claim assíncrono), `math` (geometria/outline), `json` (save/sprites), `typing` (anotações), `collections.deque` (flood fill em `territory_fill.py`). |
+
+### O que foi delegado a cada biblioteca
+
+Esta análise responde ao ponto 2 do "maior erro" (ver Desafios, erros e lições aprendidas): para reduzir a complexidade, várias funções foram terceirizadas para bibliotecas externas ou nativas, em vez de implementadas do zero.
+
+- **Pygame — tudo que é "jogo" em nível de sistema:** criação da janela (`set_mode` com `SCALED` + `DOUBLEBUF` + `vsync`), fila de eventos (teclado, mouse, fechar janela), renderização de superfícies e texto (fontes TTF), mixer de áudio (música e SFX) e controle de FPS (`Clock`). Sem o Pygame, cada uma dessas tarefas exigiria código de plataforma — a equipe só precisou aprender a API dele, não a programar janelas.
+- **NumPy — tudo que é matriz e volume de dados:** a grade de território é um `ndarray` (`int16`/`uint8`) em vez de listas de listas; `transfer_owner`, `clear_owner` e o preenchimento operam sobre a grade inteira de uma vez. A renderização usa `pygame.surfarray.blit_array` sobre uma paleta pré-calculada, atualizando só o retângulo modificado pelo claim. O áudio procedural também é sintetizado com NumPy (amostras geradas por vetores, não por laço). Resultado medido: ganho de **3,0×** no tempo total de frame (ver Destaques do Jogo).
+- **Pillow — tudo que o Pygame não decodifica:** os 49 frames do GIF animado do tema Arte são lidos com `PIL.Image`/`ImageSequence` em `SpriteManager.get_animated`, e a skin desenhada pelo jogador é carregada de PNG. Sem o Pillow, a equipe teria de escrever um decodificador de GIF ou abrir mão da animação.
+- **Biblioteca padrão — infraestrutura sem dependência externa:** `threading` (claim em thread daemon e threads de rede), `socket` (TCP), `json` (todos os dados externos), `math` (geometria), `collections.deque` (flood fill **iterativo** — propositalmente sem recursão, para não estourar a pilha em áreas grandes), `logging` e `struct`/`zlib` (protocolo de rede).
+- **JSON como "banco de dados" de assets e mapas:** `sprites.json` concentra os caminhos de sprites, sons e fontes; `state_outlines.json` concentra as coordenadas dos 27 estados; `territorio_save.json` concentra o progresso. Trocar um asset ou corrigir um mapa não exige tocar em nenhuma linha de Python.
 
 ---
 
@@ -429,8 +487,172 @@ A pasta `docs/diagramas/` contém a documentação técnica atomizada, com diagr
 
 ---
 
+## 5. Divisão de trabalho dentro do grupo (quem fez o quê)
+
+### Divisão registrada pelo grupo (transcrita da apresentação)
+
+- **Walter Henrique da Silva Vasconcelos** — maior parte da programação e do desenvolvimento do código.
+- **Roberta Lemos de Freitas** — colaborou na programação e na implementação das funcionalidades.
+- **Pedro Leandro de Souza Brito e Gabriel Rocha Oliveira** — parte visual e estética, com alterações no código.
+- **Landson Ferrer de Albuquerque** — relatório, organização e participação no código.
+- **Participação geral** — todos estudaram e contribuíram, direta ou indiretamente.
+
+### Organização do trabalho por frentes do projeto
+
+A tabela abaixo organiza as frentes de trabalho do projeto para facilitar a leitura. Ela é uma **organização por frentes inferida a partir da divisão registrada acima e da estrutura do código** — não é um registro de autoria por commit (o histórico do Git registra os commits no nome de `Walter-Henri`, usuário do repositório).
+
+| Frente | O que envolve | Responsáveis (conforme a divisão registrada) |
+| :--- | :--- | :--- |
+| **Programação e implementação do jogo** | Loop principal, `GameSession`, regras, colisão, território, power-ups, HUD e menus | Walter (maior parte), com Roberta |
+| **Multiplayer / rede TCP** | `LanServer`/`LanClient`, snapshot, lobby, cores exclusivas, sincronização de estado | Walter, com Roberta |
+| **Mapas e coordenadas** | `state_outlines.json`, `brazil_maps.py`, ordem dos estados por área, campanha 1→27 | Walter, com Roberta |
+| **Sprites, áudio e fontes** | `sprites.json`, SVGs dos coletáveis, artes dos menus, músicas e SFX, temas de interface | Pedro e Gabriel (visual/estética), com alterações no código |
+| **Movimentação e controles** | `handle_input`, WASD/setas, deslize na barreira, câmera | Walter, com Roberta |
+| **Sincronização de estado e bots** | FSM dos bots, `DifficultyProfile`, snapshot da grade, coletáveis no multiplayer | Walter, com Roberta |
+| **Relatório, organização e apresentação** | Relatório do projeto, slides, organização e participação no código | Landson |
+
+### Comunicação e organização interna
+
+- **Telegram:** comunicação da equipe.
+- **GitHub:** versionamento e colaboração — `github.com/Walter-Henri/Paper.io` (branches `main`, `Gabriel` e `Landson`).
+- **VS Code e PyCharm:** ambientes de desenvolvimento usados pela equipe.
+
+---
+
+## 6. Conceitos da disciplina aplicados no projeto
+
+Os conteúdos da disciplina aparecem em todo o código. A tabela resume o mapeamento; os itens abaixo detalham onde cada conceito foi usado, com arquivos e funções reais.
+
+| Conceito | Onde foi usado (arquivos/funções) |
+| :--- | :--- |
+| **Lista 1 — Comandos Condicionais** | `check_collisions`, `_check_win`, seleção de estado da FSM, validação de versão/cor no join LAN |
+| **Lista 2 — Laços de Repetição** | Loop principal, atualização de entidades a cada frame, varreduras da grade, spawn de power-ups |
+| **Lista 3 — Listas e Tuplas** | `Trail.points`, polígonos como listas de tuplas `(x, y)`, `SKINS`, `BOT_NAMES` |
+| **Prova 1 — Condicionais + Laços + Listas e Tuplas** | Combinação dos três em `GameSession.update`, `World.claim_polygon` e `Bot.update_ai` |
+| **Lista 4 — Funções** | `claim_polygon`, `check_collisions`, `update_ai`, `sanitize_nickname`, `state_arena_polygon` |
+| **Lista 5 — Dicionários** | `POWERUP_DEFS`, `INTERFACE_THEMES`, `MATCH_FORMATS`, `DIFFICULTIES`, `sprites.json`, `SAVE_FILE` |
+| **Lista 6 — Recursão** | Apenas 2 usos pontuais (ver abaixo) — o flood fill **não** é recursivo |
+| **Prova 2 — Funções + Dicionários** | Combinação dos dois em `PowerUpManager`, `ThemeManager` e `LanServer` |
+
+### Lista 1 — Comandos Condicionais
+
+Condicionais (`if` / `elif` / `else`) decidem o comportamento do jogo em praticamente todos os módulos:
+
+- **`src/systems/collision.py` — `check_collisions`:** se a cabeça de uma entidade toca a trilha de outra, há morte; se o dono da trilha tem escudo ativo, o corte é ignorado.
+- **`src/core/game.py` — `_check_win`:** se alguma entidade atinge ≥ 99,5% das células jogáveis (ou é a última sobrevivente), a partida termina com vitória.
+- **`src/entities/bot.py` — `update_ai`:** a FSM escolhe o estado por prioridade com condicionais encadeadas (perigo → retorno → power-up → interceptação → caça → expansão).
+- **`src/network/lan.py` — `_accept_loop`:** se a versão do cliente difere da do servidor, se a partida já começou ou se a sala está cheia, o join é recusado com mensagem de erro.
+- **`src/systems/theme_manager.py` — `normalize_interface_theme`:** se o tema salvo for desconhecido, cai no Tema Padrão.
+
+### Lista 2 — Laços de Repetição
+
+- **`main.py` — loop principal (`while True`):** a cada iteração (passo fixo de 1/60 s) processa eventos, atualiza a partida e redesenha a tela.
+- **`src/core/game.py` — `GameSession.update`:** laços `for` atualizam todos os bots, todas as entidades e todos os efeitos ativos a cada frame.
+- **`src/entities/world.py` e `src/systems/territory_fill.py`:** varreduras da grade (laços aninhados e vetorização NumPy) para contar território, pintar o claim e fazer o flood fill.
+- **`src/network/lan.py` — `_recv_exact`:** laço `while` que lê do socket até completar exatamente o número de bytes esperado.
+- **`src/systems/powerups.py`:** laço de spawn (novos itens a cada 2,6 s, em lotes de 4, até 26 no mapa).
+
+### Lista 3 — Listas e Tuplas
+
+- **`src/entities/trail.py` — `Trail.points`:** lista de tuplas `(x, y)` com os pontos da trilha ativa; a lista cresce enquanto o jogador desenha e é limpa após o claim ou a morte.
+- **Polígonos dos estados:** cada estado é uma lista de tuplas `(x, y)` (em `brazil_maps.py`, após projetar as coordenadas de `state_outlines.json` para pixels).
+- **`src/config/game_config.py` — `SKINS`:** lista de 10 dicionários (um por cor, ids 0–9); `BOT_NAMES`: lista com 16 nomes sorteados para os bots; `DIRECTIONS`: tuplas `(0, −1)`, `(0, 1)`, `(−1, 0)`, `(1, 0)`.
+
+### Prova 1 — Condicionais + Laços + Listas e Tuplas
+
+A Prova 1 combina os três primeiros conteúdos, e essa combinação é o coração do jogo: em `GameSession.update`, um laço percorre a lista de entidades, condicionais decidem o que acontece com cada uma (mover, reivindicar, colidir, coletar) e as listas de tuplas guardam trilhas e polígonos. O mesmo padrão aparece em `World.claim_polygon` (laço sobre os pontos do polígono, condicional por célula) e em `Bot.update_ai` (laço de reavaliação, condicionais de prioridade, listas de entidades e de itens).
+
+### Lista 4 — Funções
+
+O projeto é organizado em funções com responsabilidade única, por exemplo:
+
+- **`src/entities/world.py` — `claim_polygon(points, owner_id)`:** rasteriza o polígono fechado e pinta o território.
+- **`src/systems/collision.py` — `check_collisions(entities, player, shield_active)`:** detecção ponto-segmento trilha→cabeça.
+- **`src/entities/bot.py` — `update_ai(dt, world, entities, powerup_items)`:** tick da IA; `_do_expand`, `_do_return`, `_do_evade`, `_best_powerup`, `_find_hunt_target`, `_find_intercept`.
+- **`src/network/lan.py` — `sanitize_nickname(name)`:** normaliza apelidos (máx. 16 caracteres, acentos preservados); `normalize_skin_idx(value)`: valida o índice de cor.
+- **`src/core/brazil_maps.py` — `state_arena_polygon(state_id)`, `_simplify_ring()`, `_chamfer_ring()`:** contorno do estado, simplificação e chanfro.
+
+### Lista 5 — Dicionários
+
+Dicionários guardam configurações e estados indexados por chave:
+
+- **`src/systems/powerups.py` — `POWERUP_DEFS`:** dicionário `tipo → {duration, color, label, sprite}` com os 6 coletáveis.
+- **`src/systems/theme_manager.py` — `INTERFACE_THEMES`:** dicionário `chave → rótulo` com os 4 temas; `_LEGACY_ALIASES` mapeia nomes antigos para as chaves atuais.
+- **`src/config/game_config.py` — `MATCH_FORMATS`:** dicionário `formato → {label, total}` (1v1, 2v2, 4v4).
+- **`src/config/difficulty.py` — `DIFFICULTIES`:** dicionário com o perfil `dificil`.
+- **`assets/data/sprites.json`:** arquivo JSON carregado como dicionário — cada chave (ex.: `powerup.speed`, `bg.menu`) mapeia para `{path, scale, width, height, ...}`.
+- **`src/network/lan.py` — `LanServer._clients`:** dicionário `client_id → {sock, name, skin_idx, dir}` com todos os clientes conectados; o save (`territorio_save.json`) também é um dicionário (`interface_theme`, `skin_id`, `high_score`).
+
+### Lista 6 — Recursão
+
+Com transparência: **a recursão quase não aparece no projeto — são apenas 2 usos pontuais**, e o algoritmo que pareceria o candidato óbvio a recursão (o flood fill) é propositalmente **iterativo**.
+
+1. **`src/network/lan.py` — `normalize_skin_idx(value, fallback=0)`:** se o valor não for um inteiro válido, a função chama a si mesma com o fallback — e, como o fallback final é `0`, a recursão tem no máximo **um nível** de profundidade. É uma validação com fallback recursivo, não um algoritmo recursivo.
+2. **`src/core/game.py` — `final_owner` (função aninhada):** ao eliminar um jogador, o território dele é transferido para quem o eliminou; se esse beneficiário também já tiver sido eliminado, a função segue a cadeia de beneficiários até encontrar um dono vivo — com guarda de **no máximo 8 passos**, para nunca entrar em loop infinito.
+
+O **flood fill** de `src/systems/territory_fill.py` **não** usa recursão: ele usa uma fila (`collections.deque`) em laço, justamente porque uma versão recursiva estouraria a pilha em áreas grandes (a grade tem 764×764 células). A escolha foi deliberada: iteração onde o problema é grande, recursão só onde o problema é trivialmente pequeno.
+
+### Prova 2 — Funções + Dicionários
+
+A Prova 2 combina funções e dicionários, padrão presente em todo o projeto: `PowerUpManager` consulta `POWERUP_DEFS` para aplicar efeitos; `ThemeManager` consulta `INTERFACE_THEMES` para trocar de tema; `LanServer` consulta `MATCH_FORMATS` para o total de slots e mantém `_clients` como dicionário de conexões. Em todos os casos, a função implementa a lógica e o dicionário guarda os dados que a parametrizam — a mesma separação entre código e dados que organiza o projeto inteiro.
+
+---
+
+## 7. Desafios, erros enfrentados e lições aprendidas
+
+### Qual foi o maior erro cometido durante o projeto? Como vocês lidaram com ele?
+
+#### Erro 1 — O eixo invertido do Pygame
+
+O maior erro — nas palavras da equipe, "o bendito do eixo invertido do Pygame" — foi a dificuldade de adaptação ao sistema de coordenadas do Pygame em relação ao plano cartesiano tradicional. No Pygame, a origem `(0, 0)` fica no **canto superior esquerdo** da tela e o eixo **y cresce para baixo**; no plano cartesiano que a equipe conhecia da matemática, a origem fica embaixo e o y cresce para cima. Isso foi "muito chato para acostumar", porque todo movimento, toda direção e todo mapa precisavam ser pensados com o eixo invertido: no código, `DIR_UP = (0, −1)` e `DIR_DOWN = (0, 1)` — para cima, o y **diminui**.
+
+**Como lidaram:** com muitos vídeos tutoriais, consultas ao Gemini e a conversão explícita de coordenadas cartesianas para a grade do Pygame. Na prática, essa conversão vive em `src/core/brazil_maps.py`: as coordenadas geográficas (`state_outlines.json`, longitude/latitude) são projetadas para pixels da grade, e o polígono resultante é usado com a convenção do Pygame em todo o resto do código (`World.resolve_motion`, `Trail`, `Camera`). Uma vez centralizada a conversão em um só lugar, o restante do código passou a trabalhar sempre no mesmo sistema de coordenadas, e o erro deixou de se espalhar.
+
+#### Erro 2 — Terceirização de funções do Pygame para outras dependências
+
+O segundo maior erro foi perceber — tarde demais — que certas funções tinham sido "terceirizadas" para outras dependências e bibliotecas nativas para reduzir a complexidade, sem que a equipe dominasse totalmente o que estava sendo delegado. A solução passou por entender, na prática, o que cada biblioteca faz pelo projeto (análise detalhada em "O que foi delegado a cada biblioteca", na seção Tecnologias e Bibliotecas):
+
+- **Pygame** ficou com janela, eventos, superfícies, fontes, mixer e FPS — tudo que é infraestrutura de jogo em nível de sistema. A equipe precisou aprender a API dele (e não a programar janelas do zero), mas também precisou entender seus limites: por exemplo, o Pygame **não decodifica GIF animado**, o que só apareceu quando o tema Arte (GIF) foi implementado.
+- **NumPy** ficou com a grade de território e os algoritmos de preenchimento. O erro aqui foi tratar o NumPy como "só uma biblioteca de matrizes": na prática, detalhes como indexação booleana vs. inteira (`uint8` tratado como índice inteiro em vez de máscara booleana, bug da v1.3.22) e o `OverflowError` com NumPy 2.x em `np.uint32(map_rgb(...))` (corrigido com máscara `& 0xFFFFFFFF`) só foram entendidos lendo a documentação e os erros — e cada um virou um teste de regressão.
+- **Pillow** ficou com a decodificação do GIF e o carregamento da skin em PNG — duas tarefas que o Pygame não faz, resolvidas com poucas linhas, mas que exigiram entender o formato dos frames (`PIL.Image` / `ImageSequence`) e a conversão de superfícies paletizadas (8 bits) para 32 bits.
+- **Biblioteca padrão** ficou com o resto: `threading` (claims em thread e rede), `socket` (TCP), `json` (dados), `math` (geometria) e `collections.deque` (flood fill iterativo). O aprendizado central foi que delegar não elimina a complexidade — ela só muda de lugar: é preciso conhecer a biblioteca delegada tão bem quanto o código que ela substitui.
+
+### Qual foi o maior desafio enfrentado durante o projeto? Como vocês lidaram com ele?
+
+#### Desafio 1 — Integrar o multiplayer
+
+De início, a ideia era adaptar a comunicação P2P de um projeto antigo para este jogo. A equipe avaliou essa base e a substituiu pelo protocolo **TCP**, com **host autoritativo**: um jogador cria a sala e simula a partida; os demais apenas enviam entradas e aplicam o estado que o host envia. O servidor escuta na porta **50555** (`DEFAULT_LAN_PORT` em `src/network/lan.py`), com framing de 4 bytes (uint32 big-endian) + JSON comprimido com zlib. Os formatos são **1v1, 2v2, 4v4 e FFA** (todos contra todos, sem times), para até **8 jogadores simultâneos**, e os **bots preenchem os slots vazios até o total do formato** (no modo Só PvP, são necessários pelo menos 2 humanos). O detalhamento completo da sincronização está no desafio 5, abaixo.
+
+#### Desafio 2 — Gerenciar sprites sem mexer diretamente no código Python
+
+A solução foi centralizar os caminhos (`path`) de cada sprite, som e fonte em um arquivo chamado **`sprites.json`** (`assets/data/sprites.json`): cada chave (ex.: `powerup.speed`, `bg.menu`, `player.default`) mapeia para o caminho do arquivo e suas propriedades. Para trocar um asset, basta editar o JSON — nenhum `.py` precisa mudar. O `SpriteManager` (`src/systems/sprite_manager.py`) carrega esse JSON com cache, tem fallback em `src/config/sprite_config.py` se o JSON falhar e um círculo cinza como último recurso, então o jogo nunca trava por um asset ausente. O mesmo arquivo concentra as entradas de sons e fontes.
+
+#### Desafio 3 — Nunca ter usado o Pygame antes
+
+Ninguém da equipe tinha usado o Pygame. A superação veio com tutoriais no YouTube e a leitura de parte da documentação, para entender como implementar mecânicas básicas — por exemplo, fazer o personagem se mover com as teclas **WASD** e as **teclas de seta** (`Player.handle_input` em `src/entities/player.py`: o toque de direção vence a tecla segurada, e a tecla vale já no countdown). O aprendizado foi incremental: primeiro janela e eventos, depois movimento, depois colisão, depois o resto — e cada conceito novo da disciplina (condicionais, laços, funções, dicionários) foi aplicado no código conforme era aprendido (ver seção 6).
+
+#### Desafio 4 — Criar 27 mapas com os contornos exatos dos estados
+
+Mais uma vez, o JSON salvou o projeto: as posições exatas dos contornos estão em **`state_outlines.json`**, montadas através de coordenadas de pontos. Um módulo carregador (`src/core/brazil_maps.py`) lê essas coordenadas e aplica um escalonador (projeção lon/lat → pixels pela bounding box) para formar o contorno exato dos 27 estados do Brasil. Como as coordenadas reais têm pontas agudas que travavam o movimento, o módulo ainda suaviza o polígono em dois estágios (`_simplify_ring` + `_chamfer_ring`), e a ordem dos estados na campanha (do menor para o maior, por área geográfica real) é calculada sobre esses polígonos e travada por teste.
+
+#### Desafio 5 — Lógica de compartilhamento de estado de mapa e bots
+
+O desafio mais profundo foi a lógica para compartilhar o estado do mapa e dos bots — posições, transmissão da área conquistada, itens coletáveis e a diferenciação entre players no multiplayer (cores e nicknames diferentes entre players). A solução, já concluída, funciona assim:
+
+- **Sincronização por snapshot (20 Hz):** o host envia o estado a ~20 Hz como *diff* RLE da grade de território (a grade completa vai na 1ª transmissão), incluindo nome, cor, score, células, power-ups, notificações e fim de partida (`finished`/`winner_id`). O cliente não simula nem semeia power-ups: aplica grade, entidades, trilhas e efeitos do host, com predição local do movimento via `World.resolve_motion`.
+- **Resync e heartbeat:** o cliente detecta *gap* de sequência e pede a grade completa (`resync`); o host reenvia no próximo broadcast. Sem estado por **5 s**, o cliente encerra por desconexão — e a desconexão vira eliminação de verdade: o território do jogador volta a neutro, a morte é contada e não há respawn.
+- **Lobby LAN:** criar sala (host) ou entrar por IP do host; troca de formato com a tecla **[F]**, modo Com Bots / Só PvP com a tecla **[B]** e revanche sem fechar os sockets (`reset_match` / `reset_match_state`).
+- **Seleção exclusiva de cores no multiplayer:** a cor é o `skin_idx` (0–9) da tabela `SKINS`. O host é a autoridade (mapa `player_id → skin_idx` sob lock; **primeiro a chegar vence**); entrar com uma cor ocupada faz o jogador ganhar a primeira cor livre (avisado no `welcome`); trocar, sair ou desconectar libera a cor; e os bots usam apenas as cores livres. A skin personalizada (id 99) fica fora do lobby LAN justamente porque lá a cor identifica o jogador — dono de território, de trilha e de posição no ranking.
+
+### Quais as lições aprendidas durante o projeto?
+
+- **Ler a documentação das bibliotecas é muito importante e evita bastante dor de cabeça.** Vários bugs do projeto (indexação do NumPy, GIF no Pygame, superfícies paletizadas) só existiram porque a equipe usou uma função sem ler como ela realmente se comporta. Depois que o hábito de consultar a documentação entrou no fluxo, os erros desse tipo praticamente sumiram.
+- **Até aquilo que parece simples pode virar um grande problema se for mal implementado ou mal importado.** Um eixo invertido, um import errado, um `path` trocado no JSON — detalhes pequenos travaram o projeto por horas. A resposta foi **modularizar o código** (cada módulo com uma responsabilidade só, ver Arquitetura do Projeto) e **separar os dados em JSON e configurações** (`sprites.json`, `state_outlines.json`, `game_config.py`): assim, um erro fica contido no módulo ou no dado onde nasceu, e corrigir não exige reescrever o resto.
+
 ## 📄 Licença
 
 Este projeto está licenciado sob a **MIT License**. Sinta-se livre para estudar, modificar e contribuir com o desenvolvimento.
+
+> [VERIFICAR: o arquivo `LICENSE` com o texto da licença MIT não existe no repositório — o texto da licença precisa ser adicionado.]
 
 > Desenvolvido com ❤️ e Python.
