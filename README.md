@@ -98,7 +98,7 @@
 ```
 
 ### Execução rápida com os scripts de inicialização
-Em vez dos passos manuais acima, basta rodar o script da sua plataforma na raiz do projeto — `iniciar.bat` no Windows ou `./iniciar.sh` no Linux/macOS. Os dois fazem tudo sozinhos: verificam se há um Python compatível (3.9 a 3.13), criam/reutilizam o ambiente virtual `.venv/`, instalam as dependências e iniciam o jogo.
+Em vez dos passos manuais acima, basta rodar o script da sua plataforma na raiz do projeto — `iniciar.bat` no Windows ou `./iniciar.sh` no Linux/macOS. Os dois fazem tudo sozinhos: verificam se há um Python compatível (3.9 a 3.13), verificam se há atualização do jogo no GitHub, criam/reutilizam o ambiente virtual `.venv/`, instalam as dependências e iniciam o jogo.
 
 Se nenhum Python compatível for encontrado, o script instala um automaticamente (versão alvo: **Python 3.12**), sempre a partir de fontes oficiais:
 
@@ -107,6 +107,8 @@ Se nenhum Python compatível for encontrado, o script instala um automaticamente
 - **macOS (`iniciar.sh`):** instala via Homebrew (`python@3.12`), sem pedir senha `sudo`.
 
 Se a instalação automática falhar, o script mostra uma mensagem de erro clara e encerra sem iniciar o jogo; nesse caso, instale um Python compatível manualmente e rode o script de novo.
+
+**Atualização automática do jogo:** a cada execução, os dois scripts comparam a versão local (arquivo `VERSION`) com a versão publicada no GitHub e, se houver versão nova — ou alteração no repositório, quando o jogo foi clonado com Git — atualizam o jogo automaticamente antes de iniciar, reiniciando o script uma única vez já na versão nova. A atualização **nunca apaga o progresso do jogador**: a pasta `progresso/` (recorde, nível atual e skin personalizada), o `territorio_save.json`, a skin personalizada e o ambiente `.venv/` são preservados. Em instalações clonadas com Git, a atualização é um `git pull` apenas fast-forward (sem merge e sem sobrescrever alterações locais; se não for possível, o script avisa e segue com a versão local); nas demais, o script baixa o zip do repositório e copia os arquivos por cima. Sem internet ou com o GitHub inacessível, o script avisa e inicia a versão local normalmente — a verificação de atualização nunca impede de jogar.
 
 ### Testes
 ```bash

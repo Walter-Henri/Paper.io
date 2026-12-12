@@ -13,10 +13,14 @@
 #   1. Verifica se há um Python compatível (3.9 a 3.13); se não houver,
 #      instala automaticamente (apt/dnf/pacman no Linux, Homebrew no macOS),
 #      avisando antes que a senha sudo será solicitada (Linux)
-#   2. Instala python3-venv se necessário (via apt)
-#   3. Cria/reutiliza o ambiente virtual .venv/ na raiz do projeto
-#   4. Instala pygame e numpy dentro do venv
-#   5. Inicia o jogo
+#   2. Verifica se há atualização do jogo no GitHub e atualiza
+#      automaticamente, preservando o progresso do jogador (progresso/,
+#      territorio_save.json, skin personalizada e .venv); sem internet,
+#      segue com a versão local
+#   3. Instala python3-venv se necessário (via apt)
+#   4. Cria/reutiliza o ambiente virtual .venv/ na raiz do projeto
+#   5. Instala pygame e numpy dentro do venv
+#   6. Inicia o jogo
 # =============================================================================
 
 set -euo pipefail
@@ -129,7 +133,221 @@ fi
 PY_VER=$("$PYTHON" -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')")
 echo -e "  ${GREEN}✔${NC} Python ${BOLD}$PY_VER${NC} encontrado em $(command -v "$PYTHON")"
 
-# ── 2. Garantir python3-venv ──────────────────────────────────────────────────
+# ── 2. Verificar atualizações do jogo no GitHub ───────────────────────────────
+# A cada execução, compara a versão local (arquivo VERSION) com a do GitHub.
+# Se houver versão nova — ou alteração no repositório, quando há .git —
+# atualiza automaticamente SEM perder o progresso do jogador: progresso/,
+# territorio_save.json, a skin personalizada e a .venv são preservados.
+# Sem internet ou em qualquer falha, avisa e segue com a versão local: a
+# atualização nunca impede de jogar, e acontece no máximo uma vez por
+# execução (após atualizar, o script reinicia uma única vez já na versão nova).
+GAME_REPO="Walter-Henri/Paper.io"
+UPDATE_VERSION_URL="https://raw.githubusercontent.com/$GAME_REPO/main/VERSION"
+UPDATE_ZIP_URL="https://codeload.github.com/$GAME_REPO/zip/refs/heads/main"
+
+# Baixa um arquivo com timeout; retorna != 0 se não conseguir (offline etc.).
+download_file() {
+    local url="$1" dest="$2" max_time="${3:-15}"
+    if command -v curl &>/dev/null; then
+        curl -fsSL --connect-timeout 5 --max-time "$max_time" -o "$dest" "$url" 2>/dev/null
+    elif command -v wget &>/dev/null; then
+        wget -q --timeout=10 -O "$dest" "$url" 2>/dev/null
+    else
+        return 1
+    fi
+}
+
+# Compara versões "X.Y.Z" (local x remota): imprime -1, 0 ou 1.
+compare_versions() {
+    "$PYTHON" -c '
+import sys
+def parse(v):
+    parts = []
+    for p in v.strip().split("."):
+        digits = "".join(c for c in p if c.isdigit())
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts)
+a, b = parse(sys.argv[1]), parse(sys.argv[2])
+print(-1 if a < b else 1 if a > b else 0)
+' "$1" "$2" 2>/dev/null || echo 0
+}
+
+# Dado do jogador que uma atualização nunca pode sobrescrever.
+PLAYER_DATA=("progresso" "territorio_save.json" "assets/sprites/players/custom_skin.png")
+
+backup_player_data() {
+    local backup_dir="$1" item
+    for item in "${PLAYER_DATA[@]}"; do
+        if [ -e "$SCRIPT_DIR/$item" ]; then
+            mkdir -p "$backup_dir/$(dirname "$item")" || return 1
+            cp -a "$SCRIPT_DIR/$item" "$backup_dir/$item" || return 1
+        fi
+    done
+    return 0
+}
+
+restore_player_data() {
+    local backup_dir="$1" item
+    for item in "${PLAYER_DATA[@]}"; do
+        if [ -e "$backup_dir/$item" ]; then
+            mkdir -p "$SCRIPT_DIR/$(dirname "$item")" || true
+            rm -rf "$SCRIPT_DIR/$item"
+            cp -a "$backup_dir/$item" "$SCRIPT_DIR/$item" || true
+        fi
+    done
+    return 0
+}
+
+# Atualiza via zip do GitHub (instalações sem .git): baixa, extrai e copia
+# por cima sem apagar arquivos locais — .venv/, .git/ e progresso/ não estão
+# no zip e ficam intactos; o backup restaura o dado do jogador por cima.
+update_via_zip() {
+    local tmp_dir zip_file extracted="" backup_dir d
+    tmp_dir=$(mktemp -d) || return 1
+    zip_file="$tmp_dir/paperworlds.zip"
+    backup_dir="$tmp_dir/backup"
+    mkdir -p "$backup_dir" || { rm -rf "$tmp_dir"; return 1; }
+    if ! download_file "$UPDATE_ZIP_URL" "$zip_file" 180; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    if ! "$PYTHON" -m zipfile -e "$zip_file" "$tmp_dir/extraido" 2>/dev/null; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    # O zip do GitHub traz uma pasta raiz "Paper.io-main/"
+    for d in "$tmp_dir/extraido"/*/; do
+        if [ -d "$d" ]; then
+            extracted="${d%/}"
+            break
+        fi
+    done
+    if [ -z "$extracted" ] || [ ! -f "$extracted/VERSION" ]; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    if ! backup_player_data "$backup_dir"; then
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    if ! cp -a "$extracted/." "$SCRIPT_DIR/"; then
+        restore_player_data "$backup_dir"
+        rm -rf "$tmp_dir"
+        return 1
+    fi
+    restore_player_data "$backup_dir"
+    # A extração via zipfile não preserva o bit executável do script.
+    chmod +x "$SCRIPT_DIR/iniciar.sh" 2>/dev/null || true
+    rm -rf "$tmp_dir"
+    return 0
+}
+
+# Atualiza via Git (só fast-forward, sem merge e sem sobrescrever alterações
+# locais). Retorna: 0 = atualizado, 1 = já atualizado, 2 = não foi possível.
+update_via_git() {
+    local backup_dir head remote_head branch
+    branch=$(git -C "$SCRIPT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null) || return 2
+    [ "$branch" = "main" ] || return 2
+    if ! GIT_TERMINAL_PROMPT=0 git -C "$SCRIPT_DIR" fetch origin main --quiet 2>/dev/null; then
+        return 2
+    fi
+    head=$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null) || return 2
+    remote_head=$(git -C "$SCRIPT_DIR" rev-parse origin/main 2>/dev/null) || return 2
+    if [ "$head" = "$remote_head" ]; then
+        return 1
+    fi
+    backup_dir=$(mktemp -d) || return 2
+    if ! backup_player_data "$backup_dir"; then
+        rm -rf "$backup_dir"
+        return 2
+    fi
+    # territorio_save.json e a skin espelho são rastreados pelo Git, mas são
+    # dado do jogador: voltam ao estado do repositório só para o pull
+    # fast-forward não travar neles; o backup restaura logo depois.
+    git -C "$SCRIPT_DIR" checkout -- territorio_save.json assets/sprites/players/custom_skin.png 2>/dev/null || true
+    if ! GIT_TERMINAL_PROMPT=0 git -C "$SCRIPT_DIR" pull --ff-only origin main --quiet 2>/dev/null; then
+        restore_player_data "$backup_dir"
+        rm -rf "$backup_dir"
+        return 2
+    fi
+    restore_player_data "$backup_dir"
+    rm -rf "$backup_dir"
+    return 0
+}
+
+check_for_updates() {
+    local local_version="" remote_version="" local_display cmp tmp_file has_git=false rc=0
+    if [ -f "$SCRIPT_DIR/VERSION" ]; then
+        local_version=$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION") || local_version=""
+    fi
+    local_display="${local_version:-desconhecida}"
+    echo -e "  ${CYAN}→ Verificando atualizações...${NC}"
+    tmp_file=$(mktemp) || return 0
+    if ! download_file "$UPDATE_VERSION_URL" "$tmp_file" 15; then
+        rm -f "$tmp_file"
+        echo -e "  ${YELLOW}→ Não foi possível verificar atualizações (sem conexão com o GitHub). Iniciando a versão local ($local_display).${NC}"
+        return 0
+    fi
+    remote_version=$(tr -d '[:space:]' < "$tmp_file") || remote_version=""
+    rm -f "$tmp_file"
+    if [ -z "$remote_version" ]; then
+        echo -e "  ${YELLOW}→ Não foi possível verificar atualizações. Iniciando a versão local ($local_display).${NC}"
+        return 0
+    fi
+
+    cmp=$(compare_versions "$local_version" "$remote_version")
+    if [ "$cmp" = "1" ]; then
+        echo -e "  ${GREEN}✔${NC} A versão local ($local_display) é mais recente que a do GitHub ($remote_version); seguindo com a local."
+        return 0
+    fi
+
+    if [ -d "$SCRIPT_DIR/.git" ] && command -v git &>/dev/null; then
+        has_git=true
+    fi
+
+    if [ "$cmp" = "0" ] && [ "$has_git" = false ]; then
+        echo -e "  ${GREEN}✔${NC} Você já está na versão mais recente ($local_display)."
+        return 0
+    fi
+
+    if [ "$cmp" = "-1" ]; then
+        echo -e "  ${CYAN}→ Nova versão $remote_version encontrada (atual: $local_display), atualizando...${NC}"
+    fi
+
+    if [ "$has_git" = true ]; then
+        update_via_git || rc=$?
+        if [ "$rc" = "1" ]; then
+            echo -e "  ${GREEN}✔${NC} Você já está na versão mais recente ($local_display)."
+            return 0
+        elif [ "$rc" = "2" ]; then
+            echo -e "  ${YELLOW}→ Não foi possível atualizar automaticamente (alterações locais ou atualização não direta). Seguindo com a versão local ($local_display).${NC}"
+            return 0
+        fi
+    elif ! update_via_zip; then
+        echo -e "  ${YELLOW}→ Não foi possível baixar/aplicar a atualização. Seguindo com a versão local ($local_display).${NC}"
+        return 0
+    fi
+
+    local new_version="$remote_version"
+    if [ -f "$SCRIPT_DIR/VERSION" ]; then
+        new_version=$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION") || new_version="$remote_version"
+    fi
+    echo -e "  ${GREEN}✔${NC} Jogo atualizado para a versão $new_version."
+    # O próprio script pode ter sido substituído pela atualização: reinicia
+    # uma única vez já na versão nova (a trava evita loop e nova verificação).
+    if [ -f "$SCRIPT_DIR/iniciar.sh" ]; then
+        echo -e "  ${CYAN}→ Reiniciando o script para usar a versão nova...${NC}"
+        export PAPERWORLDS_ATUALIZADO=1
+        exec bash "$SCRIPT_DIR/iniciar.sh" "$@"
+    fi
+    return 0
+}
+
+if [ -z "${PAPERWORLDS_ATUALIZADO:-}" ]; then
+    check_for_updates "$@"
+fi
+
+# ── 3. Garantir python3-venv ──────────────────────────────────────────────────
 if ! "$PYTHON" -c "import venv" &>/dev/null; then
     echo -e "  ${YELLOW}→ Instalando python3-venv (requer sudo)...${NC}"
     if command -v apt-get &>/dev/null; then
@@ -140,7 +358,7 @@ if ! "$PYTHON" -c "import venv" &>/dev/null; then
     fi
 fi
 
-# ── 3. Dependências de sistema para pygame (SDL2) ─────────────────────────────
+# ── 4. Dependências de sistema para pygame (SDL2) ─────────────────────────────
 # Verifica se libSDL2 já está instalada; instala só se necessário.
 # (só em sistemas com apt; nos demais, o wheel do pygame já traz o SDL2)
 SDL_MISSING=false
@@ -157,7 +375,7 @@ if [ "$SDL_MISSING" = true ]; then
         2>/dev/null || true
 fi
 
-# ── 4. Criar / reutilizar ambiente virtual ────────────────────────────────────
+# ── 5. Criar / reutilizar ambiente virtual ────────────────────────────────────
 if [ ! -d "$VENV_DIR" ]; then
     echo -e "  ${CYAN}→ Criando ambiente virtual em .venv/ ...${NC}"
     "$PYTHON" -m venv "$VENV_DIR"
@@ -172,11 +390,11 @@ source "$VENV_DIR/bin/activate"
 VENV_PYTHON="$VENV_DIR/bin/python"
 VENV_PIP="$VENV_DIR/bin/pip"
 
-# ── 5. Instalar / atualizar pip ───────────────────────────────────────────────
+# ── 6. Instalar / atualizar pip ───────────────────────────────────────────────
 echo -e "  ${CYAN}→ Verificando pip...${NC}"
 "$VENV_PYTHON" -m pip install --upgrade pip --quiet
 
-# ── 6. Instalar dependências do projeto ───────────────────────────────────────
+# ── 7. Instalar dependências do projeto ───────────────────────────────────────
 REQUIREMENTS="$SCRIPT_DIR/requirements.txt"
 
 install_if_missing() {
@@ -217,7 +435,7 @@ else
     install_if_missing "numpy>=1.24.0" "numpy"
 fi
 
-# ── 7. Verificação final ──────────────────────────────────────────────────────
+# ── 8. Verificação final ──────────────────────────────────────────────────────
 echo ""
 echo -e "  ${CYAN}→ Verificando imports...${NC}"
 
@@ -233,7 +451,7 @@ fi
 echo -e "  ${GREEN}✔${NC} Tudo pronto!"
 echo ""
 
-# ── 8. Limpeza opcional de __pycache__ ────────────────────────────────────────
+# ── 9. Limpeza opcional de __pycache__ ────────────────────────────────────────
 read -r -p "  Limpar pastas __pycache__ antes de iniciar? [s/N]: " CLEAN_CACHE
 if [[ "$CLEAN_CACHE" =~ ^[sS]$ ]]; then
     find "$SCRIPT_DIR" -path "$VENV_DIR" -prune -o -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
@@ -241,7 +459,7 @@ if [[ "$CLEAN_CACHE" =~ ^[sS]$ ]]; then
 fi
 echo ""
 
-# ── 9. Iniciar o jogo ─────────────────────────────────────────────────────────
+# ── 10. Iniciar o jogo ─────────────────────────────────────────────────────────
 echo -e "  ${BOLD}${GREEN}▶  Iniciando Paper.io 2 — Edição Brasil...${NC}"
 echo -e "  ${CYAN}  (feche a janela do jogo ou pressione ESC → Sair para encerrar)${NC}"
 echo ""
