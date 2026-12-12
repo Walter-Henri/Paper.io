@@ -1,19 +1,19 @@
 """
-collision.py — TerritórIO: Edição Brasil
------------------------------------------
-Responsabilidade:
-    Detectar colisões entre a cabeça de cada entidade e os segmentos
-    de trilha das demais entidades no mapa.
+collision.py — colisão de trilha no TerritórIO: Edição Brasil
+=============================================================
+Pra que serve:
+    Achar quando a cabeça de uma entidade encosta nos segmentos
+    de trilha das outras entidades espalhadas pelo mapa.
 
-Regras de eliminação (Paper.io):
-    - Passar sobre o PRÓPRIO rastro NÃO mata, nem jogador nem bot.
-    - Quem CORTA a trilha alheia mata o DONO da trilha: o par é
-      (killer=cabeça que tocou, victim=dono da trilha). O cortador
-      nunca morre por isso; ele fica com o território da vítima.
-    - Escudo no DONO da trilha protege o dono contra o corte.
+Como funciona a eliminação (regra do Paper.io):
+    - Passar por cima do PRÓPRIO rastro NÃO mata ninguém, nem jogador nem bot.
+    - Quem CORTA a trilha de outro mata o DONO dela: o par sai como
+      (killer=cabeça que tocou, victim=dono da trilha). Quem cortou
+      nunca morre por isso e ainda fica com o território da vítima.
+    - Se o DONO da trilha estiver de escudo, o escudo segura o corte.
 
-Retorna lista de pares (killer, victim) sem duplicatas de vítima.
-Não aplica as mortes diretamente — isso é responsabilidade de game.py.
+Devolve a lista de pares (killer, victim), sem repetir vítima.
+Quem aplica a morte de fato não é aqui — isso fica com o game.py.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from src.entities.player import Entity
 def _point_to_segment_dist2(px: float, py: float,
                              ax: float, ay: float,
                              bx: float, by: float) -> float:
-    """Distância quadrática mínima entre (px, py) e o segmento (ax,ay)→(bx,by)."""
+    """Menor distância ao quadrado de (px, py) até o segmento (ax,ay)→(bx,by)."""
     abx, aby = bx - ax, by - ay
     apx, apy = px - ax, py - ay
     ab_len2  = abx * abx + aby * aby
@@ -48,7 +48,7 @@ def _point_to_segment_dist(px: float, py: float,
                             ax: float, ay: float,
                             bx: float, by: float) -> float:
     """
-    Distância mínima entre o ponto (px, py) e o segmento (ax,ay)→(bx,by).
+    Menor distância do ponto (px, py) até o segmento (ax,ay)→(bx,by).
     """
     return math.sqrt(_point_to_segment_dist2(px, py, ax, ay, bx, by))
 
@@ -60,13 +60,13 @@ def check_collisions(
     shield_blocks_out: Optional[List[Entity]] = None,
 ) -> List[Tuple[Entity, Entity]]:
     """
-    Verifica colisões trilha→cabeça entre todas as entidades vivas.
+    Confere as colisões de trilha com cabeça entre todo mundo que está vivo.
 
-    Regras implementadas:
-        1. Próprio rastro: ignorado para todos — nunca gera morte.
-        2. Trilha ALHEIA: quem corta mata o DONO da trilha
+    As regras são estas:
+        1. Rastro próprio: ignorado pra todo mundo — nunca mata.
+        2. Trilha dos OUTROS: quem corta mata o DONO dela
            (killer=cabeça que tocou, victim=dono da trilha).
-        3. Escudo no dono da trilha protege o dono contra o corte.
+        3. Escudo no dono da trilha segura o corte e ele não morre.
     """
     kills: List[Tuple[Entity, Entity]] = []
 
@@ -81,7 +81,7 @@ def check_collisions(
             if not trail_owner.alive or not trail_owner.trail.active:
                 continue
 
-            # Ignora o proprio rastro: passar sobre ele nao mata ninguem
+            # O próprio rastro a gente ignora: passar por cima dele não mata ninguém
             if trail_owner is head:
                 continue
 
@@ -90,12 +90,12 @@ def check_collisions(
             if len(points) < 2:
                 continue
 
-            # Rejeita rapido pela caixa da trilha antes de varrer os segmentos
+            # Antes de varrer segmento por segmento, descarta rápido pela caixa da trilha
             if (hx < trail.min_x - radius or hx > trail.max_x + radius
                     or hy < trail.min_y - radius or hy > trail.max_y + radius):
                 continue
 
-            # Testa cada segmento da trilha alheia contra a cabeca
+            # Aí sim testa cada pedaço da trilha dos outros contra a cabeça
             hit = False
             ax, ay = points[0]
             for i in range(1, len(points)):
@@ -108,7 +108,7 @@ def check_collisions(
             if not hit:
                 continue
 
-            # Escudo no dono da trilha protege o dono contra o corte
+            # Se o dono da trilha estiver de escudo, ele não morre no corte
             trail_owner_shielded = (
                 (trail_owner is player_entity and shield_active)
                 or getattr(trail_owner, "shield_active", False)
@@ -116,12 +116,12 @@ def check_collisions(
             if trail_owner_shielded:
                 if shield_blocks_out is not None:
                     shield_blocks_out.append(trail_owner)
-                continue   # Dono protegido: ignora este corte e testa as outras trilhas
+                continue   # Dono protegido, então pula esse corte e segue pras outras trilhas
 
             kills.append((head, trail_owner))
-            break   # Uma colisao por cabeca basta neste frame
+            break   # Achou uma colisão pra essa cabeça? Já basta neste frame
 
-    # Remove vitimas duplicadas: cada entidade morre no maximo uma vez por frame
+    # Tira vítima repetida da lista: ninguém morre duas vezes no mesmo frame
     seen:   set  = set()
     unique: list = []
     for killer, victim in kills:

@@ -1,7 +1,7 @@
 """
-analyze_arch.py — Dissecação atômica do projeto TerritórIO (Paper.io-main)
-Extrai módulos, classes, métodos, funções, constantes, docstrings, dependências,
-eventos/gatilhos, cobertura de testes e documentação Markdown para arch_data.js e arch_tree.json.
+analyze_arch.py — raio-x completo do projeto TerritórIO (Paper.io-main)
+Puxa módulos, classes, métodos, funções, constantes, docstrings, dependências, eventos/gatilhos,
+cobertura de testes e documentação Markdown, e grava o resultado em arch_data.js e arch_tree.json.
 """
 
 import ast

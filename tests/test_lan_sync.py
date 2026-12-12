@@ -26,7 +26,7 @@ def test_trail_set_points_bbox():
 
 def test_grid_patch_roundtrip():
     a, b = World(), World()
-    # claim em A: poligono fechado em torno de (300,300)
+    # claim em A: fecha um polígono em volta de (300,300)
     pts = [(200, 200), (400, 200), (400, 400), (200, 400), (200, 200)]
     a.seed_starting_territory(300, 300, 1, radius_cells=5)
     claimed = a.claim_polygon(pts, 1)
@@ -56,17 +56,17 @@ def test_host_client_grid_and_nickname():
         from src.core.game import GameSession
         host = GameSession(SKINS[0], 1, lan_server=srv)
         client = GameSession(SKINS[1], 1, lan_client=cli)
-        # nomes: remoto no host e host no cliente
+        # confere os nomes: o remoto visto pelo host e o host visto pelo cliente
         remote = [e for e in host.entities if e.name == "Cliente_Çãõ"]
         assert remote, [e.name for e in host.entities]
         assert client.player.name == "Cliente_Çãõ"
-        # host conquista territorio e envia; cliente aplica
+        # host conquista território, manda pra rede e o cliente aplica
         px, py = host.player.x, host.player.y
         pts = [(px-150, py-150), (px+150, py-150), (px+150, py+150), (px-150, py+150), (px-150, py-150)]
         claimed = host.world.claim_polygon(pts, host.player.id)
         assert claimed > 0
         host._lan_host_step(0.06)
-        # cliente pode precisar de 1-2 ticks p/ receber
+        # pode levar 1-2 ticks até o cliente receber, então espera um pouco
         for _ in range(5):
             client._lan_client_step(0.016, _Keys())
             time.sleep(0.05)
@@ -79,7 +79,7 @@ def test_host_client_grid_and_nickname():
         srv.stop(); cli.disconnect()
 
 def test_net_trail_points_keeps_start():
-    """Rastro longo não perde o início (antes: corte em 120 pts = cobrinha)."""
+    """Rastro comprido mantém o começo (antes cortava em 120 pts e virava cobrinha)."""
     from src.core.game import GameSession
     pts = [(1000.0 + i * 3.5, 500.0) for i in range(300)]
     out = GameSession._net_trail_points(pts)
@@ -96,15 +96,15 @@ def test_dir_angle_dominant_axis():
     assert Entity._dir_angle((0, -1)) == 90
     assert Entity._dir_angle((-1, 0)) == 180
     assert Entity._dir_angle((0, 1)) == 270
-    # diagonal com eixo vertical dominante (bot/remoto): sprite p/ cima/baixo
+    # diagonal puxando mais pro vertical (bot/remoto): sprite aponta pra cima/baixo
     assert Entity._dir_angle((0.3, -0.95)) == 90
     assert Entity._dir_angle((-0.3, 0.95)) == 270
     assert Entity._dir_angle((0.95, 0.3)) == 0
 
 def test_first_snapshot_snaps_to_host_spawn():
-    """1º snapshot: cabeça e câmera no spawn do host, sobre o território
-    inicial (antes: spawn aleatório local + correção gradual = área
-    inicial fora da tela/invisível). Rastro longo chega inteiro."""
+    """Logo no 1º snapshot, cabeça e câmera já caem no spawn do host, em cima do
+    território inicial (antes era spawn aleatório local + correção aos poucos,
+    e a área inicial ficava fora da tela/invisível). Rastro longo vem inteiro."""
     import math
     srv = LanServer(host_name="Host", skin_idx=0, port=50559)
     ok, err = srv.start()
@@ -120,7 +120,7 @@ def test_first_snapshot_snaps_to_host_spawn():
         host = GameSession(SKINS[0], 1, lan_server=srv)
         client = GameSession(SKINS[1], 1, lan_client=cli)
         remote = host._lan_players[cli.client_id]
-        # rastro longo do remoto no host (300 pts > corte antigo de 120)
+        # rastro bem longo do remoto no host: 300 pts, acima do corte antigo de 120
         remote.trail.set_points([(remote.x + i * 3.5, remote.y) for i in range(300)])
         host._lan_host_step(0.06)
         for _ in range(5):
@@ -129,14 +129,14 @@ def test_first_snapshot_snaps_to_host_spawn():
             if client._lan_last_applied_seq >= 0:
                 break
         assert client._lan_last_applied_seq >= 0
-        # cabeça sobre o spawn/território do host, não no spawn local
+        # cabeça tem que estar no spawn/território do host, não no spawn local
         assert math.hypot(client.player.x - remote.x, client.player.y - remote.y) < 2.0
         assert client.world.get_owner(client.player.x, client.player.y) == client.player.id
-        # câmera centrada no jogador (território inicial na tela)
+        # câmera centrada no jogador, com o território inicial aparecendo na tela
         ox, oy = client.camera.offset()
         assert abs((client.player.x - ox) - 640) < 60
         assert abs((client.player.y - oy) - 360) < 60
-        # rastro inteiro, com o início junto ao território
+        # rastro vem inteiro, começando colado no território
         assert len(client.player.trail.points) == 300
         assert abs(client.player.trail.points[0][0] - remote.x) < 0.2
         host.cleanup(); client.cleanup()
@@ -144,10 +144,10 @@ def test_first_snapshot_snaps_to_host_spawn():
         srv.stop(); cli.disconnect()
 
 def test_host_spawn_territory_rendered():
-    """Área inicial do anfitrião visível no host: está na grade E no
-    overlay de renderização. Antes: _init_render_caches rodava 2x no
-    __init__ LAN, a 2ª com dirty bbox já consumido — overlay em branco
-    e spawn invisível no host (cliente repintava no 1º snapshot)."""
+    """No host, a área inicial do anfitrião tem que aparecer: ela está na grade E
+    no overlay que desenha o território. Antes o _init_render_caches rodava 2x no
+    __init__ do LAN, e na 2ª o dirty bbox já tinha sido consumido — overlay em
+    branco e spawn invisível no host (o cliente repintava no 1º snapshot)."""
     srv = LanServer(host_name="Host", skin_idx=0, port=50562)
     ok, err = srv.start()
     assert ok, err
@@ -165,7 +165,7 @@ def test_host_spawn_territory_rendered():
         assert host.world.count_owned(p.id) > 0
         cx, cy = host.world.world_to_cell(p.x, p.y)
         assert host._world_overlay.get_at((cx, cy))[3] == 255
-        # toda célula conquistada (host, remoto e bots) está pintada
+        # tudo que foi conquistado (host, remoto e bots) precisa estar pintado
         import numpy as np
         alpha = pygame.surfarray.array_alpha(host._world_overlay).T
         owned = host.world._grid_np > 0

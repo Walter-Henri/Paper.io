@@ -1,10 +1,10 @@
-"""Regressão do bug "jogador sempre morrendo" (fase 5).
+"""Regressão daquele bug de "jogador sempre morrendo" (fase 5).
 
-Causa raiz: check_collisions() checava a auto-trilha do ponto 22 até o FIM.
-A cabeça está sempre sobre o último segmento que acabou de desenhar
-(amostragem ~3.5 px) — com 24 pontos ela morria em linha reta, sem cruzar
-nada, a cada ~106 frames, até acabar as 4 vidas (solo e LAN).
-Verificado antes da correção: 68 mortes self_trail em 7200 frames.
+O problema: check_collisions() olhava a auto-trilha do ponto 22 até o FIM dela.
+Só que a cabeça está sempre em cima do último pedaço que acabou de desenhar
+(amostra a cada ~3.5 px) — com 24 pontos, morria andando reto, sem cruzar
+nada, a cada ~106 frames, até gastar as 4 vidas (valia no solo e no LAN).
+Antes do conserto foi medido: 68 mortes self_trail em 7200 frames.
 """
 import os, sys, time
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -37,9 +37,9 @@ def _count_deaths(session, frames):
     return reasons
 
 def test_player_survives_straight_line_600_frames():
-    # Sem input o jogador anda em linha reta e deixa a trilha exposta:
-    # um bot pode cortá-la (trail_cut é regra do Paper.io, legítimo).
-    # O bug era self_trail: morte em linha reta sem cruzar nada.
+    # Sem apertar nada, o jogador segue reto e a trilha fica exposta:
+    # um bot pode cortar ela (trail_cut é regra do Paper.io, tá valendo).
+    # O bug era outro: self_trail matando em linha reta, sem cruzar nada.
     s = GameSession(SKINS[0], 1)
     try:
         reasons = _count_deaths(s, 600)
@@ -62,7 +62,7 @@ def test_head_at_trail_end_does_not_die():
     try:
         p = s.player
         p.trail.set_points([(p.x + i * 3.5, p.y) for i in range(100)])
-        p.x, p.y = p.x + 99 * 3.5, p.y  # cabeça no fim da própria trilha
+        p.x, p.y = p.x + 99 * 3.5, p.y  # cabeça bem no fim da própria trilha
         kills = check_collisions(s.entities, p, False)
         assert not any(v is p for _, v in kills), kills
     finally:
@@ -72,8 +72,8 @@ def test_stuck_head_on_bunched_trail_does_not_die():
     s = GameSession(SKINS[0], 1)
     try:
         p = s.player
-        # trilha empilhada num quadrado de 8 px (cabeça presa na borda):
-        # pontos antigos a <11 px, mas a cabeça não se moveu — não é cruzamento
+        # trilha toda amontoada num quadradinho de 8 px (cabeça travada na borda):
+        # ponto antigo a <11 px, mas a cabeça nem saiu do lugar — não houve cruzamento
         pts = [(p.x + (i % 3) * 3.0, p.y + (i % 2) * 3.0) for i in range(100)]
         p.trail.set_points(pts)
         p.x, p.y = pts[-1]

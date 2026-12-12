@@ -1,18 +1,18 @@
 """
-log_setup.py — TerritórIO: Edição Brasil
------------------------------------------
-Responsabilidade:
-    Configurar o módulo nativo `logging` do Python para o projeto.
-    Define nível, formato e destinos (console + arquivo opcional).
-    Deve ser chamado uma única vez, antes de qualquer import de módulos
-    do jogo que usem logging.
+Configuração de log (log_setup.py) — TerritórIO: Edição Brasil
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Pra que serve:
+    Configurar o logging nativo do Python pro projeto inteiro.
+    Aqui se define nível, formato e pra onde vai (console + arquivo opcional).
+    Chama uma vez só, e antes de importar qualquer módulo do jogo
+    que use logging.
 
-Uso:
-    from src.core.log_setup import configure_logging
-    configure_logging(debug=False)   # produção
-    configure_logging(debug=True)    # desenvolvimento — verbose
+Como usar:
+    from src.core.log_setup import configure_logging  # importa a função de configuração
+    configure_logging(debug=False)   # rodando pra valer (produção)
+    configure_logging(debug=True)    # mexendo no código — verbose
 
-Não contém lógica de jogo nem dependências de Pygame.
+Não tem lógica de jogo aqui, nem dependência de Pygame.
 """
 
 from __future__ import annotations
@@ -27,13 +27,13 @@ _ROOT = Path(__file__).resolve().parent.parent.parent
 def configure_logging(debug: bool = False,
                       log_file: str | None = None) -> None:
     """
-    Configura o logging global do projeto.
+    Liga o logging global do projeto.
 
-    Parâmetros:
-        debug    — True ativa nível DEBUG (verbose); False usa INFO
-        log_file — caminho para arquivo de log adicional (opcional)
+    O que entra:
+        debug    — True sobe o nível pra DEBUG (verbose); False fica em INFO
+        log_file — caminho de um arquivo de log extra (opcional)
 
-    Formato de saída:
+    A saída sai assim:
         [LEVEL] modulo: mensagem
     """
     level  = logging.DEBUG if debug else logging.INFO
@@ -51,5 +51,5 @@ def configure_logging(debug: bool = False,
 
     logging.basicConfig(level=level, format=fmt, handlers=handlers, force=True)
 
-    # Silenciar ruído de módulos externos
+    # cala a boca dos módulos externos (só ruído)
     logging.getLogger("pygame").setLevel(logging.WARNING)

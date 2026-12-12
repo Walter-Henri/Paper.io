@@ -1,14 +1,14 @@
 """
-territory_fill.py — preenchimento de territorio (PAPERWORLDS)
+territory_fill.py — como o território é preenchido (PAPERWORLDS)
 
-Algoritmo Paper.io (retorno a base):
-  parede = trilha (espessada) + territorio proprio + nao-jogavel
-  flood exterior a partir da borda do bbox
-  celulas inalcancaveis + trilha = conquista
-  fechamento de buracos de 1 celula (varias passagens)
+A ideia é a do Paper.io, quando você volta pra base:
+  parede = trilha (espessada) + território próprio + parte não jogável
+  flood por fora, saindo da borda do bbox
+  célula que o flood não alcança + trilha = área conquistada
+  buraco de 1 célula é fechado depois (em várias passagens)
 
-A trilha e sempre pintada, garantindo conexao visual e de grade
-com o territorio ja conquistado.
+A trilha entra pintada sempre, pra não quebrar a ligação — nem
+no visual, nem na grade — com o território que já era do jogador.
 """
 
 from __future__ import annotations
@@ -72,7 +72,7 @@ def scanline_fill_local(
 
 
 def flood_exterior_local(wall: np.ndarray) -> np.ndarray:
-    """Flood-fill 4-conectado por scanlines a partir das bordas da janela."""
+    """Flood-fill de 4 lados, por scanlines, começando pelas bordas da janela."""
     h, w = wall.shape
     if h == 0 or w == 0:
         return np.zeros((h, w), dtype=np.uint8)
@@ -137,9 +137,9 @@ def find_enclosed_territory_holes(
     owner_id: int,
 ) -> Tuple[np.ndarray, int, int] | None:
     """
-    Identifica todas as lacunas/buracos internos completamente cercados pelo
-    território de `owner_id` (comportamento fiel ao Paper.io original).
-    Retorna (mascara_booleana_local, x0, y0) ou None se não houver território.
+    Acha todos os buracos/lacunas de dentro que estão totalmente cercados
+    pelo território do `owner_id` (igualzinho ao Paper.io original).
+    Devolve (mascara_booleana_local, x0, y0), ou None se não tiver território.
     """
     ys, xs = np.nonzero(grid_np == owner_id)
     if ys.size == 0:
@@ -153,7 +153,7 @@ def find_enclosed_territory_holes(
     if w < 3 or h < 3:
         return None
 
-    # Borda externa de 1 célula livre ao redor da bbox garante entrada do flood exterior
+    # Essa borda de 1 célula livre em volta do bbox é o que deixa o flood de fora entrar
     padded_wall = np.zeros((h + 2, w + 2), dtype=np.uint8)
     g_slice = grid_np[y0:y1 + 1, x0:x1 + 1]
     p_slice = play_np[y0:y1 + 1, x0:x1 + 1]
@@ -167,7 +167,7 @@ def find_enclosed_territory_holes(
 
 
 def thicken_barrier_local(barrier: np.ndarray) -> np.ndarray:
-    """Espessa a barreira 1 celula em 4 direcoes (evita vazamento diagonal)."""
+    """Engrossa a barreira em 1 célula pros 4 lados (pra flood não vazar na diagonal)."""
     out = barrier.copy()
     out[1:, :] |= barrier[:-1, :]
     out[:-1, :] |= barrier[1:, :]
@@ -201,10 +201,10 @@ def compute_claim_mask(
     cell: float,
 ) -> np.ndarray:
     """
-    claim = interior fechado pela trilha+territorio proprio, unido a trilha.
-    Garante que a trilha conecte o novo bloco ao territorio existente.
+    claim = parte de dentro fechada pela trilha+território próprio, junto com a trilha.
+    Isso garante que a trilha liga o bloco novo ao território que já existia.
     """
-    # Barreira solida
+    # Barreira fechada, sem brecha
     barrier = thicken_barrier_local(barrier_local)
 
     wall = np.zeros_like(playable)
@@ -213,11 +213,11 @@ def compute_claim_mask(
     wall[owner != 0] = 1
 
     reach = flood_exterior_local(wall)
-    # A parede espessada evita vazamento diagonal do flood, mas o halo
-    # (espessamento) FORA do loop nao e trilha nem interior: o flood o
-    # marcava como inalcançavel e todo claim ganhava ~2 celulas extras
-    # por celula de trilha. Halo com vizinho do exterior e fora do loop
-    # e sai do claim; halo dentro do loop e area fechada e fica.
+    # Engrossar a parede impede o flood de vazar na diagonal, mas o halo
+    # (esse espessamento) FORA do loop não é trilha nem parte de dentro: o flood
+    # via ele como inalcançável e todo claim ganhava ~2 células a mais
+    # por célula de trilha. Halo que encosta no exterior está fora do loop
+    # e sai do claim; halo dentro do loop é área fechada, então fica.
     halo = (barrier != 0) & (barrier_local == 0)
     ext = reach != 0
     ext_dil = np.zeros_like(ext)
@@ -228,7 +228,7 @@ def compute_claim_mask(
     outside_halo = halo & ext_dil
     by_flood = (playable != 0) & (reach == 0) & (owner == 0) & ~outside_halo
 
-    # Scanline so como reforco em loops auto-fechados (sem territorio no bbox)
+    # Scanline aqui é só reforço, pra loop que se fecha sozinho (sem território no bbox)
     has_own = bool(owner.any())
     if has_own:
         by_scan = np.zeros_like(playable)
@@ -239,19 +239,19 @@ def compute_claim_mask(
         )
         by_scan = (playable != 0) & (scan != 0) & (owner == 0)
 
-    # Importante: mascara precisa ser bool — uint8 vira indexacao inteira no NumPy
+    # Cuidado: a máscara tem que ser bool — se for uint8, o NumPy trata como índice inteiro
     fill_mask = by_flood | (by_scan.astype(bool))
     claim = np.zeros_like(playable)
     claim[fill_mask] = 1
 
-    # Trilha SEMPRE vira do dono (conexao com territorio antigo).
-    # Pinta a trilha FINA (barrier_local): a barreira espessada existe
-    # so como parede do flood (evita vazamento diagonal). Pintar a faixa
-    # espessada dava ~2 celulas extras por celula de trilha em todo claim.
+    # A trilha SEMPRE passa pro dono (é ela que liga com o território antigo).
+    # Pinta só a trilha FINA (barrier_local): a versão espessada serve
+    # só de parede pro flood (pra não vazar na diagonal). Pintar a faixa
+    # espessada dava ~2 células extras por célula de trilha em todo claim.
     trail_mask = (barrier_local != 0) & (playable != 0) & (owner == 0)
     claim[trail_mask] = 1
 
-    # Fecha buracos internos (ate 4 passagens)
+    # Fecha os buracos que sobraram dentro (até 4 passagens)
     tentative = owner.copy()
     tentative[claim != 0] = 1
     for _ in range(4):

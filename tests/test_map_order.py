@@ -15,8 +15,8 @@ def test_menor_e_maior():
     assert STATE_ORDER[0] == "Distrito Federal"
     assert STATE_ORDER[-1] == "Amazonas"
     assert STATE_ORDER[1] == "Sergipe"
-    assert STATE_ORDER[8] == "Pernambuco"  # 9o, nao 1o: PE nao e o menor
+    assert STATE_ORDER[8] == "Pernambuco"  # PE é o 9o, não o 1o: não é ele o menor
 
 def test_menu_usa_mesma_ordem():
-    # Regressao: menus.py tinha fallback hardcoded com SP em 1o.
+    # Regressão: o menus.py tinha um fallback na mão com SP em 1o.
     assert MENU_ORDER == STATE_ORDER

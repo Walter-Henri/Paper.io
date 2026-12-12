@@ -1,21 +1,21 @@
 """
-test_collision.py — TerritórIO: Edição Brasil (v1.3.41)
----------------------------------------------------------
-Testes unitários para src/systems/collision.py.
+test_collision.py do TerritórIO: Edição Brasil (v1.3.41)
+=========================================================
+Aqui vão os testes unitários de src/systems/collision.py.
 
-Objetivo:
-    Validar a matemática de distância ponto-segmento e as regras de colisão
-    cabeça × trilha usando entidades simuladas (_FakeEntity com radius e trail),
-    sem necessidade de inicializar o loop principal ou display do Pygame.
+A ideia:
+    conferir a conta da distância ponto-segmento e as regras de colisão
+    cabeça × trilha com entidades de mentira (_FakeEntity com radius e trail),
+    sem precisar subir o loop principal nem display do Pygame.
 
-Cobre:
-    - Distância ponto-segmento (_point_to_segment_dist)
-    - Colisão cabeça × trilha inimiga (geração de kill)
-    - Autocolisão ignorada para jogador e bots
-    - Proteção do escudo (shield_active)
-    - Ignorar entidades mortas e evitar vítimas duplicadas
+O que entra:
+    - a distância ponto-segmento (_point_to_segment_dist)
+    - cabeça batendo na trilha inimiga (gerando kill)
+    - autocolisão sendo ignorada, tanto pro jogador quanto pros bots
+    - escudo protegendo (shield_active)
+    - entidade morta fora da checagem e vítima sem duplicar
 
-Execute com:
+Pra rodar:
     python -m pytest tests/test_collision.py -v
 """
 
@@ -28,12 +28,12 @@ from src.entities.trail   import Trail
 from src.config.game_config import KILL_RADIUS, MIN_SELF_TRAIL
 
 
-# ---------------------------------------------------------------------------
-# Helpers — entidades mínimas para testes
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# Ajudantes: entidades enxutas só pra teste
+# ===========================================================================
 
 class _FakeTrail:
-    """Trail mínima para injetar pontos em testes."""
+    """Trail enxuta, só pra enfiar ponto nos testes."""
     def __init__(self, points, active=True):
         self.points = points
         self.active = active
@@ -49,7 +49,7 @@ class _FakeTrail:
 
 
 class _FakeEntity:
-    """Entidade mínima sem inicialização de Pygame."""
+    """Entidade enxuta, sem precisar inicializar Pygame."""
     _counter = 0
 
     def __init__(self, x, y, points=None, alive=True, drawing=True):
@@ -69,51 +69,51 @@ class _FakeEntity:
     def kill(self): self.alive = False
 
 
-# ---------------------------------------------------------------------------
-# _point_to_segment_dist
-# ---------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# Testando o _point_to_segment_dist
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 class TestPointToSegmentDist:
     def test_point_on_segment(self):
-        """Ponto exatamente sobre o segmento → distância 0."""
+        """Ponto bem em cima do segmento: distância 0."""
         d = _point_to_segment_dist(5.0, 0.0, 0.0, 0.0, 10.0, 0.0)
         assert d == pytest.approx(0.0, abs=1e-6)
 
     def test_point_off_segment(self):
-        """Ponto perpendicular ao meio do segmento → distância igual ao afastamento."""
+        """Ponto perpendicular ao meio do segmento: distância é o afastamento."""
         d = _point_to_segment_dist(5.0, 3.0, 0.0, 0.0, 10.0, 0.0)
         assert d == pytest.approx(3.0, abs=1e-6)
 
     def test_point_beyond_end(self):
-        """Ponto além do extremo → distância ao extremo mais próximo."""
+        """Passou do extremo: a distância é até o extremo mais perto."""
         d = _point_to_segment_dist(15.0, 0.0, 0.0, 0.0, 10.0, 0.0)
         assert d == pytest.approx(5.0, abs=1e-6)
 
     def test_degenerate_segment(self):
-        """Segmento de comprimento zero → distância ao ponto único."""
+        """Segmento com comprimento zero: distância até aquele ponto único."""
         d = _point_to_segment_dist(3.0, 4.0, 0.0, 0.0, 0.0, 0.0)
         assert d == pytest.approx(5.0, abs=1e-6)
 
 
-# ---------------------------------------------------------------------------
-# check_collisions — colisão básica
-# ---------------------------------------------------------------------------
+# ***************************************************************************
+# check_collisions: a colisão básica, sem firula
+# ***************************************************************************
 
 class TestCheckCollisions:
 
     def _make_long_trail(self, start_x, y, n=MIN_SELF_TRAIL + 5):
-        """Cria trilha horizontal com n pontos separados por 10px."""
+        """Monta uma trilha horizontal com n pontos, um a cada 10px."""
         return [(start_x + i * 10, y) for i in range(n)]
 
     def test_head_on_enemy_trail_detected(self):
         """
-        Cabeça do bot1 sobre a trilha do bot2 → deve gerar kill (bot2, bot2).
+        Cabeça do bot1 em cima da trilha do bot2: tem que sair kill (bot2, bot2).
         """
         trail_pts = self._make_long_trail(0, 100)
-        head_x    = trail_pts[len(trail_pts) // 2][0]   # meio da trilha
+        head_x    = trail_pts[len(trail_pts) // 2][0]   # bem no meio da trilha
         head_y    = 100.0
 
-        player = _FakeEntity(999, 999)   # jogador longe
+        player = _FakeEntity(999, 999)   # jogador bem longe
         bot1   = _FakeEntity(head_x, head_y)
         bot2   = _FakeEntity(0, 999, points=trail_pts)
 
@@ -124,8 +124,8 @@ class TestCheckCollisions:
 
     def test_player_self_trail_ignored(self):
         """
-        Jogador sobre a própria trilha → NÃO deve ser eliminado.
-        (autocolisão removida por design)
+        Jogador em cima da própria trilha: NÃO pode ser eliminado.
+        (a autocolisão saiu de propósito, por design)
         """
         trail_pts = self._make_long_trail(0, 50)
         player    = _FakeEntity(trail_pts[5][0], 50.0, points=trail_pts)
@@ -135,7 +135,7 @@ class TestCheckCollisions:
 
     def test_shield_protects_player(self):
         """
-        Jogador com escudo sobre trilha inimiga → não deve ser eliminado.
+        Jogador de escudo em cima de trilha inimiga: não pode ser eliminado.
         """
         trail_pts = self._make_long_trail(0, 200)
         player    = _FakeEntity(trail_pts[5][0], 200.0)
@@ -146,7 +146,7 @@ class TestCheckCollisions:
 
     def test_no_shield_player_dies(self):
         """
-        Jogador sem escudo sobre trilha inimiga → deve ser eliminado.
+        Jogador sem escudo em cima de trilha inimiga: tem que ser eliminado.
         """
         trail_pts = self._make_long_trail(0, 300)
         head_x    = trail_pts[len(trail_pts) // 2][0]
@@ -158,7 +158,7 @@ class TestCheckCollisions:
         assert enemy.id in victims
 
     def test_dead_entity_not_checked(self):
-        """Entidades com alive=False não devem ser verificadas."""
+        """Quem tá com alive=False nem entra na checagem."""
         trail_pts = self._make_long_trail(0, 400)
         head_x    = trail_pts[5][0]
         player    = _FakeEntity(999, 999)
@@ -169,12 +169,12 @@ class TestCheckCollisions:
         assert all(k is not dead_bot and v is not dead_bot for k, v in kills)
 
     def test_no_duplicate_victims(self):
-        """Cada vítima deve aparecer no máximo uma vez na lista de kills."""
+        """Vítima repetida na lista de kills, nem pensar: no máximo uma vez cada."""
         trail_pts = self._make_long_trail(0, 500)
         head_x    = trail_pts[5][0]
         player    = _FakeEntity(999, 999)
         a         = _FakeEntity(head_x, 500.0)
-        b         = _FakeEntity(head_x, 500.0)   # mesma posição
+        b         = _FakeEntity(head_x, 500.0)   # os dois no mesmo lugar
         enemy     = _FakeEntity(0, 9999, points=trail_pts)
         entities  = [player, a, b, enemy]
         kills     = check_collisions(entities, player, shield_active=False)

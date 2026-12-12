@@ -1,7 +1,7 @@
-# Responsabilidade:
-# Carregar e disponibilizar fontes tipográficas do jogo.
-# Centraliza o acesso às fontes Future (CC0).
-# Não contém lógica de jogo, sprites (ver sprite_manager) ou áudio (ver audio.py).
+# Pra que serve este arquivo:
+# Carrega as fontes do jogo e deixa elas prontas pra uso.
+# É aqui que fica o acesso às fontes Future (CC0), num lugar só.
+# Nada de regra de jogo aqui, nem sprite (isso é com o sprite_manager) ou som (audio.py).
 
 from __future__ import annotations
 import logging

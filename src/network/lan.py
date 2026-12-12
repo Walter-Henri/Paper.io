@@ -1,9 +1,9 @@
 """
-lan.py — Comunicação TCP em rede local (LAN) para Paperworlds
---------------------------------------------------------------
-Suporta conexões via Wi-Fi ou cabo Ethernet na mesma rede local.
-Protocolo simples com framing de 4 bytes (big-endian uint32) + JSON
-comprimido com zlib, garantindo entrega ordenada e sem perda de pacotes.
+lan.py — conversa TCP na rede local (LAN) do Paperworlds
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Funciona no Wi-Fi ou no cabo Ethernet, desde que seja a mesma rede local.
+O protocolo é bem direto: framing de 4 bytes (big-endian uint32) + JSON
+comprimido com zlib; assim a entrega vem ordenada e sem perder pacote.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ from src.config.game_config import GAME_VERSION, MATCH_FORMATS, DEFAULT_MATCH_FO
 
 
 def normalize_skin_idx(value: object, fallback: int = 0) -> int:
-    """Índice de cor/skins válido (0..len(SKINS)-1); inválido cai no fallback."""
+    """Devolve um índice de cor/skin válido (0..len(SKINS)-1); se vier lixo, cai no fallback."""
     try:
         idx = int(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
@@ -31,7 +31,7 @@ def normalize_skin_idx(value: object, fallback: int = 0) -> int:
 
 
 def first_free_skin_idx(taken: object) -> int:
-    """Primeira cor livre entre as SKINS; 0 se todas ocupadas (não crasha)."""
+    """Pega a primeira cor livre das SKINS; se estiver tudo ocupado, volta 0 (sem crashar)."""
     try:
         used = {int(t) for t in taken}  # type: ignore[union-attr]
     except (TypeError, ValueError):
@@ -46,16 +46,16 @@ logger = logging.getLogger(__name__)
 DEFAULT_LAN_PORT = 50555
 _HEADER_FMT = "!I"
 _HEADER_SIZE = 4
-_MAX_MSG_BYTES = 16 * 1024 * 1024  # 16 MB
+_MAX_MSG_BYTES = 16 * 1024 * 1024  # = 16 MB no total
 
 
 def sanitize_nickname(name: object, fallback: str = "Jogador") -> str:
-    """Nickname canônico, usado em host, cliente e lobby (mesma regra nos 3).
-    Antes: cada lado truncava/validava de um jeito — "" / "   " passava no
-    servidor, virava tag vazia no cliente e "Você" hardcoded no Player.
-    Regras: strip, colapsa espaços, remove controles, máx. 16 caracteres,
-    fallback quando vazio. Caracteres especiais/acentos preservados (UTF-8
-    no JSON+zlib); truncamento é por caractere, não por byte."""
+    """Nickname na forma canônica — host, cliente e lobby usam a mesma regra (os 3).
+    Antes cada lado truncava/validava do seu jeito: "" / "   " passava no
+    servidor, virava tag vazia no cliente e "Você" hardcoded lá no Player.
+    A regra agora: strip, colapsa espaços, remove controles, máx. 16 caracteres,
+    e usa o fallback se ficar vazio. Especiais/acentos continuam (UTF-8
+    no JSON+zlib); o corte é por caractere, não por byte."""
     raw = "" if name is None else str(name)
     cleaned = "".join(ch if (ch.isprintable() and ord(ch) >= 32 and ord(ch) != 127) else " " for ch in raw)
     cleaned = " ".join(cleaned.split())
@@ -63,7 +63,7 @@ def sanitize_nickname(name: object, fallback: str = "Jogador") -> str:
 
 
 def get_local_ip() -> str:
-    """Retorna o endereço IPv4 local ativo na rede (Wi-Fi ou Ethernet)."""
+    """Descobre o IPv4 local que está ativo na rede (Wi-Fi ou Ethernet)."""
     for target in (("8.8.8.8", 80), ("192.168.1.1", 80), ("10.0.0.1", 80)):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -84,7 +84,7 @@ def get_local_ip() -> str:
 
 
 def validate_ip(ip_str: str) -> Tuple[bool, str]:
-    """Valida se a string é um endereço IPv4 válido."""
+    """Confere se a string é um IPv4 válido mesmo."""
     cleaned = ip_str.strip()
     if not cleaned:
         return False, "Informe o endereço IP do anfitrião."
@@ -123,7 +123,7 @@ def _recv_msg(sock: socket.socket) -> Dict[str, Any]:
 
 
 class LanServer:
-    """Servidor autoritativo LAN executado pelo anfitrião (Host)."""
+    """Servidor LAN autoritativo, rodando na máquina do anfitrião (Host)."""
 
     def __init__(self, host_name: str = "Anfitrião", skin_idx: int = 0, port: int = DEFAULT_LAN_PORT,
                  format_key: str = DEFAULT_MATCH_FORMAT, bots_enabled: bool = True) -> None:
@@ -134,7 +134,7 @@ class LanServer:
         self.level_idx = 0
         self.started = False
         self.running = False
-        # Formato FFA: total de slots (humanos+bots). Sem times em nenhum modo.
+        # FFA: total_slots é o total de vagas (humanos+bots). Time não existe em modo nenhum.
         self.format_key = format_key if format_key in MATCH_FORMATS else DEFAULT_MATCH_FORMAT
         self.bots_enabled = bool(bots_enabled)
         self.total_slots = int(MATCH_FORMATS[self.format_key]["total"])
@@ -142,16 +142,16 @@ class LanServer:
         self._sock: Optional[socket.socket] = None
         self._lock = threading.Lock()
         self._next_id = 1
-        # client_id -> {"sock": socket, "name": str, "skin_idx": int, "dir": [dx, dy]}
+        # client_id -> {"sock": socket, "name": str, "skin_idx": int, "dir": [dx, dy]}  (mapa dos clientes)
         self._clients: Dict[int, Dict[str, Any]] = {}
-        # Sem _inbox: o loop de cliente já aplica "input" em _clients[cid]["dir"];
-        # o _inbox antigo nunca era lido e crescia sem limite (vazamento).
+        # Nada de _inbox: o loop do cliente já joga o "input" em _clients[cid]["dir"];
+        # o _inbox antigo ninguém lia e ele só crescia (vazamento).
         self._disconnected_ids: List[int] = []
-        self._resync_requested: set = set()  # cids que pediram grade completa
+        self._resync_requested: set = set()  # quem pediu a grade inteira de novo
         self._accept_thread: Optional[threading.Thread] = None
 
     def start(self) -> Tuple[bool, str]:
-        """Inicia o servidor TCP na porta configurada (0.0.0.0)."""
+        """Sobe o servidor TCP na porta configurada (0.0.0.0)."""
         try:
             srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -210,8 +210,8 @@ class LanServer:
                     cid = self._next_id
                     self._next_id += 1
                     name = sanitize_nickname(join_msg.get("name"), f"Jogador {cid}")
-                    # Cor pedida no join: se já ocupada (host ou outro cliente),
-                    # o host atribui a primeira livre — nunca duplica nem rejeita.
+                    # Cor que veio no join: se já tiver dono (host ou outro cliente),
+                    # o host entrega a primeira livre — nunca duplica nem barra a entrada.
                     taken = {self.host_skin_idx} | {c["skin_idx"] for c in self._clients.values()}
                     wanted = normalize_skin_idx(join_msg.get("skin_idx", 0))
                     skin_idx = wanted if wanted not in taken else first_free_skin_idx(taken)
@@ -247,17 +247,17 @@ class LanServer:
                             if cid in self._clients:
                                 self._clients[cid]["dir"] = [float(d[0]), float(d[1])]
                 elif mtype == "resync":
-                    # Cliente perdeu diffs de grade: marca para reenviar
-                    # a grade completa no proximo broadcast do host.
+                    # Cliente perdeu diffs da grade: anota pra reenviar
+                    # a grade inteira no próximo broadcast do host.
                     with self._lock:
                         self._resync_requested.add(cid)
                 elif mtype == "skin":
-                    # Troca de cor no lobby: só o host valida. Primeiro a
-                    # chegar vence; conflito perde e recebe o lobby atual.
+                    # Troca de cor no lobby: quem valida é só o host. Quem chega
+                    # primeiro leva; quem perde no conflito recebe o lobby atual.
                     accepted = self.request_skin(cid, msg.get("skin_idx", 0))
                     if not accepted:
                         self.broadcast_lobby()
-                # Demais tipos não precisam de inbox: "input" já foi aplicado acima.
+                # O resto não precisa de inbox: o "input" já foi aplicado aí em cima.
             except Exception:
                 break
 
@@ -273,15 +273,15 @@ class LanServer:
             self.broadcast_lobby()
 
     def request_skin(self, cid: int, skin_idx: object) -> bool:
-        """Autoridade de cores: troca a cor do jogador cid (0 = host).
+        """Quem manda nas cores: troca a cor do jogador cid (0 = host).
 
-        Aceita se a cor estiver livre ou se já for a cor atual do próprio
-        solicitante (repedir a própria cor não é conflito). Rejeita se
-        ocupada por outro — o solicitante mantém a cor anterior. A cor
-        anterior é liberada automaticamente ao trocar. Em caso de aceite,
-        propaga o mapa de cores via broadcast_lobby(). Thread-safe: a
-        decisão e a escrita acontecem sob o mesmo lock, então dois pedidos
-        simultâneos da mesma cor não podem vencer juntos (ordem de chegada).
+        Aceita se a cor estiver livre ou se já for a cor de quem está
+        pedindo (pedir a própria cor de novo não é conflito). Se estiver
+        com outro, rejeita — e o solicitante fica com a cor anterior. Ao
+        trocar, a cor antiga libera sozinha. Se aceitar, o mapa de cores
+        sai pra todo mundo via broadcast_lobby(). Thread-safe: decisão e
+        escrita rolam sob o mesmo lock, então dois pedidos simultâneos da
+        mesma cor não ganham juntos (vale a ordem de chegada).
         """
         wanted = normalize_skin_idx(skin_idx)
         with self._lock:
@@ -306,11 +306,11 @@ class LanServer:
         return True
 
     def set_host_skin(self, skin_idx: object) -> bool:
-        """Troca a cor do anfitrião (mesma validação de request_skin)."""
+        """Troca a cor do anfitrião (passa pela mesma validação do request_skin)."""
         return self.request_skin(0, skin_idx)
 
     def get_players_info(self) -> List[Dict[str, Any]]:
-        """Retorna lista ordenada de jogadores conectados (Host é id=0)."""
+        """Lista ordenada de quem está conectado (o Host é o id=0)."""
         players = [{"id": 0, "name": self.host_name, "skin_idx": self.host_skin_idx, "is_host": True}]
         with self._lock:
             for cid in sorted(self._clients):
@@ -331,7 +331,7 @@ class LanServer:
         return (0.0, 0.0)
 
     def pop_resync_requested(self) -> List[int]:
-        """Cids que pediram ressincronizacao de grade desde a ultima leitura."""
+        """Cids que pediram a grade de novo desde a última leitura."""
         with self._lock:
             out = list(self._resync_requested)
             self._resync_requested.clear()
@@ -344,9 +344,9 @@ class LanServer:
             return out
 
     def broadcast(self, payload: Dict[str, Any]) -> None:
-        # Antes: sendall bloqueante (timeout=None) DENTRO do lock — um cliente
-        # lento travava accept/cliente/host inteiro. Agora: copia sob lock,
-        # envia sem lock, só remove mortos sob lock.
+        # Antes o sendall era bloqueante (timeout=None) DENTRO do lock — um cliente
+        # lento travava accept, cliente e host de uma vez. Agora copia sob lock,
+        # envia fora dele e só remove quem morreu, também sob lock.
         with self._lock:
             items = list(self._clients.items())
         dead: List[int] = []
@@ -388,7 +388,7 @@ class LanServer:
         })
 
     def reset_match(self) -> None:
-        """Reabre o lobby p/ revanche sem fechar sockets/clientes."""
+        """Reabre o lobby pra revanche sem derrubar sockets/clientes."""
         self.started = False
         self.broadcast_lobby()
 
@@ -418,14 +418,14 @@ class LanServer:
 
 
 class LanClient:
-    """Cliente LAN que se conecta ao servidor do anfitrião."""
+    """Cliente LAN: é quem se conecta no servidor do anfitrião."""
 
     def __init__(self) -> None:
         self.client_id: int = -1
         self.connected: bool = False
         self.error_message: str = ""
         self.lobby_players: List[Dict[str, Any]] = []
-        self.skin_idx: int = 0  # cor própria (skin), atribuída/confirmada pelo host
+        self.skin_idx: int = 0  # minha cor (skin), quem atribui/confirma é o host
         self.level_idx: int = 0
         self.match_started: bool = False
         self.format_key: str = DEFAULT_MATCH_FORMAT
@@ -436,8 +436,8 @@ class LanClient:
         self._lock = threading.Lock()
         self._latest_state: Optional[Dict[str, Any]] = None
         self._recv_thread: Optional[threading.Thread] = None
-        self._last_state_ts: float = 0.0   # ultimo state recebido (heartbeat)
-        self._last_resync_ts: float = 0.0  # ultimo pedido de resync enviado
+        self._last_state_ts: float = 0.0   # quando chegou o último state (heartbeat)
+        self._last_resync_ts: float = 0.0  # quando mandei o último pedido de resync
 
     def connect(self, ip: str, name: str = "Jogador", skin_idx: int = 0, port: int = DEFAULT_LAN_PORT) -> Tuple[bool, str]:
         ok, cleaned_or_err = validate_ip(ip)
@@ -467,8 +467,8 @@ class LanClient:
                 return False, self.error_message
 
             self.client_id = int(reply["client_id"])
-            # Host pode ter reatribuído a cor pedida (estava ocupada):
-            # a cor do welcome é a válida; lobby_state confirma depois.
+            # O host pode ter trocado a cor que eu pedi (estava ocupada):
+            # vale a cor que veio no welcome; o lobby_state confirma depois.
             self.skin_idx = normalize_skin_idx(reply.get("skin_idx", skin_idx))
             sock.settimeout(None)
             self._sock = sock
@@ -523,18 +523,18 @@ class LanClient:
                 break
 
     def _sync_own_skin_locked(self) -> None:
-        """Atualiza self.skin_idx a partir da entrada própria em lobby_players.
+        """Atualiza self.skin_idx com a minha entrada em lobby_players.
 
-        Chamado sob self._lock, a cada lobby_state/start_match: o mapa de
-        cores do host é a verdade — o cliente nunca aplica cor otimista."""
+        Roda sob self._lock, a cada lobby_state/start_match: o mapa de
+        cores do host é a verdade — cliente nunca aplica cor por conta própria."""
         for p in self.lobby_players:
             if int(p.get("id", -1)) == self.client_id:
                 self.skin_idx = normalize_skin_idx(p.get("skin_idx", self.skin_idx))
                 return
 
     def request_skin(self, skin_idx: object) -> None:
-        """Pede troca de cor ao host (lobby). Sem aplicação local otimista:
-        a cor só muda quando o host confirmar via lobby_state."""
+        """Pede a troca de cor pro host (lobby). Nada de aplicar local antes:
+        a cor só muda quando o host confirmar pelo lobby_state."""
         if not self.connected or self._sock is None:
             return
         try:
@@ -545,13 +545,13 @@ class LanClient:
                 self.error_message = "Conexão perdida com o anfitrião."
 
     def last_state_age(self) -> float:
-        """Segundos desde o ultimo state recebido (0 se nenhum ainda)."""
+        """Segundos desde o último state que chegou (0 se ainda não veio nenhum)."""
         if self._last_state_ts <= 0.0:
             return 0.0
         return time.monotonic() - self._last_state_ts
 
     def send_resync(self) -> None:
-        """Pede a grade completa ao host (no maximo 1 vez a cada 0,5 s)."""
+        """Pede a grade inteira pro host (no máximo 1 vez a cada 0,5 s)."""
         if not self.connected or self._sock is None:
             return
         now = time.monotonic()
@@ -582,16 +582,16 @@ class LanClient:
             return st
 
     def reset_match_state(self) -> None:
-        """Cliente volta a aguardar o host (revanche), sem desconectar."""
+        """Cliente volta a esperar o host (revanche), sem desconectar."""
         with self._lock:
             self.match_started = False
 
     def disconnect(self) -> None:
         self.connected = False
         if self._sock is not None:
-            # shutdown antes do close: so o close nao interrompe o recv()
-            # bloqueado na thread de recepcao e o FIN nao e enviado — o
-            # host nunca ficava sabendo da desconexao.
+            # shutdown antes do close: só o close não interrompe o recv()
+            # travado na thread de recepção e o FIN nem sai — o
+            # host nunca ficava sabendo que desconectou.
             try:
                 self._sock.shutdown(socket.SHUT_RDWR)
             except OSError:

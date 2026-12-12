@@ -1,33 +1,33 @@
 """
-world.py — PAPERWORLDS v1.3.41
-─────────────────────────────────────────────────────────────────────────────
-Responsabilidade:
-  Gerenciar a grade de território do mundo (ownership grid).
-  Oferecer operações de leitura, escrita, contagem e captura de área.
+world.py do PAPERWORLDS, v1.3.41
+=============================================================================
+Pra que serve:
+    Cuida da grade de território do mundo (ownership grid).
+    Dá pra ler, escrever, contar e capturar área por aqui.
 
-Correções v1.3.16:
-  BUG-1 — claim_polygon lento:
-    · wall_paint pré-alocado como self._buf_c (evita bytearray de 777kB por claim)
-    · barrier_base reutiliza o barrier já calculado (sem re-rasterização)
-    · claim_enclosed_area agora recebe barrier já pronto → ThreadPoolExecutor
-      pode chamar sem conflito (cada worker tem World próprio ou barrier isolado)
+O que foi corrigido na v1.3.16:
+    BUG-1 — claim_polygon tava lento:
+        · wall_paint já vem pré-alocado em self._buf_c (nada de criar bytearray de 777kB a cada claim)
+        · barrier_base reaproveita o barrier que já foi calculado (sem rasterizar de novo)
+        · claim_enclosed_area agora já recebe o barrier pronto → o ThreadPoolExecutor
+            consegue chamar sem brigar (cada worker tem seu World ou um barrier isolado)
 
-  BUG-4 — Efeito serrote na barreira:
-    · _clearance_ok substituído por _near_wall (distância real à parede)
-    · slide_sign só é liberado quando o personagem se afasta ≥ SLIDE_RELEASE_PX
-      da barreira, eliminando a oscilação 0↔±1 que causava variação de velocidade
-    · _walk_safe usa passo adaptatvo: 1px perto de fronteiras, 4px em espaço livre
-    · Posição final clampada com margem SLIDE_MARGIN_PX para evitar oscilação
+    BUG-4 — barreira com efeito serrote:
+        · _clearance_ok saiu, entrou _near_wall (distância de verdade até a parede)
+        · slide_sign só zera quando o personagem se afasta ≥ SLIDE_RELEASE_PX
+            da barreira, e some aquela oscilação 0↔±1 que mexia na velocidade
+        · _walk_safe anda com passo adaptativo: 1px colado nas fronteiras, 4px no espaço livre
+        · posição final clampada com margem SLIDE_MARGIN_PX pra não ficar oscilando
 
-  Movimentação:
-    · resolve_motion estabilizado para mapa retangular e contorno de estado
-    · Sem catapultagem, sem OOB, deslize suave a 1.5× a velocidade base
+    Andando pelo mapa:
+        · resolve_motion estabilizado tanto pro mapa retangular quanto pro contorno de estado
+        · sem catapultagem, sem OOB, deslizando macio a 1.5× a velocidade base
 
-  Conquista (v1.3.14 preservado):
-    · wall_flood usa apenas barreira de trilha (sem owner_id → sem ilhamento falso)
-    · claim idempotente (2ª passagem retorna 0)
-    · _counts sempre consistente com grid
-─────────────────────────────────────────────────────────────────────────────
+    Conquista (do jeito da v1.3.14, mantido):
+        · wall_flood só usa a barreira da trilha (sem owner_id → nada de ilhamento falso)
+        · claim idempotente (rodar a 2ª passagem devolve 0)
+        · _counts sempre batendo com o grid
+=============================================================================
 """
 
 from __future__ import annotations
@@ -53,25 +53,25 @@ from src.systems.territory_fill import (
     polygon_mask_world,
 )
 
-# Multiplicador de velocidade ao deslizar pela barreira
+# quanto acelera deslizando colado na barreira
 WALL_SLIDE_SPEED_MULT: float = 1.5
 
-# Margem de folga mínima entre o centro do personagem e a borda (px)
-# Mantida baixa (1.0px) para evitar oscilação de posição
+# folguinha mínima entre o centro do personagem e a borda (px)
+# fica baixinha (1.0px) de propósito, senão a posição oscila
 SLIDE_MARGIN_PX: float = 1.0
 
-# Distância (px) que o personagem precisa se afastar da parede
-# para o slide_sign ser zerado (histerese — evita oscilação)
+# quantos px o personagem tem que se afastar da parede
+# pra gente zerar o slide_sign (histerese — segura a oscilação)
 SLIDE_RELEASE_PX: float = 10.0
 
-# Distância (px) a partir da qual considera "perto da parede"
+# a partir daqui, em px, já conta como "perto da parede"
 SLIDE_ENTER_PX: float = 4.0
 
-# Passo máximo por iteração do _walk_safe em espaço livre
+# maior passo por volta do _walk_safe quando tá tudo livre
 _WALK_STEP_FAR: float = 4.0
-# Passo máximo próximo da fronteira
+# maior passo quando tá perto da fronteira
 _WALK_STEP_NEAR: float = 1.0
-# Distância abaixo da qual usa passo fino
+# abaixo dessa distância, vai no passo fininho
 _WALK_NEAR_DIST: float = 6.0
 
 
@@ -93,8 +93,8 @@ class World:
         self._counts:    dict = {0: self.total_cells}
         self.version:    int = 0
         self._dirty_bbox: Optional[Tuple[int, int, int, int]] = (0, 0, self.cols - 1, self.rows - 1)
-        # Bbox acumulada p/ rede — separada da de renderização: _sync_render_caches
-        # consome _dirty_bbox no draw, o que apagaria o diff antes do host enviá-lo.
+        # bbox acumulada pra rede, separada da de renderização: o _sync_render_caches
+        # consome o _dirty_bbox no draw e apagaria o diff antes do host mandar.
         self._net_dirty_bbox: Optional[Tuple[int, int, int, int]] = (0, 0, self.cols - 1, self.rows - 1)
         self.last_claimed_cells: Set[Tuple[int, int]] = set()
 
@@ -124,7 +124,7 @@ class World:
 
     @staticmethod
     def _rle_encode_grid(grid_slice) -> list:
-        """RLE por linha (não cruza linha): [[owner, run], ...] — JSON-friendly."""
+        """RLE linha a linha (não atravessa de linha): [[owner, run], ...], prontinho pra JSON."""
         out = []
         for row in grid_slice:
             prev = None; run = 0
@@ -153,8 +153,8 @@ class World:
         return self.grid_patch((0, 0, self.cols - 1, self.rows - 1))
 
     def apply_grid_patch(self, patch: dict) -> None:
-        """Aplica patch RLE do host. Atualiza _counts por diferença (não reconta
-        o mundo inteiro) e marca dirty p/ renderização. Não toca _net_dirty."""
+        """Aplica o patch RLE que veio do host. Mexe no _counts pela diferença (sem
+        recontar o mundo todo) e marca dirty pra renderizar. Não encosta no _net_dirty."""
         import numpy as _np
         x0, y0, w, h = int(patch["x0"]), int(patch["y0"]), int(patch["w"]), int(patch["h"])
         arr = _np.zeros((h, w), dtype=_np.int16)
@@ -176,7 +176,7 @@ class World:
         for nv, cnt in zip(nvals.tolist(), ncnts.tolist()):
             self._counts[nv] = self._counts.get(nv, 0) + int(cnt)
         self._grid_np[y0:y0 + h, x0:x0 + w] = arr
-        # dirty de renderização direto (sem tocar _net_dirty_bbox)
+        # dirty de renderização na mão mesmo (sem encostar no _net_dirty_bbox)
         self.version += 1
         if self._dirty_bbox is None:
             self._dirty_bbox = (x0, y0, x0 + w - 1, y0 + h - 1)
@@ -189,9 +189,9 @@ class World:
         self._dirty_bbox = None
         return bbox
 
-    # ------------------------------------------------------------------ #
-    #  Acesso à grade                                                     #
-    # ------------------------------------------------------------------ #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
+    #  mexendo na grade                                                  #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
 
     def _idx(self, cx: int, cy: int) -> int:
         return cy * self.cols + cx
@@ -216,8 +216,8 @@ class World:
         old = int(self._grid_np[cy, cx])
         if old != owner_id:
             self._grid_np[cy, cx] = owner_id
-            # Piso em zero: o contador nunca fica negativo, mesmo se um
-            # caminho pintar uma celula cuja contagem nao foi registrada.
+            # nunca abaixo de zero: o contador não fica negativo nem se algum
+            # caminho pintar uma célula cuja contagem não tinha sido registrada.
             self._counts[old]      = max(0, self._counts.get(old,      0) - 1)
             self._counts[owner_id] = self._counts.get(owner_id, 0) + 1
             self._mark_dirty(cx, cy, cx, cy)
@@ -251,23 +251,23 @@ class World:
             self._mark_dirty(int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
         return moved
 
-    # ------------------------------------------------------------------ #
-    #  MOVIMENTAÇÃO — resolve_motion (v1.3.17)                           #
-    # ------------------------------------------------------------------ #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
+    #  ANDANDO — resolve_motion (v1.3.17)                               #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
 
     def resolve_motion(self, x: float, y: float,
                        vx: float, vy: float,
                        dt: float, radius: float,
                        slide_sign: int = 0) -> Tuple[float, float, int]:
         """
-        Move a entidade de (x,y) com velocidade (vx,vy) por dt segundos.
+        Tenta mover a entidade de (x,y) com velocidade (vx,vy) por dt segundos.
 
-        v1.3.16 — Correção do serrote:
-          · slide_sign usa histerese: só zera quando afastado ≥ SLIDE_RELEASE_PX
-          · Elimina oscilação 0↔±1 que causava variação de velocidade a cada frame
+        v1.3.16 — o conserto do serrote:
+            · slide_sign com histerese: só zera afastado ≥ SLIDE_RELEASE_PX
+            · acaba a oscilação 0↔±1 que mudava a velocidade a cada frame
 
-        Retorna (nx, ny, new_slide_sign).
-        new_slide_sign != 0 → chamador deve aplicar WALL_SLIDE_SPEED_MULT.
+        Devolve (nx, ny, new_slide_sign).
+        new_slide_sign != 0 → quem chamou aplica o WALL_SLIDE_SPEED_MULT.
         """
         speed = math.hypot(vx, vy)
         if speed < 1e-4 or dt <= 0:
@@ -276,28 +276,28 @@ class World:
         nx = x + vx * dt
         ny = y + vy * dt
 
-        # Verifica distância à parede para histerese do slide_sign
+        # olha a distância até a parede pra histerese do slide_sign
         near = self._near_wall(x, y, SLIDE_ENTER_PX)
 
         if not near and slide_sign != 0:
-            # Verifica se já se afastou o suficiente para liberar o deslize
+            # já afastou o bastante pra soltar o deslize?
             far_enough = not self._near_wall(x, y, SLIDE_RELEASE_PX)
             if far_enough:
                 slide_sign = 0
 
-        # Checa tambem o ponto medio do passo: o teste so do destino
-        # deixava a entidade atravessar uma fenda nao-jogavel mais fina
-        # que o passo (~3 px) sem deteccao. O raio do corpo continua sem
-        # margem extra — a trilha e desenhada no centro e precisa colar
-        # na borda como no Paper.io original.
+        # confere também o meio do passo: testando só o destino, a
+        # entidade atravessava uma fenda não-jogável mais fina que o
+        # passo (~3 px) sem ninguém perceber. O raio do corpo segue sem
+        # margem extra — o rastro é desenhado no centro e tem que colar
+        # na borda igualzinho ao Paper.io original.
         mx, my = (x + nx) * 0.5, (y + ny) * 0.5
         if (self.is_playable_point(nx, ny)
                 and self.is_playable_point(mx, my)
                 and not self._near_wall(nx, ny, SLIDE_MARGIN_PX)):
-            # Destino livre e com boa folga: movimento normal
+            # destino livre e com folga boa: anda normal
             return nx, ny, slide_sign
 
-        # Destino inválido ou muito perto da borda → deslize no contorno
+        # destino ruim ou perto demais da borda → desliza pelo contorno
         fx, fy, new_sign = self._slide_motion(x, y, vx, vy, dt, radius, slide_sign)
         return fx, fy, new_sign
 
@@ -305,7 +305,7 @@ class World:
                       vx: float, vy: float,
                       dt: float, radius: float,
                       slide_sign: int) -> Tuple[float, float, int]:
-        """Desliza colado no contorno real do mapa, sem saltar a máscara."""
+        """Desliza coladinho no contorno de verdade do mapa, sem pular a máscara."""
         speed = math.hypot(vx, vy)
         if speed < 1e-4:
             return x, y, 0
@@ -318,7 +318,7 @@ class World:
         ux, uy = vx / speed, vy / speed
         if ux * tx + uy * ty < 0.0:
             tx, ty = -tx, -ty
-        # Sai da parede se a intenção aponta para dentro e o passo é livre.
+        # sai da parede se a intenção é ir pra dentro e o passo tá livre.
         if ux * ix + uy * iy > 0.5 and self.is_playable_point(x + ux * dist, y + uy * dist):
             if not self._near_wall(x + ix * 8.0, y + iy * 8.0, 4.0):
                 return x + ux * dist, y + uy * dist, 0
@@ -341,7 +341,7 @@ class World:
         ux, uy = vx / speed, vy / speed
         inward = ux * ix + uy * iy
         dist = speed * dt
-        # Jogador/bot quer sair: passo para o interior, longe da borda.
+        # jogador/bot querendo sair: passo pra dentro, longe da borda.
         if inward > 0.45:
             nx, ny = x + ux * dist, y + uy * dist
             if (self.is_playable_point(nx, ny)
@@ -449,16 +449,16 @@ class World:
                    hx: float, hy: float,
                    dist: float) -> Tuple[float, float, float]:
         """
-        Avança (x,y) na direção (hx,hy) por até `dist` pixels.
-        Passo adaptativo: 4px longe da borda, 1px perto.
-        Retorna (distância_percorrida, final_x, final_y).
+        Anda com (x,y) na direção (hx,hy) por até `dist` pixels.
+        Passo que se adapta: 4px longe da borda, 1px pertinho dela.
+        Devolve (distância_percorrida, final_x, final_y).
         """
         cx, cy = x, y
         moved  = 0.0
 
         while moved + 0.01 < dist:
             remain = dist - moved
-            # Detecta distância à parede para escolher o passo
+            # vê a distância até a parede pra escolher o tamanho do passo
             near = self._near_wall(cx, cy, _WALK_NEAR_DIST)
             step = min(_WALK_STEP_NEAR if near else _WALK_STEP_FAR, remain)
 
@@ -466,7 +466,7 @@ class World:
             ny = cy + hy * step
 
             if not self.is_playable_point(nx, ny):
-                # Busca binária para achar o máximo seguro
+                # busca binária pra achar até onde dá pra ir sem dar ruim
                 lo, hi = 0.0, step
                 for _ in range(10):
                     mid = (lo + hi) * 0.5
@@ -523,7 +523,7 @@ class World:
             return ox, oy
         return self._nudge_inward(ox, oy, ix, iy, 4.0)
 
-    # ─── Eixos de contato ─────────────────────────────────────────────
+    # ~~~ eixos de contato ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
     def _rect_axes(self, x: float, y: float,
                    radius: float) -> Tuple[float, float, float, float]:
@@ -560,7 +560,7 @@ class World:
     def _outline_axes_smooth(self, x: float, y: float,
                              vx: float = 0.0,
                              vy: float = 0.0) -> Tuple[float, float, float, float]:
-        """Tangente suavizada para contorno de estado com cantos agudos."""
+        """Tangente suavizada pros contornos de estado cheios de canto agudo."""
         outline = self.outline
         n = len(outline)
         if n < 3:
@@ -595,7 +595,7 @@ class World:
         inv = 1.0 / seg_len
         tx, ty = ex * inv, ey * inv
 
-        # Suavização de tangente em cantos agudos
+        # suaviza a tangente onde o canto é agudo
         CORNER_BLEND_DIST = 48.0
         ACUTE_THRESH_COS  = math.cos(math.radians(40.0))
 
@@ -650,18 +650,18 @@ class World:
     def _outline_axes(self, x: float, y: float) -> Tuple[float, float, float, float]:
         return self._outline_axes_smooth(x, y)
 
-    # ------------------------------------------------------------------ #
-    #  Utilitários de mundo                                               #
-    # ------------------------------------------------------------------ #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
+    #  coisinhas úteis do mundo                                          #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
 
     def apply_arena_polygon(self, points: List[Tuple[float, float]]) -> None:
-        # Scanline NumPy: evita O(celulas * arestas) do point_in_polygon por celula.
+        # scanline com NumPy: foge do O(celulas * arestas) do point_in_polygon célula a célula.
         if len(points) < 3:
             return
         arr, count = polygon_mask_world(self.cols, self.rows, float(self.cell), points)
         if count < 32:
-            # Antes falhava em silencio e o jogo seguia com a mascara do
-            # mapa anterior (ou o retangulo cheio): arena errada sem sinal.
+            # antes quebrava calado e o jogo seguia com a máscara do mapa
+            # anterior (ou o retângulo inteiro): arena errada e nenhum aviso.
             logger.warning("apply_arena_polygon: poligono com %d celulas; mascara mantida", count)
             return
         self._play_np = np.ascontiguousarray(arr, dtype=np.uint8)
@@ -669,11 +669,11 @@ class World:
         self.arena_cells = int(count)
         self.has_mask = True
         self.outline = list(points)
-        # Celulas sem dono = arena menos o que ja tem dono.
+        # célula sem dono = arena menos o que já tem dono.
         owned = sum(v for k, v in self._counts.items() if k != 0)
         self._counts[0] = max(0, int(count) - owned)
 
-        # Pré-calcula segmentos e comprimentos do contorno (evita alocação por frame)
+        # já deixa segmentos e comprimentos do contorno prontos (sem alocar por frame)
         segs = []
         lengths = []
         n = len(self.outline)
@@ -691,11 +691,11 @@ class World:
             tx, ty = ex * inv, ey * inv
             n1x, n1y = -ty, tx
             mx, my = ax + ex * 0.5, ay + ey * 0.5
-            # Normal para dentro: testa os DOIS lados a 6 px e a 12 px.
-            # Num istmo fino (< 24 px) os dois lados sao nao-jogaveis a
-            # 12 px e o teste antigo invertia a normal, empurrando a
-            # entidade para fora do contorno. Sem lado jogavel decisivo,
-            # mantem n1 em vez de inverter no escuro.
+            # normal apontando pra dentro: testa os DOIS lados a 6 px e a 12 px.
+            # Num istmo fininho (< 24 px), os dois lados são não-jogáveis a
+            # 12 px e o teste antigo invertia a normal, jogando a entidade
+            # pra fora do contorno. Sem um lado jogável que decida, mantém
+            # o n1 em vez de inverter no escuro.
             ix, iy = n1x, n1y
             for _off in (6.0, 12.0):
                 _plus = self.is_playable_point(mx + n1x * _off, my + n1y * _off)
@@ -792,11 +792,11 @@ class World:
             py = (cy + 0.5) * self.cell
             if self.has_clear_respawn_space(cx, cy, radius) and far_from_others(px, py):
                 return px, py
-        # Varredura completa das celulas vazias e jogaveis (numpy): o
-        # lattice antigo (passo 4) perdia bolsos pequenos fora da grade e
-        # o jogo declarava "sem espaco" havendo espaco livre real. A lista
-        # de candidatas so tem celulas vazias, entao o custo e baixo
-        # justamente quando o mapa esta lotado — o caso que importa.
+        # varre todas as células vazias e jogáveis (numpy): o lattice
+        # antigo (passo 4) deixava passar bolsinhos fora da grade e o
+        # jogo falava "sem espaco" mesmo tendo espaço livre de verdade. A
+        # lista de candidatas só tem célula vazia, então sai barato
+        # justamente com o mapa lotado — que é o caso que importa.
         ys, xs = np.nonzero((self._play_np == 1) & (self._grid_np == 0))
         for cy, cx in zip(ys.tolist(), xs.tolist()):
             if not self.has_clear_respawn_space(cx, cy, radius):
@@ -815,9 +815,9 @@ class World:
             self._mark_dirty(int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
         self._counts[owner_id] = 0
 
-    # ------------------------------------------------------------------ #
-    #  Captura de território (v1.3.14 + otimização v1.3.16)              #
-    # ------------------------------------------------------------------ #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
+    #  capturando território (v1.3.14 + otimização v1.3.16)              #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ #
 
     def _rasterize_segment(self, ax: float, ay: float,
                            bx: float, by: float) -> Set[Tuple[int, int]]:
@@ -864,7 +864,7 @@ class World:
     def _bridge_endpoints(self, barrier: Set[Tuple[int, int]],
                           trail_points: List[Tuple[float, float]],
                           owner_id: int) -> None:
-        """Liga extremos da trilha ao territorio proprio (ate 32 celulas)."""
+        """Costura as pontas do rastro no território próprio (até 32 células)."""
         cell = self.cell
         max_steps = 32
         for px, py in (trail_points[0], trail_points[-1]):
@@ -888,10 +888,10 @@ class World:
                     nxt = (cx + ddx, cy + ddy)
                     if nxt in seen:
                         continue
-                    # A ponte so atravessa celula jogavel sem dono ou
-                    # propria: atravessar terra inimiga pintava um
-                    # corredor de ate 32 celulas por dentro dela quando
-                    # a base era roubada entre sair e voltar com a trilha.
+                    # a ponte só passa por célula jogável sem dono ou própria:
+                    # se atravessasse terra inimiga, pintava um corredor de até
+                    # 32 células por dentro dela quando a base era roubada entre
+                    # sair e voltar com o rastro.
                     nx, ny = nxt
                     if not self.in_bounds_cell(nx, ny):
                         continue
@@ -905,7 +905,7 @@ class World:
                     queue.append((nxt[0], nxt[1], dist + 1))
             if found is None:
                 continue
-            # Rasteriza o caminho inteiro ate o territorio (conexao solida)
+            # rasteriza o caminho todinho até o território (conexão bem sólida)
             cur = found
             while cur is not None:
                 barrier.add(cur)
@@ -914,9 +914,9 @@ class World:
     def claim_enclosed_area(self, trail_points: List[Tuple[float, float]],
                              owner_id: int) -> int:
         """
-        Conquista hibrida (NumPy):
-        flood exterior com parede = trilha + territorio proprio + nao-jogavel,
-        uniao com scanline do poligono da trilha, e fechamento de buracos de 1 celula.
+        Captura híbrida (NumPy):
+        flood por fora com parede = rastro + território próprio + não-jogável,
+        junta com o scanline do polígono do rastro e fecha buraquinho de 1 célula.
         """
         if len(trail_points) < 3:
             return 0
@@ -963,7 +963,7 @@ class World:
             origin_y=min_y,
             cell=float(self.cell),
         )
-        # Garante tinta em TODA a trilha (conexao com territorio antigo)
+        # pinta a trilha INTEIRA, sem exceção (pra conectar com o território velho)
         claim[barrier_local != 0] = 1
 
         self.last_claimed_cells.clear()
@@ -982,8 +982,8 @@ class World:
             grid_slice[apply_mask] = owner_id
             self._mark_dirty(min_x, min_y, max_x, max_y)
 
-        # Auto-fill fiel ao Paper.io: fecha quaisquer lacunas internas
-        # completamente contidas no perímetro do território conquistado.
+        # auto-fill do jeitinho do Paper.io: fecha qualquer lacuna interna
+        # que esteja todinha dentro do perímetro do território conquistado.
         hole_res = find_enclosed_territory_holes(self._grid_np, self._play_np, owner_id)
         if hole_res is not None:
             enclosed, hx0, hy0 = hole_res

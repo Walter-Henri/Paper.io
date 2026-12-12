@@ -24,8 +24,8 @@ def _lan_pair(fmt="1v1", bots=False, port=50570):
     return srv, cli, host, client
 
 def test_client_starts_with_no_items():
-    # host é autoritativo: cliente não semeia itens próprios (antes: itens
-    # aleatórios próprios até o 1º snapshot).
+    # quem manda nos itens é o host: cliente não inventa item próprio (antes ele
+    # sorteava os dele até chegar o 1º snapshot).
     srv, cli, host, client = _lan_pair(port=50570)
     try:
         assert len(host.items if hasattr(host, "items") else host.pu_manager.items) > 0
@@ -52,7 +52,7 @@ def test_remote_collect_syncs_to_client():
         remote = [e for e in host.entities if e.kind == "human" and e is not host.player][0]
         item = PowerUpItem("SPEED", remote.x, remote.y)
         host.pu_manager.items.append(item)
-        # host transmite a ~20 Hz: precisa de >=3 frames p/ o broadcast sair
+        # host manda estado a ~20 Hz, então precisa de uns >=3 frames pro broadcast sair
         for _ in range(5):
             host.update(1/60, _Keys())
         assert item not in host.pu_manager.items, "remoto não coletou no host"
@@ -69,11 +69,11 @@ def test_magnet_never_drags_item_out_of_arena():
     from src.core.game import GameSession as GS
     s = GS(SKINS[0], 1)
     try:
-        # item colado na borda jogável, jogador com ímã fora (na direção do void)
+        # item encostado na borda jogável e jogador com ímã do lado de fora (pro lado do void)
         x, y = s.player.x, s.player.y
         s.pu_manager.items.append(PowerUpItem("SPEED", x + 30, y))
         s.player.magnet_active = True
-        # puxa p/ fora da arena: ponto alvo fora do polígono
+        # aqui o ímã puxa pra fora da arena: o alvo cai fora do polígono
         for _ in range(30):
             s.pu_manager.update(0.016, x - 5000, y, 10, False, world=s.world)
         for it in s.pu_manager.items:
@@ -88,10 +88,10 @@ def test_all_spawned_items_are_playable():
         for it in s.pu_manager.items:
             assert it.kind in POWERUP_DEFS
             assert s.world.is_playable_point(it.x, it.y), (it.kind, it.x, it.y)
-        # 10 s de spawns periódicos: nada fora da arena nem acima do teto
+        # 10 s spawnando item de tempos em tempos: nada fora da arena e nada acima do teto
         for _ in range(600):
             s.pu_manager.update(1/60, s.player.x, s.player.y, 10, False, world=s.world)
-        assert len(s.pu_manager.items) <= MAX_ITEMS  # teto real: 26, não 14 do fallback
+        assert len(s.pu_manager.items) <= MAX_ITEMS  # teto de verdade é 26, não os 14 do fallback
         for it in s.pu_manager.items:
             assert s.world.is_playable_point(it.x, it.y)
     finally:

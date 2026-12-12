@@ -1,7 +1,7 @@
-"""Tema Natalino — registro, persistência, troca de temas e assets.
+"""Tema Natalino na berlinda: registro, persistência, troca de tema e assets.
 
-Cobre a reimplementação do tema natalino (1.4.3): terceira opção em
-Configurações de Interface, backgrounds natalinos e neve.
+É a reimplementação do tema natalino (1.4.3) sendo cobrada: terceira opção em
+Configurações de Interface, com backgrounds natalinos e neve caindo.
 """
 import os, sys
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -36,7 +36,7 @@ def test_natalino_enables_bg_and_christmas():
     assert tm.is_christmas() is True
     assert tm.label() == "Tema Natalino"
     pal = tm.get_palette()
-    assert pal["panel_border"] == (215, 65, 75)  # paleta natalina (vermelho)
+    assert pal["panel_border"] == (215, 65, 75)  # vermelho da paleta natalina
     assert pal["snow"] == (240, 248, 255)
 
 
@@ -46,7 +46,7 @@ def test_theme_cycling_no_error():
         tm.set_interface_theme(theme)
         assert tm.interface_theme == theme
     assert tm.is_christmas() is False
-    # toggle_bg: de natalino (bg ligado) volta p/ padrao; de padrao vai p/ atual
+    # toggle_bg: do natalino (bg ligado) volta pro padrao; do padrao vai pro atual
     tm.set_interface_theme("natalino")
     assert tm.toggle_bg() is False
     assert tm.interface_theme == "padrao"
@@ -70,7 +70,7 @@ def test_draw_snow_no_crash_and_only_when_christmas():
     assert surf.get_at((0, 0)) == before.get_at((0, 0))
     theme_manager.set_interface_theme("natalino")
     for _ in range(5):
-        draw_snow(surf, 0.016)  # não crasha; flocos caem
+        draw_snow(surf, 0.016)  # não quebra; os flocos vão caindo
     theme_manager.set_interface_theme("padrao")
 
 
@@ -87,9 +87,9 @@ def test_interface_menu_three_options_and_draws():
     assert set(menu._interface_btn_rects) == {"padrao", "atual", "arte_gif", "natalino", "back"}
     _click(menu, menu._interface_btn_rects["natalino"])
     assert theme_manager.interface_theme == "natalino"
-    # menu com bg natalino + neve, sem crash; título Pygame some (está na imagem)
+    # menu com bg natalino + neve sem quebrar; título do Pygame some (já tá na imagem)
     menu.draw(surf)
-    # teclado: _iface_selected começa em 0 (padrao); 3× DOWN chega ao natalino
+    # pelo teclado: _iface_selected arranca em 0 (padrao); 3× DOWN e chega no natalino
     menu.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN))
     menu.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN))
     menu.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_DOWN))
@@ -103,26 +103,26 @@ def test_select_and_gameover_use_natal_backgrounds():
     theme_manager.set_interface_theme("natalino")
     surf = pygame.Surface((1280, 720))
     sel = SkinSelect(Assets())
-    sel.draw(surf)  # bg.select natalino — sem crash
+    sel.draw(surf)  # bg.select natalino desenhando sem quebrar
     over = GameOverScreen(Assets())
     over.set_stats(score=50.0, kills=1, won=True, level=1, state_name="DF", summary=[])
-    over.draw(surf)  # bg.victory natalino — sem crash
+    over.draw(surf)  # bg.victory natalino desenhando sem quebrar
     over.set_stats(score=10.0, kills=0, won=False, level=1, state_name="DF",
                    reason="Teste", summary=[])
-    over.draw(surf)  # bg.gameover natalino — sem crash
+    over.draw(surf)  # bg.gameover natalino desenhando sem quebrar
     theme_manager.set_interface_theme("padrao")
 
 
 def test_missing_natal_asset_falls_back_without_crash():
-    """Fallback seguro: sem o asset natalino, o menu cai no fundo
-    procedural (não no bg do tema Atual) e não crasha."""
+    """Se faltar o asset natalino, o menu se vira com o fundo
+    procedural (nada de cair no bg do tema Atual) e não quebra."""
     theme_manager.set_interface_theme("natalino")
     surf = pygame.Surface((1280, 720))
     orig_is_real = sprite_manager.is_real
     sprite_manager.is_real = lambda key: False if key == "bg.menu_natal" else orig_is_real(key)
     try:
         menu = MainMenu(Assets())
-        menu.draw(surf)  # sem crash; neve continua caindo
+        menu.draw(surf)  # não quebra; a neve segue caindo
         draw_snow(surf)
     finally:
         sprite_manager.is_real = orig_is_real

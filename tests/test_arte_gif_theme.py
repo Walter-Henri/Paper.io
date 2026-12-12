@@ -1,10 +1,10 @@
-"""Tema Arte (GIF) — registro, renomeação do tema Atual, selo v1.4.5 e assets.
+"""Arte (GIF): registro do tema, renomeação do Atual, selo v1.4.5 e assets.
 
-Cobre a versão 1.4.5: quarta opção em Configurações de Interface
-("Arte (GIF) - mapa do Brasil em papel, arte única"), rótulo do tema
-"atual" renomeado para "Arte - mapa do Brasil em papel, arte única",
-GIF animado (bg.menu_gif) com fallback para o JPG estático e selo de
-versão redesenhado nas duas imagens.
+O foco é a versão 1.4.5: a quarta opção de Configurações de Interface
+("Arte (GIF) - mapa do Brasil em papel, arte única"), o rótulo do tema
+"atual" que virou "Arte - mapa do Brasil em papel, arte única", o
+GIF animado (bg.menu_gif) caindo pro JPG estático quando falta e o selo de
+versão refeito nas duas imagens.
 """
 import os, sys
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -56,9 +56,9 @@ def test_arte_gif_enables_bg():
 def test_toggle_bg_from_arte_gif():
     tm = ThemeManager()
     tm.set_interface_theme("arte_gif")
-    assert tm.toggle_bg() is False  # bg ligado -> padrao
+    assert tm.toggle_bg() is False  # bg tava ligado, então volta pro padrao
     assert tm.interface_theme == "padrao"
-    assert tm.toggle_bg() is True   # padrao -> atual
+    assert tm.toggle_bg() is True   # do padrao, o próximo passo é o atual
     assert tm.interface_theme == "atual"
 
 
@@ -89,7 +89,7 @@ def test_menu_gif_asset_registered_and_loads():
 
 
 def test_get_animated_returns_distinct_frames():
-    """O GIF anima: avançar o tempo troca os frames (não é o JPG estático)."""
+    """O GIF tem que animar mesmo: mexer no tempo troca o frame, não é o JPG parado."""
     sprite_manager.load_config()
     seen = set()
     for _ in range(40):
@@ -108,35 +108,35 @@ def test_menu_draws_arte_gif_and_buttons_fit():
     menu = MainMenu(Assets())
     surf = pygame.Surface((1280, 720))
     menu.show_interface_settings = True
-    menu.draw(surf)  # painel com 4 temas + Voltar — sem crash
+    menu.draw(surf)  # painel com os 4 temas + Voltar desenhando sem quebrar
     rects = menu._interface_btn_rects
     assert set(rects) == {"padrao", "atual", "arte_gif", "natalino", "back"}
     for key, rect in rects.items():
         assert 0 <= rect.top and rect.bottom <= 720, f"botão fora da tela: {key}"
-    # ordem vertical: Voltar abaixo do último tema, sem sobrepor
+    # de cima pra baixo: Voltar fica depois do último tema, sem encavalar
     assert rects["back"].top > rects["natalino"].bottom
     _click(menu, rects["arte_gif"])
     assert theme_manager.interface_theme == "arte_gif"
-    menu.draw(surf)  # menu com GIF animado — sem crash
+    menu.draw(surf)  # menu rodando com o GIF animado, sem quebrar
     theme_manager.set_interface_theme("padrao")
 
 
 def test_missing_gif_falls_back_to_jpg_without_crash():
-    """Fallback seguro: sem o GIF, o tema Arte (GIF) usa o JPG estático."""
+    """Se o GIF sumir, sem drama: o tema Arte (GIF) segura com o JPG estático."""
     theme_manager.set_interface_theme("arte_gif")
     surf = pygame.Surface((1280, 720))
     orig_is_real = sprite_manager.is_real
     sprite_manager.is_real = lambda key: False if key == "bg.menu_gif" else orig_is_real(key)
     try:
         menu = MainMenu(Assets())
-        menu.draw(surf)  # sem crash; cai no bg.menu (JPG)
+        menu.draw(surf)  # não quebra; quem segura é o bg.menu (JPG)
     finally:
         sprite_manager.is_real = orig_is_real
     theme_manager.set_interface_theme("padrao")
 
 
 def test_seal_images_dimensions_and_gif_structure():
-    """Selo v1.4.5: dimensões/frames preservados (o selo é pixel, não texto)."""
+    """Selo v1.4.5 sem quebrar nada: dimensões e frames ficam (selo é pixel, não texto)."""
     from PIL import Image, ImageSequence
     import pathlib
     root = pathlib.Path(__file__).resolve().parent.parent
@@ -158,5 +158,5 @@ def test_seal_images_dimensions_and_gif_structure():
         full_frames.append(canvas.copy())
     assert len(durations) == 49
     assert set(durations) == {80, 90, 330, 340, 1330}
-    # animação real: quadros compostos distintos ao longo do tempo
+    # animação de verdade: os quadros compostos mudam com o tempo
     assert full_frames[0].tobytes() != full_frames[24].tobytes()

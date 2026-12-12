@@ -37,7 +37,7 @@ class Entity:
         self.secondary = secondary or tuple(max(0, c - 50) for c in color)
         self.accent    = accent    or (255, 255, 255)
         self.speed     = speed
-        self.base_speed = speed  # p/ reverter o efeito TURBO (SPEED)
+        self.base_speed = speed  # guardado pra desfazer o TURBO (SPEED) depois
         self.name      = name or f"P{self.id}"
         self.alive     = True
         self.direction = DIR_RIGHT
@@ -52,8 +52,8 @@ class Entity:
         self.slide_sign   = 0
         self.permanent_out = False
         self.lives = STARTING_LIVES
-        self.kind: str = "human"  # "human" | "bot" — interface única p/ HUD/rede/resumo
-        self.death_reason: Optional[str] = None  # trail_cut|captured|no_space|disconnect
+        self.kind: str = "human"  # "human" ou "bot" — mesma cara pro HUD, pra rede e pro resumo
+        self.death_reason: Optional[str] = None  # trail_cut, captured, no_space ou disconnect
         self.last_killer_id: Optional[int] = None
         self.last_killer_name: str = ""
         self.deaths: int = 0
@@ -76,9 +76,9 @@ class Entity:
 
     @staticmethod
     def _dir_angle(direction: Tuple[int, int]) -> int:
-        # Eixo dominante: direção diagonal de bot/remoto (vetor normalizado)
-        # com |dy| > |dx| ainda apontava p/ leste/oeste — sprite "torto"
-        # em relação ao movimento e ao rastro.
+        # quem manda é o eixo maior: numa diagonal de bot/remoto (vetor
+        # já normalizado) com |dy| > |dx|, ele ainda apontava pra leste/oeste
+        # e o sprite ficava torto vs. o movimento e o rastro.
         dx, dy = direction
         if abs(dx) >= abs(dy):
             if dx > 0: return 0
@@ -88,24 +88,24 @@ class Entity:
             if dy > 0: return 270
         return 0
 
-    # Raio de colisão
+    # raio que vale pra colidir
     @property
     def radius(self) -> int:
-        """Raio lógico da entidade para colisão e detecção de proximidade."""
+        """Raio lógico usado nas colisões e pra sentir quem tá perto."""
         return max(1, int(PLAYER_RADIUS * self.size_multiplier))
 
-    # Direção
+    # pra onde tá indo
     def set_direction(self, dx: int, dy: int) -> None:
-        # Permite virar 180° e voltar pelo mesmo caminho.
+        # pode virar 180° mesmo, voltar pelo caminho que veio.
         if dx == 0 and dy == 0:
             return
         self.direction = (dx, dy)
 
-    # Movimentação
+    # andando por aí
 
-    # Trilha e captura
+    # rastro e fechamento da área
     def update_trail_and_claim(self, world) -> int:
-        """Retorna número de células capturadas neste frame."""
+        """Devolve quantas células a gente capturou neste frame."""
         self.just_claimed = False
         if not self.alive:
             return 0
@@ -127,7 +127,7 @@ class Entity:
                 self.outside = False
                 self.drawing = False
         else:
-            # Fechar loop aproximando-se do ponto inicial
+            # fechando o loop chegando perto de onde o rastro começou
             if (self.outside
                     and len(self.trail.points) >= MIN_CLAIM_POINTS
                     and self.trail.is_near_start(self.x, self.y, CLOSE_THRESHOLD)):
@@ -162,7 +162,7 @@ class Entity:
                 "lives": self.lives, "deaths": self.deaths,
                 "death_reason": self.death_reason, "killer": self.last_killer_name}
 
-    # Morte
+    # quando morre
     def kill(self, killer=None, reason: Optional[str] = None) -> None:
         if killer is not None:
             self.last_killer_id = getattr(killer, "id", None)
@@ -179,9 +179,9 @@ class Entity:
         self.size_multiplier = 1.0
         self.shield_active   = False
         self.magnet_active   = False
-        # Efeitos de power-up morrem com a entidade: antes o humano remoto
-        # morto mantinha bot_effects e speed dobrada, e o cliente exibia
-        # escudo/tamanho/ima que o host nao tinha mais.
+        # power-up não sobrevive à morte: antes, o humano remoto já morto
+        # continuava com bot_effects e speed dobrada, e no cliente aparecia
+        # escudo/tamanho/ímã que no host já tinham sumido.
         _effs = getattr(self, "bot_effects", None)
         if _effs is not None:
             _effs.clear()
@@ -212,21 +212,21 @@ class Entity:
             cls._shield_ring_cache[r] = ring
         return ring
 
-    # Renderização
+    # desenhando na tela
     def draw(self, surface: pygame.Surface,
              camera_offset: Tuple[float, float]) -> None:
         ox, oy = camera_offset
 
-        # Trilha (apenas enquanto vivo; nunca exibe rastro de entidade eliminada)
+        # rastro só de quem tá vivo; de eliminado, nada de mostrar
         if self.alive and len(self.trail.points) >= 2:
             t = self.trail
-            pad = TRAIL_WIDTH + 32  # inclui o segmento até a cabeça
+            pad = TRAIL_WIDTH + 32  # conta também o pedacinho até a cabeça
             if (t.max_x >= ox - pad and t.min_x <= ox + SCREEN_WIDTH + pad
                     and t.max_y >= oy - pad and t.min_y <= oy + SCREEN_HEIGHT + pad):
-                # Rastro até o centro da cabeça: o último ponto amostrado
-                # (local) ou vindo do snapshot (remoto/predição) fica atrás
-                # da cabeça — sem este segmento o rastro parecia
-                # desconectado/torto em relação a ela.
+                # leva o rastro até o meio da cabeça: o último ponto amostrado
+                # (local) ou que veio no snapshot (remoto/predição) fica pra trás
+                # dela — sem esse trecho, o rastro parecia
+                # solto/torto em relação a ela.
                 pts = [(int(p[0] - ox), int(p[1] - oy)) for p in t.points]
                 pts.append((int(self.x - ox), int(self.y - oy)))
                 pygame.draw.lines(surface, self.secondary, False, pts, TRAIL_WIDTH + 4)
@@ -248,7 +248,7 @@ class Entity:
         if self.magnet_active:
             pygame.draw.circle(surface, (255, 110, 220), (sx, sy), r + 9, 1)
 
-        # Tenta usar sprite SVG real tingido pela cor da skin e rotacionado; fallback procedural
+        # tenta o sprite SVG de verdade, tingido com a cor da skin e girado; se não rolar, desenha na mão
         if getattr(self, "skin_name", "") == "Personalizada" and sprite_manager.is_real("skin.custom"):
             diam = max(4, int(self.radius * 2))
             scaled = sprite_manager.get_scaled("skin.custom", diam, diam)
@@ -281,7 +281,7 @@ class Entity:
     def draw_name_tag(self, surface: pygame.Surface,
                       sx: int, sy: int, radius: int,
                       extra_lift: int = 0) -> None:
-        """Nickname flutuante acima da entidade (cacheado)."""
+        """Nomezinho flutuando em cima da entidade (fica em cache)."""
         if not self.alive or not self.name:
             return
         if self._tag_surf is None or self._tag_name != self.name:
@@ -305,7 +305,7 @@ class Entity:
 
 
 class Player(Entity):
-    """Jogador controlado pelo humano."""
+    """O jogador que o humano controla."""
 
     _KEY_DIR_MAP = {
         pygame.K_UP: DIR_UP,    pygame.K_w: DIR_UP,
@@ -328,8 +328,8 @@ class Player(Entity):
         self.skin_name = skin["name"]
         self._buffered_dir: Optional[Tuple[int, int]] = None
         self._buffered_key: Optional[int] = None
-        # Tecla do ultimo toque de direcao: enquanto ela estiver segurada,
-        # ela manda sobre qualquer outra tecla segurada.
+        # tecla do último toque de direção: enquanto ela tiver segurada,
+        # é ela que manda, não as outras que também tão apertadas.
         self._override_key: Optional[int] = None
 
     def handle_keydown(self, key: int) -> None:
@@ -345,9 +345,9 @@ class Player(Entity):
             self._buffered_dir = None
             self._buffered_key = None
             return
-        # Segurando DIREITA e tocando CIMA: antes o toque durava 1 frame e
-        # a tecla segurada voltava a mandar no frame seguinte. Agora a
-        # direcao do toque vale enquanto a tecla dela estiver pressionada.
+        # segurando DIREITA e dando um toque em CIMA: antes o toque só
+        # durava 1 frame e a tecla segurada retomava no frame seguinte. Hoje
+        # a direção do toque vale enquanto a tecla dela tiver pressionada.
         if self._override_key is not None:
             if keys[self._override_key]:
                 return

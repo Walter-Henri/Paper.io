@@ -1,9 +1,9 @@
-# Responsabilidade:
-# Carregar o contorno real de cada estado brasileiro e projetá-lo
-# na arena (pixels do mundo), corrigindo a escala leste-oeste.
-# Aplica simplificação e chanfro nos cantos agudos para evitar que o
-# personagem fique preso em pontas de agulha, sem deformar o estado.
-# Não contém lógica de jogo, colisão ou comportamento de entidades.
+# Pra que serve este arquivo:
+# carregar o contorno de verdade de cada estado brasileiro e projetar
+# ele na arena (pixels do mundo), corrigindo a escala leste-oeste.
+# Também simplifica e chanfra os cantos agudos, pra o personagem não
+# ficar preso em ponta de agulha, sem deformar o desenho do estado.
+# Lógica de jogo, colisão e comportamento de entidade não moram aqui.
 
 from __future__ import annotations
 
@@ -34,13 +34,13 @@ def _load_outlines() -> dict[str, List[Point]]:
 
 STATES: dict[str, List[Point]] = _load_outlines()
 
-# Área geográfica (shoelace sobre lon/lat, lon corrigida por cos(lat média)).
-# Calculada de assets/data/state_outlines.json — ver scripts/compute_state_order.py.
-# NÃO usar a área após project_polygon(): cada estado é escalado para caber
-# no mundo 764x764, então um estado compacto (ex. DF) preenche ~305k células
-# e um estado longo/fino (ex. PE) só ~112k — a ordem por "arena ajustada"
-# inverte o tamanho real. A ordem abaixo é pela área geográfica real.
-# DF=0.4646 ... Amazonas=127.7958 (unidades lon*lat corrigidas).
+# área geográfica: shoelace sobre lon/lat, com lon corrigida por cos(lat média).
+# Saiu de assets/data/state_outlines.json — ver scripts/compute_state_order.py.
+# NÃO pegue a área depois de project_polygon(): cada estado é esticado pra caber
+# no mundo 764x764, então estado compacto (ex. DF) preenche ~305k células
+# e estado comprido/fino (ex. PE) só ~112k — ordenar pela "arena ajustada"
+# inverte o tamanho de verdade. A ordem abaixo é pela área geográfica real.
+# Vai de DF=0.4646 até Amazonas=127.7958 (unidades lon*lat corrigidas).
 STATE_AREAS: dict[str, float] = {
     "Distrito Federal": 0.4646,
     "Sergipe": 1.7809,
@@ -101,8 +101,8 @@ STATE_ORDER: List[str] = [
     "Amazonas",
 ]
 
-# Ordem canônica = sorted(STATE_AREAS) — STATE_ORDER já está nessa ordem.
-# Qualquer divergência futura é erro de edição, não de cálculo.
+# ordem canônica é sorted(STATE_AREAS), e STATE_ORDER já está assim.
+# Se um dia divergir, foi erro de edição, não de conta.
 assert STATE_ORDER == sorted(STATE_AREAS, key=STATE_AREAS.get), "STATE_ORDER fora da ordem de área"
 assert len(STATE_ORDER) == 27 and len(set(STATE_ORDER)) == 27
 
@@ -115,8 +115,8 @@ def project_polygon(polygon: List[Point],
                     screen_w: int, screen_h: int,
                     margin: int = 48) -> List[Tuple[float, float]]:
     """
-    Projeta (lon, lat) em pixels. O grau de longitude é comprimido
-    por cos(latitude) para o contorno não ficar esticado.
+    Joga (lon, lat) pra pixels. O grau de longitude é comprimido
+    por cos(latitude), senão o contorno fica esticado.
     """
     if not polygon:
         return []
@@ -140,44 +140,44 @@ def project_polygon(polygon: List[Point],
     ]
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# SUAVIZAÇÃO DE PONTAS AGUDAS — dois estágios
-# ─────────────────────────────────────────────────────────────────────────────
+# =============================================================================
+# SUAVIZAÇÃO DAS PONTAS AGUDAS, em dois estágios
+# =============================================================================
 #
-# Os contornos dos estados contêm dois tipos de "ângulos agudos":
+# nos contornos dos estados aparecem dois tipos de "ângulo agudo":
 #
-# Tipo A — PONTAS GEOGRÁFICAS GENUÍNAS
-#   Segmentos longos (>30px) que formam pontas agudas reais (ex: litoral do ES,
-#   ponta nordeste do RN). Causam travamento do personagem.
-#   → Solução: chanfro (corte reto com recuo de 24px em cada lado).
+# Tipo A — PONTA GEOGRÁFICA DE VERDADE
+#   Segmentos compridos (>30px) formando ponta aguda real (ex: litoral do ES,
+#   ponta nordeste do RN). É isso que trava o personagem.
+#   → Saída: chanfro (corte reto, recuando 24px de cada lado).
 #
-# Tipo B — MICRO-ZIGUE-ZAGUES DE QUANTIZAÇÃO
-#   Artefatos dos dados geográficos: vértices com segmentos de 1–10px que
-#   parecem agudos mas são ruído geométrico. A máscara de células (6px) já
-#   os absorve, mas travam qualquer algoritmo de chanfro iterativo pois
-#   cada chanfro cria novos micro-ângulos.
-#   → Solução: simplificação — elimina segmentos abaixo de _DP_MIN_SEG_PX.
+# Tipo B — MICRO-ZIGUE-ZAGUE DE QUANTIZAÇÃO
+#   Lixo dos dados geográficos: vértices com segmentos de 1–10px que
+#   parecem agudos, mas são só ruído geométrico. A máscara de células (6px) já
+#   engole isso, mas trava qualquer chanfro iterativo, porque
+#   cada chanfro cria micro-ângulos novos.
+#   → Saída: simplificar — fora com segmento abaixo de _DP_MIN_SEG_PX.
 #
-# PIPELINE: projeto → simplificação → chanfro (single-pass)
+# PIPELINE: projeta → simplifica → chanfra (single-pass, uma passada só)
 #
-_DP_MIN_SEG_PX:        float = 10.0  # px — micro-segmentos menores são removidos
-_CHAMFER_ANGLE_THRESH: float = 30.0  # ° — ângulo abaixo do qual aplica chanfro
-_CHAMFER_SETBACK_PX:   float = 24.0  # px — recuo em cada lado do vértice agudo
-_PLAYER_RADIUS_PX:     float = 9.0   # px — raio do personagem
+_DP_MIN_SEG_PX:        float = 10.0  # px — micro-segmento menor que isso é removido
+_CHAMFER_ANGLE_THRESH: float = 30.0  # ° — abaixo desse ângulo, entra o chanfro
+_CHAMFER_SETBACK_PX:   float = 24.0  # px — recuo de cada lado do vértice agudo
+_PLAYER_RADIUS_PX:     float = 9.0   # px — é o raio do personagem
 
 
 def _simplify_ring(ring: List[Point]) -> List[Point]:
     """
-    Remove vértices cujos segmentos adjacentes são menores que _DP_MIN_SEG_PX.
+    Tira os vértices cujos segmentos vizinhos são menores que _DP_MIN_SEG_PX.
 
-    Faz múltiplas passagens até estabilizar. Preserva pelo menos 4 vértices.
-    Não usa Douglas-Peucker (que preserva ponto médio mas não garante largura
-    de passagem) — usa remoção direta de vértices com segmentos curtos.
+    Repete as passagens até estabilizar. Segura pelo menos 4 vértices.
+    Nada de Douglas-Peucker aqui (ele preserva o ponto médio, mas não garante
+    largura de passagem) — a remoção é direta, nos vértices de segmento curto.
     """
     MIN_SEG = _DP_MIN_SEG_PX
     MIN_VERTS = 6
 
-    for _ in range(20):   # máximo de iterações
+    for _ in range(20):   # teto de iterações, pra não girar pra sempre
         m = len(ring)
         if m <= MIN_VERTS:
             break
@@ -190,13 +190,13 @@ def _simplify_ring(ring: List[Point]) -> List[Point]:
                 continue
             curr = ring[i]
             nxt  = ring[(i + 1) % m]
-            # Comprimento do segmento de saída
+            # tamanho do segmento que sai daqui
             seg_len = math.hypot(nxt[0] - curr[0], nxt[1] - curr[1])
             if seg_len < MIN_SEG and len(new_ring) + (m - i) > MIN_VERTS:
-                # Substitui curr e nxt pelo ponto médio
+                # curr e nxt viram um ponto só: o ponto médio
                 mid = ((curr[0] + nxt[0]) / 2.0, (curr[1] + nxt[1]) / 2.0)
                 new_ring.append(mid)
-                skip = True   # pula nxt na próxima iteração
+                skip = True   # nxt já foi consumido, pula ele na próxima volta
                 changed = True
             else:
                 new_ring.append(curr)
@@ -208,7 +208,7 @@ def _simplify_ring(ring: List[Point]) -> List[Point]:
 
 
 def _angle_at(prev: Point, curr: Point, nxt: Point) -> float:
-    """Ângulo interno (°) em curr entre os segmentos prev→curr e curr→nxt."""
+    """Ângulo interno (°) em curr, entre prev→curr e curr→nxt."""
     ax, ay = curr[0] - prev[0], curr[1] - prev[1]
     bx, by = nxt[0]  - curr[0], nxt[1]  - curr[1]
     la = math.hypot(ax, ay)
@@ -221,19 +221,19 @@ def _angle_at(prev: Point, curr: Point, nxt: Point) -> float:
 
 def _chamfer_ring(ring: List[Point]) -> List[Point]:
     """
-    Chanfro single-pass: substitui vértices com ângulo < _CHAMFER_ANGLE_THRESH
-    por dois pontos de recuo P_a e P_b.
+    Chanfro em passada única (single-pass): vértice com ângulo < _CHAMFER_ANGLE_THRESH
+    vira dois pontos de recuo, P_a e P_b.
 
-    Após a simplificação, todos os segmentos têm ≥ _DP_MIN_SEG_PX (10px),
-    garantindo que o recuo _CHAMFER_SETBACK_PX (24px) caiba sem distorção
-    — a menos que o segmento seja genuinamente curto, caso em que usa 45%.
+    Depois da simplificação, todo segmento tem ≥ _DP_MIN_SEG_PX (10px),
+    então o recuo _CHAMFER_SETBACK_PX (24px) cabe sem distorcer
+    — a menos que o segmento seja curto de verdade, aí usa 45%.
 
-    Para cada ponta aguda com ângulo θ:
-      Largura do chanfro = 2 × sb × cos(θ/2)
-      Para θ=10°, sb=24: largura = 2×24×cos(5°) ≈ 47.8px  (>>18px mínimo)
-      Para θ=5°,  sb=24: largura = 2×24×cos(2.5°)≈ 47.9px
-      Para θ=1°,  sb=24: largura ≈ 47.9px
-    Mesmo para pontas de 1° a largura é >>18px após o chanfro. ✓
+    Pra cada ponta aguda de ângulo θ:
+      largura do chanfro = 2 × sb × cos(θ/2)
+      com θ=10°, sb=24: largura = 2×24×cos(5°) ≈ 47.8px  (bem acima dos 18px mínimos)
+      com θ=5°,  sb=24: largura = 2×24×cos(2.5°)≈ 47.9px
+      com θ=1°,  sb=24: largura ≈ 47.9px
+    Ou seja: mesmo ponta de 1° sai do chanfro com largura >>18px. ✓
     """
     m = len(ring)
     if m < 3:
@@ -250,28 +250,28 @@ def _chamfer_ring(ring: List[Point]) -> List[Point]:
             result.append(curr)
             continue
 
-        # Vetores e comprimentos dos segmentos adjacentes
+        # vetores e tamanhos dos segmentos vizinhos
         dx_in  = curr[0] - prev[0]; dy_in  = curr[1] - prev[1]
         len_in = math.hypot(dx_in, dy_in)
         dx_out = nxt[0]  - curr[0]; dy_out = nxt[1]  - curr[1]
         len_out = math.hypot(dx_out, dy_out)
 
         if len_in < 1e-9 or len_out < 1e-9:
-            # Segmento degenerado — elimina o vértice
+            # segmento degenerado: o vértice sai fora
             continue
 
-        # Recuo: padrão ou 45% do segmento mais curto, o que for menor
+        # recuo: o padrão ou 45% do segmento mais curto, o menor dos dois
         sb = min(_CHAMFER_SETBACK_PX, min(len_in, len_out) * 0.45)
         if sb < 1.0:
-            # Segmento minúsculo — elimina o vértice problemático
+            # segmento minúsculo: elimina o vértice que está atrapalhando
             continue
 
-        # P_a: recuado no segmento de entrada
+        # P_a: ponto recuado no segmento de entrada
         ux_in  = dx_in  / len_in
         uy_in  = dy_in  / len_in
         pa = (curr[0] - ux_in * sb, curr[1] - uy_in * sb)
 
-        # P_b: avançado no segmento de saída
+        # P_b: ponto avançado no segmento de saída
         ux_out = dx_out / len_out
         uy_out = dy_out / len_out
         pb = (curr[0] + ux_out * sb, curr[1] + uy_out * sb)
@@ -284,28 +284,28 @@ def _chamfer_ring(ring: List[Point]) -> List[Point]:
 
 def _smooth_polygon(pts: List[Point]) -> List[Point]:
     """
-    Aplica o pipeline de suavização em duas etapas:
-    1. Simplificação de micro-segmentos (remove ruído de quantização)
-    2. Chanfro single-pass nos vértices genuinamente agudos
+    Roda a suavização em duas etapas:
+    1. simplifica os micro-segmentos (tira o ruído de quantização)
+    2. chanfro em passada única nos vértices agudos de verdade
 
-    Recebe o polígono com ou sem ponto de fechamento.
-    Retorna com ponto de fechamento (último == primeiro).
+    Aceita o polígono com ou sem ponto de fechamento.
+    Devolve com ponto de fechamento (último == primeiro).
     """
     if len(pts) < 3:
         return pts
 
-    # Detecta e remove ponto de fechamento para trabalhar com anel
+    # acha o ponto de fechamento e tira ele pra trabalhar com o anel
     closed = (abs(pts[0][0] - pts[-1][0]) < 1e-6 and
               abs(pts[0][1] - pts[-1][1]) < 1e-6)
     ring = list(pts[:-1]) if closed else list(pts)
 
-    # Estágio 1: elimina micro-segmentos (< 10px)
+    # estágio 1: fora os micro-segmentos (< 10px)
     ring = _simplify_ring(ring)
 
-    # Estágio 2: chanfro nos vértices genuinamente agudos (< 30°)
+    # estágio 2: chanfro nas pontas agudas de verdade (< 30°)
     ring = _chamfer_ring(ring)
 
-    # Restaura fechamento
+    # fecha o anel de novo
     if ring:
         ring.append(ring[0])
 
@@ -317,10 +317,10 @@ def state_arena_polygon(name: str,
                         world_h: int = WORLD_HEIGHT,
                         margin: int = 8) -> List[Tuple[float, float]]:
     """
-    Contorno do estado em pixels, no maior tamanho que cabe na arena.
-    Aplica simplificação de micro-segmentos e chanfro nos vértices agudos
-    para eliminar pontas de agulha que travam o personagem.
-    O formato geral do estado é preservado — variação de área < 0.1%.
+    Contorno do estado em pixels, no maior tamanho que couber na arena.
+    Passa pela simplificação de micro-segmentos e pelo chanfro nos vértices
+    agudos, pra sumir com as pontas de agulha que travam o personagem.
+    O formato geral do estado fica — a área muda menos de 0.1%.
     """
     raw_pts = project_polygon(get_state_polygon(name), world_w, world_h, margin)
     return _smooth_polygon(raw_pts)
@@ -328,7 +328,7 @@ def state_arena_polygon(name: str,
 
 def point_in_polygon(px: float, py: float,
                      poly: List[Tuple[float, float]]) -> bool:
-    """Ray-casting. Aceita polígono aberto ou fechado."""
+    """Ray-casting clássico. Polígono aberto ou fechado, tanto faz."""
     n = len(poly)
     if n < 3:
         return False

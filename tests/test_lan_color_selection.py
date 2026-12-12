@@ -1,9 +1,9 @@
-"""Seleção exclusiva de cores (SKINS) no multiplayer LAN.
+"""No LAN, cada cor (SKINS) só pode ficar com um jogador por vez.
 
-Cobre: autoridade do host, conflito por ordem de chegada, troca liberando
-a cor anterior, liberação na desconexão, propagação do mapa de cores,
-UI do lobby e cores das entidades no início da partida (incl. bots sem
-colidir com humanos e sala cheia com 8 jogadores).
+Passa por aqui: host mandando na escolha, quem pede primeiro leva,
+troca soltando a cor antiga, desconexão soltando também, mapa de cores
+chegando em todo mundo, tela do lobby e cores das entidades quando a
+partida começa (bot sem pegar cor de humano e sala cheia, 8 jogadores).
 """
 import os, sys, time
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -44,7 +44,7 @@ def test_normalize_and_first_free():
     assert normalize_skin_idx("lixo") == 0
     assert normalize_skin_idx(None) == 0
     assert first_free_skin_idx({0, 1, 2}) == 3
-    assert first_free_skin_idx(set(range(len(SKINS)))) == 0  # sem livre: não crasha
+    assert first_free_skin_idx(set(range(len(SKINS)))) == 0  # nenhuma livre: devolve 0 e segue o jogo, sem crashar
     assert first_free_skin_idx(set()) == 0
 
 
@@ -52,9 +52,9 @@ def test_request_skin_unit_no_network():
     srv = LanServer(host_name="Host", skin_idx=0, port=50557)
     assert srv.request_skin(0, 5) is True
     assert srv.host_skin_idx == 5
-    assert srv.request_skin(0, 5) is True  # repetir a própria cor não é conflito
-    assert srv.request_skin(99, 1) is False  # jogador inexistente
-    assert srv.request_skin(0, "lixo") is True  # normaliza p/ 0 (livre)
+    assert srv.request_skin(0, 5) is True  # pedir a cor que já é sua não conta como briga
+    assert srv.request_skin(99, 1) is False  # id que não existe na sala
+    assert srv.request_skin(0, "lixo") is True  # lixo vira 0, e aqui o 0 está livre
     assert srv.host_skin_idx == 0
 
 
@@ -66,7 +66,7 @@ def test_join_with_taken_color_gets_first_free():
         try:
             ok, err = cli.connect("127.0.0.1", name="Cliente", skin_idx=0, port=50558)
             assert ok, err
-            assert cli.skin_idx == 1, cli.skin_idx  # 0 ocupada pelo host -> 1
+            assert cli.skin_idx == 1, cli.skin_idx  # host já está com a 0, então sobra a 1 pra ele
             assert _wait(lambda: _skin_of(srv.get_players_info(), "Cliente") == 1)
             assert [p["skin_idx"] for p in srv.get_players_info()] == [0, 1]
         finally:
@@ -83,15 +83,15 @@ def test_simultaneous_conflict_first_arrival_wins():
         try:
             assert a.connect("127.0.0.1", name="A", skin_idx=1, port=50559)[0]
             assert b.connect("127.0.0.1", name="B", skin_idx=2, port=50559)[0]
-            # Dois pedidos da mesma cor livre (3): A chega primeiro.
+            # Os dois querem a mesma cor livre (3); A pede primeiro.
             a.request_skin(3)
             assert _wait(lambda: _skin_of(srv.get_players_info(), "A") == 3)
             b.request_skin(3)
             time.sleep(0.3)
             assert _skin_of(srv.get_players_info(), "A") == 3
-            assert _skin_of(srv.get_players_info(), "B") == 2  # mantém a anterior
+            assert _skin_of(srv.get_players_info(), "B") == 2  # continua com a cor que já tinha
             assert b.skin_idx == 2
-            # Troca libera a anterior: A vai p/ 4, B pode pegar 3.
+            # Ao trocar, A solta a antiga: vai pra 4 e a 3 fica pro B.
             a.request_skin(4)
             assert _wait(lambda: _skin_of(srv.get_players_info(), "A") == 4)
             b.request_skin(3)
@@ -115,7 +115,7 @@ def test_disconnect_frees_color():
         c = LanClient()
         try:
             assert c.connect("127.0.0.1", name="C", skin_idx=7, port=50560)[0]
-            assert c.skin_idx == 7  # cor liberada pela saída de A
+            assert c.skin_idx == 7  # A saiu e soltou a 7, então C consegue pegar
         finally:
             c.disconnect()
     finally:
@@ -132,7 +132,7 @@ def test_host_color_change_propagates_to_client():
             assert _wait(lambda: cli.lobby_players)
             assert srv.set_host_skin(5) is True
             assert _wait(lambda: _skin_of(cli.lobby_players, "Host") == 5), cli.lobby_players
-            assert cli.skin_idx == 1  # cor do cliente não muda junto
+            assert cli.skin_idx == 1  # trocar a do host não arrasta a do cliente junto
         finally:
             cli.disconnect()
     finally:
@@ -150,10 +150,10 @@ def test_lobby_ui_host_click_and_client_click():
     try:
         srv_lobby.draw(surf)
         assert len(srv_lobby._color_rects) == len(SKINS)
-        # Host clica numa cor livre (2): muda na hora.
+        # Host clica numa cor que está livre (2) e troca na hora.
         _click(srv_lobby, srv_lobby._color_rects[2][0])
         assert srv_lobby.skin_idx == 2 and srv.host_skin_idx == 2
-        # Cliente ocupa a cor 3; host clica nela: recusado, mantém 2.
+        # Cliente está com a 3; host clica nela, leva não e fica com a 2.
         cli = LanClient()
         try:
             assert cli.connect("127.0.0.1", name="Cliente", skin_idx=3, port=50555)[0]
@@ -163,7 +163,7 @@ def test_lobby_ui_host_click_and_client_click():
             _click(srv_lobby, srv_lobby._color_rects[3][0])
             assert srv_lobby.skin_idx == 2 and srv.host_skin_idx == 2
             assert srv_lobby.error_msg, "esperava erro de cor em uso"
-            # Cliente (outro lobby) clica numa cor livre: host confirma via rede.
+            # No outro lobby, o cliente clica numa cor livre e espera o host confirmar pela rede.
             cli_lobby = LanLobbyScreen(Assets())
             cli_lobby.client = cli
             cli_lobby.mode = "client_wait"
@@ -175,7 +175,7 @@ def test_lobby_ui_host_click_and_client_click():
             cli_lobby.update(0.016)
             assert cli_lobby.skin_idx == 4
             assert _wait(lambda: _skin_of(srv.get_players_info(), "Cliente") == 4)
-            # Cliente clica na cor do host (2): recusado localmente, sem envio.
+            # Cliente clica na cor do host (2): barrado ali mesmo, nem manda pedido.
             cli_lobby.draw(surf)
             _click(cli_lobby, cli_lobby._color_rects[2][0])
             time.sleep(0.2)
@@ -207,8 +207,8 @@ def test_match_start_entities_use_chosen_colors():
                 assert remote and tuple(remote[0].color) == SKINS[5]["primary"]
                 assert tuple(client.player.color) == SKINS[5]["primary"]
                 assert tuple(host.player.color) == SKINS[2]["primary"]
-                # Bots: 6 (8 slots - 2 humanos), nenhum com cor de humano,
-                # e sem repetir cor entre si.
+                # São 6 bots (8 vagas menos 2 humanos), nenhum usando cor de humano,
+                # e também nenhum repetindo a cor do outro bot.
                 bots = [e for e in host.entities if e.kind == "bot"]
                 assert len(bots) == 6, len(bots)
                 bot_colors = {tuple(b.color) for b in bots}
@@ -234,7 +234,7 @@ def test_full_room_unique_colors():
             clients.append(cli)
         assert _wait(lambda: len(srv.get_players_info()) == 8, timeout=5.0), srv.get_players_info()
         skins = [p["skin_idx"] for p in srv.get_players_info()]
-        assert sorted(skins) == list(range(8)), skins  # 8 humanos, 8 cores únicas
+        assert sorted(skins) == list(range(8)), skins  # 8 humanos na sala, cada um com uma cor diferente
         assert sorted(c.skin_idx for c in clients) == list(range(1, 8))
     finally:
         for cli in clients:
@@ -243,8 +243,8 @@ def test_full_room_unique_colors():
 
 
 def test_init_lan_players_dedupes_duplicate_skins():
-    """Sala vinda de servidor antigo com cores duplicadas: o jogo desempata
-    na criação das entidades, sem duplicar cor nem crashar."""
+    """Sala de servidor antigo pode vir com cor repetida: na hora de criar
+    as entidades o jogo desempata, sem repetir cor e sem quebrar."""
     from src.core.game import GameSession
 
     class _FakeServer:

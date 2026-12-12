@@ -1,18 +1,18 @@
 """
-sprite_manager.py — TerritórIO: Edição Brasil
-----------------------------------------------
-Responsabilidade:
-    Carregamento, cache e disponibilização centralizada de todos os sprites.
-    Lê configurações do arquivo JSON externo (assets/data/sprites.json).
-    Aplica escala, opacidade e redimensionamento.
-    Retorna fallback seguro quando um arquivo não existe — nunca encerra o jogo.
-    Suporta animações por spritesheet horizontal.
+sprite_manager.py — TerritórIO: Edição Brasil (sprites)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+O que este arquivo faz:
+    carrega, cacheia e entrega todos os sprites num lugar só.
+    Lê a configuração do JSON externo (assets/data/sprites.json).
+    Cuida de escala, opacidade e redimensionamento.
+    Se um arquivo não existir, devolve fallback seguro — nunca derruba o jogo.
+    Também aguenta animação por spritesheet horizontal.
 
-Não contém lógica de jogo, colisão ou comportamento de entidades.
+Lógica de jogo, colisão e comportamento de entidade não entram aqui.
 
-Uso básico:
+Uso rapidinho:
     from src.systems.sprite_manager import sprite_manager
-    surf = sprite_manager.get("powerup.speed")          # 32x32 PNG
+    surf = sprite_manager.get("powerup.speed")          # PNG 32x32
     surf = sprite_manager.get_scaled("player.default", 24, 24)
 """
 
@@ -28,33 +28,33 @@ import pygame
 
 logger = logging.getLogger(__name__)
 
-# Raiz do projeto (três níveis acima de src/systems/)
+# Raiz do projeto (três pastas acima de src/systems/)
 _ROOT = Path(__file__).resolve().parent.parent.parent
 
-# Arquivo de configuração externo
+# JSON de configuração externo
 _JSON_CONFIG = _ROOT / "assets" / "data" / "sprites.json"
 
-# Fallback interno (usado quando JSON não carrega)
+# Fallback interno (entra quando o JSON não carrega)
 from src.config.sprite_config import SPRITE_CONFIG as _FALLBACK_CONFIG
 
 
-#
+# ~~~
 
 
 class SpriteManager:
     """
-    Gerenciador centralizado de sprites.
+    Gerenciador central de sprites.
 
-    Carrega configurações do JSON externo (assets/data/sprites.json).
-    Mantém cache interno para evitar recarregamentos.
-    Retorna Surface de fallback para chaves não encontradas ou arquivos ausentes.
+    Lê a configuração do JSON externo (assets/data/sprites.json).
+    Guarda cache interno pra não recarregar à toa.
+    Chave não encontrada ou arquivo sumido? Devolve a Surface de fallback.
 
-    Como adicionar um sprite novo:
-        1. Coloque o arquivo PNG em assets/sprites/<categoria>/
-        2. Adicione uma entrada em assets/data/sprites.json
-        3. Use sprite_manager.get("sua.chave") em qualquer módulo
+    Pra adicionar um sprite novo:
+        1. Joga o PNG em assets/sprites/<categoria>/
+        2. Põe uma entrada em assets/data/sprites.json
+        3. Usa sprite_manager.get("sua.chave") em qualquer módulo
 
-    Nenhum outro arquivo Python precisa ser modificado.
+    Não precisa mexer em nenhum outro arquivo Python.
     """
 
     def __init__(self) -> None:
@@ -67,24 +67,24 @@ class SpriteManager:
         self._max_scaled_cache = 256
         self._gif_frames: Dict[tuple, tuple[list[pygame.Surface], list[float], list[float]]] = {}
 
-    #
-    # Carregamento de configuração
-    #
+    # ~~~
+    # Leitura da configuração
+    # ~~~
     def load_config(self) -> None:
         """
-        Lê assets/data/sprites.json e mescla com o fallback interno.
-        Chamado automaticamente na primeira chamada a get().
-        Pode ser chamado manualmente para recarregar em runtime.
+        Lê assets/data/sprites.json e mistura com o fallback interno.
+        Roda sozinho na primeira chamada a get().
+        Dá pra chamar na mão também, pra recarregar em runtime.
         """
         config: Dict[str, dict] = {}
 
-        # Tenta JSON externo
+        # Primeiro tenta o JSON externo
         if _JSON_CONFIG.is_file():
             try:
                 raw = _JSON_CONFIG.read_text(encoding="utf-8")
                 data = json.loads(raw)
                 for key, val in data.items():
-                    if key.startswith("_"):        # ignora comentários
+                    if key.startswith("_"):        # chave de comentário, ignora
                         continue
                     if isinstance(val, dict):
                         config[key] = val
@@ -97,7 +97,7 @@ class SpriteManager:
             logger.warning("SpriteManager: %s não encontrado. "
                            "Usando configuração interna.", _JSON_CONFIG)
 
-        # Mescla com fallback interno (Python dict) — JSON tem prioridade
+        # Mistura com o fallback interno (dict Python) — quem manda é o JSON
         for key, val in _FALLBACK_CONFIG.items():
             if key not in config:
                 config[key] = val
@@ -108,13 +108,13 @@ class SpriteManager:
         self._scaled_cache.clear()
         self._real_keys.clear()
 
-    #
-    # Fallback visual
-    #
+    # ~~~
+    # Fallback visual (quando falta sprite)
+    # ~~~
     def _get_fallback(self) -> pygame.Surface:
         """
-        Retorna Surface de fallback: círculo cinza semitransparente 28×28.
-        Criado uma única vez e reutilizado.
+        Surface de fallback: circulozinho cinza semitransparente 28×28.
+        Cria uma vez só e reaproveita depois.
         """
         if self._fallback is None:
             s = pygame.Surface((28, 28), pygame.SRCALPHA)
@@ -123,20 +123,20 @@ class SpriteManager:
             self._fallback = s
         return self._fallback
 
-    #
-    # Carregamento de arquivo
-    #
+    # ~~~
+    # Carregando o arquivo de imagem
+    # ~~~
     def _load_surface(self, path: str,
                       cfg: dict) -> Optional[pygame.Surface]:
         """
-        Carrega um arquivo de imagem, aplica escala e opacidade.
+        Carrega a imagem e já aplica escala e opacidade.
 
-        Parâmetros:
-            path — caminho relativo à raiz do projeto
-            cfg  — dicionário de configuração do sprite
+        Parâmetros (o que entra):
+            path — caminho a partir da raiz do projeto
+            cfg  — dict de configuração do sprite
 
-        Retorna:
-            pygame.Surface processada, ou None em caso de falha.
+        Devolve:
+            pygame.Surface pronta, ou None se der ruim.
         """
         abs_path = (_ROOT / path) if not os.path.isabs(path) else Path(path)
         if not abs_path.is_file():
@@ -145,20 +145,20 @@ class SpriteManager:
 
         try:
             img = pygame.image.load(str(abs_path))
-            # GIFs/PNGs paletizados (8 bits) quebram smoothscale no
-            # get_scaled(): converte para 32 bits sem depender de display.
+            # GIF/PNG paletizado (8 bits) quebra o smoothscale no
+            # get_scaled(): converte pra 32 bits sem depender de display.
             if img.get_bytesize() == 1:
                 conv = pygame.Surface(img.get_size(), pygame.SRCALPHA, 32)
                 conv.blit(img, (0, 0))
                 img = conv
-            # Converter superfície para o formato do display quando houver display ativo
+            # Passa a superfície pro formato do display, se tiver display ativo
             if pygame.display.get_surface() is not None:
                 if img.get_alpha() is not None or img.get_flags() & pygame.SRCALPHA:
                     img = img.convert_alpha()
                 else:
                     img = img.convert()
 
-            # Redimensionamento
+            # Redimensiona pro tamanho alvo
             w, h    = img.get_size()
             scale   = float(cfg.get("scale", 1.0))
             tgt_w   = int(cfg["width"])  if cfg.get("width")  else int(w * scale)
@@ -166,7 +166,7 @@ class SpriteManager:
             if tgt_w > 0 and tgt_h > 0 and (tgt_w, tgt_h) != (w, h):
                 img = pygame.transform.smoothscale(img, (tgt_w, tgt_h))
 
-            # Opacidade global
+            # Opacidade geral do sprite
             opacity = int(cfg.get("opacity", 255))
             if opacity < 255:
                 img.set_alpha(opacity)
@@ -177,27 +177,27 @@ class SpriteManager:
             logger.warning("SpriteManager: erro ao carregar %s — %s", path, exc)
             return None
 
-    #
-    # API pública principal
-    #
+    # ~~~
+    # API pública (o que o resto do jogo usa)
+    # ~~~
     def is_real(self, key: str) -> bool:
-        """Retorna True se o sprite foi carregado de um asset real (não fallback)."""
+        """True se o sprite veio de asset de verdade (não é o fallback)."""
         if key not in self._cache:
             self.get(key)
         return key in self._real_keys
 
     def get(self, key: str) -> pygame.Surface:
         """
-        Retorna o sprite correspondente à chave.
+        Pega o sprite da chave pedida.
 
-        Carrega e armazena em cache na primeira chamada.
-        Retorna fallback cinza se o arquivo não existir ou não puder ser lido.
+        Na primeira chamada carrega e guarda em cache.
+        Arquivo sumido ou ilegível? Volta o fallback cinza.
 
-        Parâmetros:
-            key — identificador do sprite (ex.: "powerup.speed")
+        Parâmetros (o que entra):
+            key — id do sprite (ex.: "powerup.speed")
 
-        Retorna:
-            pygame.Surface pronta para blit.
+        Devolve:
+            pygame.Surface prontinha pra blit.
         """
         if not self._config_loaded:
             self.load_config()
@@ -224,9 +224,9 @@ class SpriteManager:
 
     def get_scaled(self, key: str, width: int, height: int) -> pygame.Surface:
         """
-        Retorna o sprite redimensionado para as dimensões informadas.
+        Sprite já redimensionado pras dimensões pedidas.
 
-        Usa cache limitado por dimensão para evitar rescaling repetido e vazamento.
+        Cache limitado por dimensão, pra não ficar rescalando nem vazando.
         """
         w = max(1, int(width))
         h = max(1, int(height))
@@ -241,7 +241,7 @@ class SpriteManager:
         else:
             scaled = pygame.transform.smoothscale(base, (w, h))
         if len(self._scaled_cache) >= self._max_scaled_cache:
-            # Remove a entrada mais antiga (ordem de inserção em dict Python 3.7+)
+            # Tira a entrada mais velha (dict guarda ordem de inserção, Python 3.7+)
             oldest = next(iter(self._scaled_cache))
             del self._scaled_cache[oldest]
         self._scaled_cache[cache_key] = scaled
@@ -249,7 +249,7 @@ class SpriteManager:
 
     def get_tinted(self, key: str, tint: tuple[int, int, int],
                    width: int, height: int) -> pygame.Surface:
-        """Retorna versão redimensionada e tingida (cacheada) de um sprite UI."""
+        """Versão redimensionada e tingida (em cache) de um sprite de UI."""
         w = max(1, int(width))
         h = max(1, int(height))
         cache_key = (key, w, h, tint)
@@ -266,7 +266,7 @@ class SpriteManager:
 
     def get_tinted_rotated(self, key: str, tint: tuple[int, int, int],
                            width: int, height: int, angle_deg: int) -> pygame.Surface:
-        """Retorna sprite redimensionado, tingido e rotacionado (0, 90, 180, -90) em cache."""
+        """Sprite redimensionado, tingido e rotacionado (0, 90, 180, -90), em cache."""
         w = max(1, int(width))
         h = max(1, int(height))
         ang = int(angle_deg) % 360
@@ -287,7 +287,7 @@ class SpriteManager:
         self._gif_frames.clear()
 
     def get_animated(self, key: str, w: int, h: int, dt: float = 0.016) -> pygame.Surface:
-        """Retorna o frame atual de um GIF animado (via Pillow) ou fallback para get_scaled()."""
+        """Frame atual do GIF animado (via Pillow); se não rolar, cai pro get_scaled()."""
         if not self._config_loaded:
             self.load_config()
         cfg = self._config.get(key)
@@ -320,7 +320,7 @@ class SpriteManager:
                     logger.warning("SpriteManager: falha ao carregar GIF animado %s — %s", path, exc)
             if not frames:
                 return self.get_scaled(key, w, h)
-            entry = (frames, durations, [0.0, 0])  # [elapsed, index]
+            entry = (frames, durations, [0.0, 0])  # [tempo acumulado, índice]
             self._gif_frames[cache_key] = entry
 
         frames, durations, state = entry
@@ -333,7 +333,7 @@ class SpriteManager:
         return frames[idx]
 
     def list_sprites(self, category: Optional[str] = None) -> List[str]:
-        """Lista chaves configuradas em sprites.json, opcionalmente filtradas por categoria."""
+        """Chaves do sprites.json, filtrando por categoria se pedir."""
         if not self._config_loaded:
             self.load_config()
         keys = [
@@ -343,7 +343,7 @@ class SpriteManager:
         return sorted(keys)
 
     def validate_assets(self) -> Dict[str, bool]:
-        """Valida se os caminhos configurados em sprites.json existem no disco."""
+        """Confere se os caminhos do sprites.json existem mesmo no disco."""
         if not self._config_loaded:
             self.load_config()
         report: Dict[str, bool] = {}
@@ -360,8 +360,8 @@ class SpriteManager:
 
     def preload(self, keys: Optional[List[str]] = None) -> None:
         """
-        Pré-carrega sprites em cache. Se keys for None, carrega todos
-        os sprites que possuem 'path' definido em sprites.json.
+        Pré-carrega sprites no cache. Com keys=None, carrega todos
+        os que tiverem 'path' definido no sprites.json.
         """
         if not self._config_loaded:
             self.load_config()

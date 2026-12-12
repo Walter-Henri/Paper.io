@@ -1,8 +1,8 @@
-# Responsabilidade:
-# Carregar e reproduzir efeitos sonoros do jogo.
-# Carrega sons (CC0) de disco e gera SFX procedurais via numpy.
-# Expõe interface simples: play(nome), toggle(), set_volume(v).
-# Não contém lógica de jogo, renderização ou comportamento de entidades.
+# Pra que serve este arquivo:
+# Cuida de carregar e tocar os efeitos sonoros do jogo.
+# Pega os sons (CC0) do disco e ainda gera uns SFX na hora, via numpy.
+# Pra quem usa, é simples: play(nome), toggle() e set_volume(v).
+# Regra de jogo, desenho na tela e comportamento de entidade ficam fora daqui.
 
 from __future__ import annotations
 import logging
@@ -64,7 +64,7 @@ class AudioManager:
         self._load()
 
     def _load(self) -> None:
-        # Todos os arquivos de áudio reais do pacote (CC0)
+        # Primeiro os arquivos de áudio de verdade do pacote (CC0)
         file_sounds = {
             "click":   "click-a.ogg",
             "click2":  "click-b.ogg",
@@ -85,7 +85,7 @@ class AudioManager:
             else:
                 logger.warning("AudioManager: arquivo de áudio não encontrado: %s", path)
 
-        # SFX procedurais para eventos de gameplay
+        # Agora os SFX gerados na hora, pros eventos da partida
         try:
             procedural = {
                 "claim":      _tone(520, 0.11, 0.32),
@@ -105,7 +105,7 @@ class AudioManager:
         except (pygame.error, ValueError) as exc:
             logger.warning("AudioManager: falha ao gerar SFX procedurais — %s", exc)
 
-        # Verifica trilha de música de fundo (caso exista no diretório de áudio)
+        # Por fim, vê se tem música de fundo na pasta de áudio (se tiver)
         music_path = self._find_music_file()
         if music_path:
             self.load_music(music_path)

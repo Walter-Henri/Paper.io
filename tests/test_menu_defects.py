@@ -11,14 +11,14 @@ from src.ui.ui_theme import draw_button
 
 def _menu():
     theme_manager.set_interface_theme("padrao")
-    # sempre 1280x720: outros testes deixam o display em (1,1) (sprite_manager)
+    # força 1280x720 sempre: outro teste (sprite_manager) deixa o display em (1,1)
     return MainMenu(Assets()), pygame.display.set_mode((1280, 720))
 
 def test_menu_labels_fit_inside_buttons():
     menu, surf = _menu()
     menu.draw(surf)
     assert menu._btn_rects, "menu padrao nao desenhou botoes"
-    # o rótulo desenhado é o do cache (fit_text): deve caber no botão
+    # o texto que vai pra tela é o do cache (fit_text), e ele tem que caber no botão
     for rect, label in zip(menu._btn_rects, menu._options):
         fitted = [v for (k, v) in menu._label_cache.items() if k[0] == label]
         assert fitted, f"sem rotulo cacheado p/ {label!r}"
@@ -27,10 +27,10 @@ def test_menu_labels_fit_inside_buttons():
 
 def test_no_stray_draw_skin_text_top_left():
     menu, surf = _menu()
-    # retângulo válido no canto inferior direito (antes: (0,0,0,0))
+    # retângulo de verdade no canto inferior direito (antes vinha (0,0,0,0))
     assert menu._draw_btn_rect.width > 0 and menu._draw_btn_rect.x > 1000
     assert menu._draw_btn_rect.y > 600
-    # draw_button com rect vazio não desenha nada
+    # rect vazio no draw_button não pode desenhar nada
     s = pygame.Surface((1280, 720))
     s.fill((0, 0, 0))
     draw_button(s, pygame.Rect(0, 0, 0, 0), "Desenhar Skin", Assets().font("small"), (34, 68, 128), (245, 200, 75))
@@ -40,10 +40,10 @@ def test_title_subtitle_do_not_overlap():
     menu, surf = _menu()
     menu.show_settings = True
     menu.draw(surf)
-    # subtítulo (small, ~18px) começa em card.y+88; título (56px) termina ~y+76
-    # botões começam em y+128 — sem sobreposição com o subtítulo
+    # subtítulo (small, ~18px) começa em card.y+88; o título (56px) acaba por volta de y+76
+    # botões só começam em y+128, longe do subtítulo, sem encavalar
     first = menu._settings_btn_rects["interface"]
-    assert first.y >= 128 + 140  # card.y (~140) + 128
+    assert first.y >= 128 + 140  # card.y fica por volta de 140, mais os 128
     menu.show_settings = False
     menu.show_interface_settings = True
     menu.draw(surf)
@@ -54,4 +54,4 @@ def test_gameover_title_subtitle_do_not_overlap():
     scr = GameOverScreen(Assets())
     scr.set_stats(10.0, 1, won=False, level=1, state_name="Distrito Federal", reason="Sua trilha foi cortada.")
     surf = pygame.Surface((1280, 720))
-    scr.draw(surf)  # sem exceção e sem texto cortado no topo
+    scr.draw(surf)  # não pode dar exceção nem cortar texto no topo

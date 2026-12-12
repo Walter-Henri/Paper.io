@@ -32,22 +32,22 @@ from src.core.brazil_maps   import STATE_ORDER, state_arena_polygon
 
 class _ClaimTask:
     """
-    Tarefa de conquista executada em thread separada.
+    É o claim rodando numa thread à parte, pra não travar o frame.
 
-    O claim_polygon pode levar 4–37ms para áreas grandes — o suficiente
-    para causar hitch visível a 60 FPS (frame budget = 16.7ms).
+    Numa área grande o claim_polygon leva de 4 a 37ms, e isso já
+    aparece como engasgo a 60 FPS (o orçamento do frame é 16.7ms).
 
-    Estratégia de threading segura:
-    · A thread de claim trabalha sobre uma CÓPIA dos dados relevantes
-      (trail_points, owner_id), mas escreve DIRETO no grid e em _counts
-      via claim_polygon — nao so via set_owner_cell.
-    · REGRA: a thread principal faz join do claim pendente ANTES de
-      qualquer escrita no grid no mesmo frame (respawn no loop de
-      entidades; colisoes/eliminacoes; bombas de power-up; placar) e
-      antes de ler o grid no draw. Sem isso, bomba e claim concorrentes
-      sobrescreviam a mesma celula e _counts ficava a deriva.
-    · Nunca há dois claims simultâneos: um novo claim só é iniciado após
-      o anterior ter sido concluído (_join_pending_claim).
+    Pra thread não virar bagunça, o esquema é este:
+    · ela pega uma CÓPIA do que interessa (trail_points, owner_id),
+      mas escreve DIRETO no grid e no _counts pelo claim_polygon,
+      não é só pelo set_owner_cell.
+    · REGRA de ouro: a thread principal dá join no claim pendente
+      ANTES de escrever qualquer coisa no grid no mesmo frame
+      (respawn no loop das entidades; colisões/eliminações; bombas
+      de power-up; placar) e antes de ler o grid no draw. Sem isso
+      bomba e claim mexiam na mesma célula e o _counts ia à deriva.
+    · Dois claims juntos, nunca: o próximo só começa depois que o
+      anterior fecha (_join_pending_claim).
     """
     __slots__ = ("thread", "done", "result")
 
@@ -57,7 +57,7 @@ class _ClaimTask:
         self.result = 0
 
     def start(self, world: "World", points, owner_id: int) -> None:
-        """Inicia o claim em background. Pressupõe que done=True."""
+        """Dispara o claim em background. Assume que done=True."""
         self.done   = False
         self.result = 0
 
@@ -69,7 +69,7 @@ class _ClaimTask:
         self.thread.start()
 
     def join(self) -> int:
-        """Aguarda a conclusão e retorna as células reclamadas."""
+        """Espera terminar e devolve quantas células foram pegas."""
         if self.thread and not self.done:
             self.thread.join()
         return self.result
@@ -77,8 +77,8 @@ class _ClaimTask:
 
 class GameSession:
     """
-    Encapsula uma única partida: criação, update e draw.
-    Instanciada pela máquina de estados em main.py ao entrar no estado PLAYING.
+    Uma partida inteira mora aqui: nasce, atualiza e desenha.
+    Quem cria é a máquina de estados do main.py, ao entrar em PLAYING.
     """
 
     def __init__(self, skin: dict, level: int, audio=None, lan_server=None, lan_client=None,
@@ -90,7 +90,7 @@ class GameSession:
         self.lan_server = lan_server
         self.lan_client = lan_client
         self.is_lan = lan_server is not None or lan_client is not None
-        # Formato FFA: total_slots = humanos + bots. Solo ignora formato.
+        # No FFA, total_slots = humanos + bots. No solo o formato nem importa.
         self.match_format = match_format if match_format in MATCH_FORMATS else DEFAULT_MATCH_FORMAT
         self.total_slots = int(MATCH_FORMATS[self.match_format]["total"])
         self.bots_enabled = bool(bots_enabled)
@@ -102,7 +102,7 @@ class GameSession:
         self._lan_last_dir: Tuple[float, float] = (1.0, 0.0)
         self._lan_players: Dict[int, Player] = {}
         self._lan_seq: int = 0
-        self._lan_last_applied_seq: int = -1  # ultimo seq aplicado no cliente
+        self._lan_last_applied_seq: int = -1  # último seq que o cliente já aplicou
         self._lan_last_resync_ts: float = 0.0
         self._lan_last_ents: Dict[int, tuple] = {}
         self._lan_last_pus: Optional[list] = None
@@ -111,12 +111,12 @@ class GameSession:
         self._lan_last_notifs: Optional[tuple] = None
         self._winner_id: Optional[int] = None
         self._in_finish_broadcast: bool = False
-        self._lan_last_fx: set = set()  # fx do jogador local já vistos (contagem de coleta)
+        self._lan_last_fx: set = set()  # fx do jogador local que já foram vistos (pra contar coleta)
         level = max(1, min(int(level), len(STATE_ORDER)))
         idx        = (level - 1) % len(STATE_ORDER)
         self.state_name = STATE_ORDER[idx]
 
-        # Sistemas
+        # Os sistemas da partida
         self.world     = World()
         self.world.apply_arena_polygon(state_arena_polygon(self.state_name))
         self.particles = ParticleSystem()
@@ -125,13 +125,13 @@ class GameSession:
         if lan_client is None:
             self.pu_manager.seed_initial_items(self.world)
 
-        # Claim assíncrono (v1.3.16)
+        # Claim assíncrono, entrou na v1.3.16
         self._claim_task = _ClaimTask()
-        self._claim_pending_entity = None   # entidade aguardando o resultado
-        self._claim_pos_snapshot = None     # posicoes no inicio do claim async
-        self._pending_capture_killer = None  # kill de captura adiado do draw
+        self._claim_pending_entity = None   # quem está esperando o resultado do claim
+        self._claim_pos_snapshot = None     # onde todo mundo estava quando o claim async começou
+        self._pending_capture_killer = None  # kill de captura que o draw deixou pro update
 
-        # Entidades
+        # As entidades
         Entity._next_id = 1
         self.entities:  List[Entity] = []
         self.player:    Player       = self._spawn_player()
@@ -139,10 +139,10 @@ class GameSession:
         if self.lan_server is not None or self.lan_client is not None:
             self._init_lan_players()
 
-        # Mapa de cores (entity.id → color) para renderização do território
+        # Cor de cada um (entity.id → color), pra pintar o território
         self._color_map: dict = {e.id: e.color for e in self.entities}
 
-        # Cache de renderização de mundo (32-bit alinhado via surfarray, zero loop por célula)
+        # Cache do mundo renderizado (32-bit alinhado via surfarray, sem loop por célula)
         self._world_overlay: Optional[pygame.Surface] = None
         self._eagle_surf: Optional[pygame.Surface] = None
         self._view_bufs: Dict[Tuple[str, int, int], pygame.Surface] = {}
@@ -150,10 +150,10 @@ class GameSession:
         self._shield_snd_cd: float = 0.0
         self._init_render_caches()
 
-        # Câmera imediata no jogador
+        # Câmera já nasce colada no jogador
         self.camera.follow(self.player.x, self.player.y, lerp=1.0)
 
-        # Estado interno
+        # Estado interno da partida
         self.finished  = False
         self.won       = False
         self.notifications: List[dict] = []
@@ -164,8 +164,8 @@ class GameSession:
             self.audio.play(name)
 
     def cleanup(self, keep_lan: bool = False) -> None:
-        """Libera recursos da partida. keep_lan=True (revanche/gameover LAN)
-        preserva servidor/cliente vivos; False fecha tudo (menu/sair)."""
+        """Solta o que a partida segurou. keep_lan=True (revanche/gameover
+        no LAN) mantém servidor/cliente de pé; False fecha tudo (menu/sair)."""
         self._join_pending_claim()
         self._claim_pending_entity = None
         self.particles.clear()
@@ -195,9 +195,9 @@ class GameSession:
         eg = pygame.Surface((cols, rows))
         self._eagle_surf = eg.convert() if has_disp else eg
 
-        # Paleta packed uint32 para blit_array (sem alpha = 0x00000000 transparente)
+        # Paleta em uint32 empacotado pro blit_array (sem alpha = 0x00000000, transparente)
         self._overlay_pal = np.zeros(max_id + 2, dtype=np.uint32)
-        self._overlay_pal[0] = 0  # transparente (exibe fundo + grade)
+        self._overlay_pal[0] = 0  # transparente: aparece o fundo + a grade
         self._eagle_pal = np.zeros(max_id + 2, dtype=np.uint32)
         self._eagle_pal[0] = np.uint32(self._eagle_surf.map_rgb(BG_COLOR) & 0xFFFFFFFF)
 
@@ -211,13 +211,13 @@ class GameSession:
                 ec = (max(0, col[0] - 30), max(0, col[1] - 30), max(0, col[2] - 30))
                 self._eagle_pal[eid] = np.uint32(self._eagle_surf.map_rgb(ec) & 0xFFFFFFFF)
 
-        # Superfícies novas nascem em branco: repintura completa obrigatória.
-        # Em LAN esta função roda 2x no __init__ (_trim_or_fill_bots dentro
-        # de _init_lan_players e depois o próprio __init__); a 1ª consumia
-        # o dirty bbox cheio e a 2ª sincronizava nada — overlay vazio e a
-        # área inicial de spawn invisível no anfitrião (no cliente o 1º
-        # snapshot repintava via apply_grid_patch). Só dirty de render:
-        # não tocar _net_dirty_bbox (diff de rede do host).
+        # Surface nova nasce em branco, então tem que repintar tudo.
+        # No LAN isso aqui roda 2x no __init__ (_trim_or_fill_bots dentro do
+        # _init_lan_players e depois o próprio __init__); a 1ª vez consumia
+        # o dirty bbox cheio e a 2ª não sincronizava nada — overlay vazio e a
+        # área inicial de spawn invisível pro anfitrião (no cliente o 1º
+        # snapshot repintava via apply_grid_patch). Só dirty de render, tá:
+        # não mexer no _net_dirty_bbox, que é o diff de rede do host.
         self.world._dirty_bbox = (0, 0, cols - 1, rows - 1)
         self._sync_render_caches()
 
@@ -246,7 +246,7 @@ class GameSession:
             sub_eg = self._eagle_surf.subsurface((x0, y0, x1 - x0 + 1, y1 - y0 + 1))
             pygame.surfarray.blit_array(sub_eg, eg_arr.T)
 
-    # Inicialização
+    # Montando a partida
     def _spawn_player(self) -> Player:
         px, py = self.world.playable_spawn()
         p = Player(px, py, self.skin)
@@ -255,9 +255,9 @@ class GameSession:
         return p
 
     def _find_spawn_point(self, min_dist: float = 400.0) -> Tuple[float, float]:
-        """Ponto jogável afastado de TODAS as entidades (não só do jogador).
-        Antes: bots só checavam distância do jogador — bots nasciam uns sobre
-        os outros. Retorna o melhor candidato mesmo sem atingir min_dist."""
+        """Um ponto jogável longe de TODAS as entidades, não só do jogador.
+        Antes o bot só olhava a distância pro jogador e acabava nascendo
+        em cima de outro bot. Devolve o melhor que achou, mesmo abaixo de min_dist."""
         best, best_d = self.world.playable_spawn(), -1.0
         for _ in range(300):
             tx, ty = self.world.random_playable_point(random, margin=70)
@@ -269,11 +269,11 @@ class GameSession:
         return best
 
     def _lan_human_skin_ids(self) -> set:
-        """Ids de skin já usados por humanos LAN (host + clientes).
+        """Skins que os humanos do LAN já pegaram (host + clientes).
 
-        Usado p/ bots nunca nascerem com a cor de um humano. Antes do
-        _init_lan_players (bots do __init__) lê a sala; depois, os
-        jogadores já registrados."""
+        Serve pra bot nunca nascer com a cor de um humano. Antes do
+        _init_lan_players (bots criados no __init__) lê a sala; depois,
+        olha os jogadores já registrados."""
         ids = set()
         infos = []
         try:
@@ -300,19 +300,19 @@ class GameSession:
             return max(0, int(self._num_bots_override))
         if not self.is_lan:
             return NUM_BOTS
-        # Em LAN os jogadores ainda não foram registrados aqui (ordem de
-        # __init__: _spawn_bots antes de _init_lan_players); o nº exato é
-        # ajustado em _init_lan_players via _trim_or_fill_bots().
+        # Aqui no LAN os jogadores ainda nem foram registrados (ordem do
+        # __init__: _spawn_bots vem antes do _init_lan_players); o número exato
+        # quem acerta é o _init_lan_players, via _trim_or_fill_bots().
         return max(0, self.total_slots - 1) if self.bots_enabled else 0
 
     def _spawn_bots(self, count: Optional[int] = None) -> List[Bot]:
         n = self._bot_count() if count is None else max(0, int(count))
         bots       = []
-        # Em LAN, evita também as cores dos humanos remotos (antes só a do
-        # jogador local era evitada — bot podia nascer com a cor de um remoto).
-        # E evita as cores dos bots já existentes: o preenchimento
-        # incremental (_trim_or_fill_bots) chamava _spawn_bots do zero e um
-        # bot novo podia repetir a cor de um bot anterior.
+        # No LAN foge também das cores dos humanos remotos (antes só fugia da
+        # do jogador local — bot podia nascer com a mesma cor de um remoto).
+        # E foge das cores dos bots que já existem: o preenchimento aos poucos
+        # (_trim_or_fill_bots) chamava o _spawn_bots do zero e o bot novo
+        # podia repetir a cor de um bot que já estava na partida.
         _by_primary = {s["primary"]: s["id"] for s in SKINS}
         used_skins = (
             {self.skin["id"]}
@@ -336,9 +336,9 @@ class GameSession:
         return bots
 
     def _trim_or_fill_bots(self) -> None:
-        """Ajusta bots ao formato após conhecer os humanos conectados.
-        PvP: 0 bots. Com bots: preenche slots vazios até total_slots.
-        FFA em todos os casos — bots são inimigos de todos, como humanos."""
+        """Acerta a quantidade de bots depois de saber quem conectou.
+        PvP: 0 bots. Com bots: completa os slots vazios até total_slots.
+        FFA sempre — bot é inimigo de todo mundo, igualzinho a humano."""
         if not self.is_lan:
             return
         humans = max(1, len(self._lan_players))
@@ -354,23 +354,23 @@ class GameSession:
         self._color_map = {e.id: e.color for e in self.entities}
         self._init_render_caches()
 
-    # ------------------------------------------------------------------ #
-    #  Claim assíncrono                                               #
-    # ------------------------------------------------------------------ #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~
+    #  Claim assíncrono                                                  ~
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~
 
     def _join_pending_claim(self, allow_combat: bool = True) -> None:
         """
-        Aguarda o claim em background e aplica o resultado na entidade.
-        Deve ser chamado no início de update(), ANTES de qualquer leitura
-        do grid — garante consistência de dados entre frames.
-        Com allow_combat=False (chamado pelo draw, inclusive pausado), o
-        kill de captura e adiado: morte/fim de partida nunca disparam
-        dentro do draw nem com o jogo pausado — o update seguinte aplica.
-        O sinal de "ha claim a coletar" e _claim_pending_entity, nao
-        task.done: um claim rapido terminava antes do join e o teste
-        antigo (done) descartava o resultado — sem credito de celulas,
-        sem particulas/som e sem kill de captura, e last_claimed_cells
-        ficava obsoleto para o proximo claim sincrono.
+        Espera o claim em background e credita o resultado na entidade.
+        Tem que ser chamado logo no começo do update(), ANTES de ler
+        o grid, senão um frame enxerga o grid pela metade.
+        Com allow_combat=False (quem chama é o draw, até pausado), o
+        kill de captura espera: morte e fim de partida não podem sair
+        de dentro do draw nem com o jogo pausado — o próximo update resolve.
+        Quem diz "tem claim pra coletar" é o _claim_pending_entity, não o
+        task.done: claim rápido terminava antes do join e o teste antigo
+        (done) jogava o resultado fora — nada de crédito de células,
+        partículas/som nem kill de captura, e o last_claimed_cells
+        ficava velho pro próximo claim síncrono.
         """
         e = self._claim_pending_entity
         if e is None:
@@ -393,23 +393,23 @@ class GameSession:
 
     def _async_claim(self, e, trail_points) -> None:
         """
-        Inicia o claim em background se não houver um em andamento.
-        Caso já haja um em andamento, aguarda (nunca dois simultâneos).
+        Começa o claim em background se não tiver outro rodando.
+        Se já tiver um no meio, espera ele acabar (dois juntos, jamais).
         """
         if self._claim_pending_entity is not None:
             self._join_pending_claim()
         e._claim_trail_snapshot = list(trail_points)
         e.just_claimed = False
         self._claim_pending_entity = e
-        # Posicoes no inicio do claim: o kill de captura usa elas, nao as
-        # posicoes 1 frame depois — igual ao caminho sincrono, onde claim
-        # e kill usam o mesmo instante.
+        # Posições do começo do claim: o kill de captura usa essas, não as de
+        # 1 frame depois — igual ao caminho síncrono, onde claim e kill
+        # enxergam o mesmo instante.
         self._claim_pos_snapshot = {e2.id: (e2.x, e2.y) for e2 in self.entities}
         self._claim_task.start(self.world, trail_points, e.id)
 
-    # ------------------------------------------------------------------ #
-    #  Update                                                             #
-    # ------------------------------------------------------------------ #
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~
+    #  Update                                                            ~
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~
 
     def update(self, dt: float, keys) -> None:
         if self.finished:
@@ -418,10 +418,10 @@ class GameSession:
             self._lan_client_step(dt, keys)
             return
 
-        # Finaliza claim assíncrono do frame anterior (v1.3.16)
-        # Deve ser o PRIMEIRO passo do update — garante grid consistente
+        # Fecha o claim assíncrono do frame passado (v1.3.16).
+        # Tem que ser o PRIMEIRO passo do update, pro grid ficar consistente.
         self._join_pending_claim()
-        # Kill de captura adiado pelo draw: aplica aqui, nunca no draw.
+        # Kill de captura que o draw adiou: resolve aqui, nunca no draw.
         if self._pending_capture_killer is not None:
             _pk = self._pending_capture_killer
             self._pending_capture_killer = None
@@ -429,7 +429,7 @@ class GameSession:
             if self.finished:
                 return
 
-        # Input do jogador + modificadores ativos de power-up
+        # Teclado do jogador + os modificadores de power-up que estão ativos
         self.player.handle_input(keys)
         self.player.speed = PLAYER_SPEED * self.pu_manager.speed_multiplier
         self.player.size_multiplier = self.pu_manager.size_multiplier
@@ -438,8 +438,8 @@ class GameSession:
         if self._shield_snd_cd > 0.0:
             self._shield_snd_cd = max(0.0, self._shield_snd_cd - dt)
 
-        # Atualiza todas as entidades
-        pu_items = self.pu_manager.items  # lista de itens disponíveis para os bots
+        # Passa por todas as entidades
+        pu_items = self.pu_manager.items  # itens no chão que os bots podem pegar
         for e in self.entities:
             if not e.alive:
                 if getattr(e, "permanent_out", False):
@@ -447,8 +447,8 @@ class GameSession:
                 if e.death_timer > 0:
                     e.death_timer -= dt
                 else:
-                    # Respawn semeia territorio: join antes, senao a
-                    # thread de claim e a semente escrevem juntas no grid.
+                    # Respawn semeia território: join antes, senão a
+                    # thread do claim e a semente escrevem juntas no grid.
                     self._join_pending_claim()
                     self._respawn(e)
                     if self.finished:
@@ -458,23 +458,23 @@ class GameSession:
                 e.update_ai(dt, self.world, self.entities, powerup_items=pu_items)
             e.update_visual(dt)
 
-            # Calcula velocidade efetiva:
-            # - Deslizando pela barreira (slide_sign != 0): 1.5× a velocidade base
-            # - Livre: velocidade base normal
+            # Velocidade de verdade neste frame:
+            # - deslizando na barreira (slide_sign != 0): 1.5× a velocidade base
+            # - solto: velocidade base, sem firula
             if e.slide_sign != 0:
                 eff_speed = e.speed * WALL_SLIDE_SPEED_MULT
             else:
                 eff_speed = e.speed
 
-            # Movimento — resolve_motion garante que a posição final
-            # seja sempre válida (dentro dos limites do mapa).
+            # Movimento — quem garante que a posição final é válida (dentro dos
+            # limites do mapa) é o resolve_motion.
             e.x, e.y, e.slide_sign = self.world.resolve_motion(
                 e.x, e.y,
                 e.direction[0] * eff_speed,
                 e.direction[1] * eff_speed,
                 dt, e.radius, e.slide_sign,
             )
-            # update_trail_and_claim retorna claimed via callback assíncrono
+            # o update_trail_and_claim devolve o claimed pelo callback assíncrono
             claimed = self._update_trail_async(e)
             if claimed > 0 and e.just_claimed:
                 trail_pts = getattr(e, "_last_claim_pts", None) or [(e.x, e.y)]
@@ -488,12 +488,12 @@ class GameSession:
                 if self.finished:
                     return
 
-        # O claim da ultima entidade do loop pode ainda estar rodando:
-        # join antes de colisoes (transferencia de territorio), bombas e
-        # placar escreverem/lerem o grid neste frame.
+        # O claim da última entidade do loop pode ainda estar rodando:
+        # join antes de colisões (transferência de território), bombas e
+        # placar irem escrever/ler o grid neste frame.
         self._join_pending_claim()
 
-        # Colisões
+        # Hora de checar as colisões
         shield_blocks: List[Entity] = []
         kills = check_collisions(
             self.entities,
@@ -508,8 +508,8 @@ class GameSession:
         for killer, victim in kills:
             if not victim.alive:
                 continue
-            # check_collisions nunca devolve (vitima, vitima): o proprio
-            # rastro nao mata, entao todo corte aqui e trail_cut.
+            # O check_collisions nunca devolve (vítima, vítima): passar pelo
+            # próprio rastro não mata, então todo corte aqui é trail_cut.
             reason = "trail_cut"
             stolen = self._award_territory(killer, victim, kills)
             self._eliminate(victim, killer, reason)
@@ -518,8 +518,8 @@ class GameSession:
             if self.finished:
                 return
 
-        # Power-ups (jogador + bots + humanos remotos). Sem `collectors`,
-        # o remoto passava por cima do item e nada acontecia no host.
+        # Power-ups (jogador + bots + humanos remotos). Sem o `collectors`,
+        # o remoto passava por cima do item e no host não acontecia nada.
         remote_humans = [e for e in self.entities
                          if e is not self.player and e.kind == "human" and e.alive]
         on_edge = self._player_on_edge()
@@ -538,11 +538,11 @@ class GameSession:
         )
         self.pu_manager.update_bot_effects(dt, self.bots + remote_humans)
 
-        # Pontuação — a partida só acaba quando alguém pinta o estado inteiro
+        # Placar — a partida só termina quando alguém pinta o estado inteiro
         for e in self.entities:
             e.score_percent = self.world.ownership_percent(e.id)
 
-        # Partículas e notificações
+        # Atualiza partículas e notificações
         self.particles.update(dt)
         for n in self.notifications:
             n["life"] -= dt
@@ -553,16 +553,16 @@ class GameSession:
         if self.lan_server is not None:
             self._lan_host_step(dt)
 
-        # Câmera
+        # Ajuste da câmera
         if self.player.alive:
             cam_lerp = 0.08 if self.pu_manager.eagle_active else CAMERA_LERP
             self.camera.follow(self.player.x, self.player.y, lerp=cam_lerp)
 
-        # Condições de vitória (únicas, sem empate/trava):
-        # 1. Pintar >= WIN_PERCENT% da área jogável.
-        # 2. Último sobrevivente: todos os demais permanent_out (humanos+bots).
-        # Derrota do jogador local já encerra em _eliminate/_respawn; o
-        # cheque abaixo é rede de segurança p/ qualquer caminho que a perca.
+        # Como a partida acaba (só isso, sem empate nem trava):
+        # 1. Pintou >= WIN_PERCENT% da área jogável, ganhou.
+        # 2. Sobrou só você: todo o resto permanent_out (humanos+bots).
+        # A derrota do jogador local já fecha em _eliminate/_respawn; o teste
+        # abaixo é só uma rede de segurança pra caminho que deixar passar.
         if self.player.permanent_out:
             self._finish(won=False, end_reason=self.player.death_reason or "elimination")
             return
@@ -578,13 +578,13 @@ class GameSession:
             return
 
     def _check_capture_kills(self, capturer: Entity, positions=None) -> None:
-        """Elimina apenas entidades dentro da área RECÉM-conquistada nesta jogada.
+        """Só elimina quem ficou dentro da área que acabou de ser conquistada.
 
-        positions: mapa id -> (x, y) do instante do claim (caminho
-        assincrono). Sem ele, usa a posicao atual (caminho sincrono).
+        positions: mapa id -> (x, y) de quando o claim rolou (caminho
+        assíncrono). Sem ele, vale a posição atual (caminho síncrono).
         """
-        # Cópia: o original é mutável/compartilhado com a thread de claim;
-        # iterar o set vivo enquanto _join/clear o esvazia perdia kills.
+        # Cópia, porque o original é mutável e dividido com a thread do claim;
+        # iterar o set vivo enquanto _join/clear esvazia ele perdia kills.
         newly_claimed = set(self.world.last_claimed_cells)
         if not newly_claimed:
             return
@@ -609,21 +609,21 @@ class GameSession:
 
     def _update_trail_async(self, e) -> int:
         """
-        Versão assíncrona de update_trail_and_claim.
+        É o update_trail_and_claim, só que assíncrono.
 
-        Para claims pequenos (< _ASYNC_CLAIM_THRESHOLD células estimadas)
-        executa sincronamente — evita overhead de threading.
-        Para claims grandes, dispara em background.
+        Claim pequeno (< _ASYNC_CLAIM_THRESHOLD células estimadas) vai
+        síncrono mesmo, pra não pagar o custo de criar thread à toa.
+        Claim grande é que vai pra background.
 
-        O caller (update) chama _join_pending_claim() no próximo frame
-        para coletar o resultado antes de qualquer leitura do grid.
+        Quem chamou (update) dá _join_pending_claim() no frame seguinte
+        e pega o resultado antes de qualquer leitura do grid.
         """
         e.just_claimed = False
         if not e.alive:
             return 0
-        # Antes: só o caminho async fazia join; o sync chamava claim_polygon
-        # concorrendo com a thread de claim — grid/_counts/last_claimed
-        # corrompidos e kills perdidos. Serializa sempre.
+        # Antes só o caminho async dava join; o sync chamava claim_polygon
+        # brigando com a thread do claim — grid/_counts/last_claimed
+        # corrompidos e kills sumindo. Agora serializa sempre.
         if self._claim_pending_entity is not None:
             self._join_pending_claim()
 
@@ -638,7 +638,7 @@ class GameSession:
                 e.drawing = False
                 if self._should_claim_async(trail_snap):
                     self._async_claim(e, trail_snap)
-                    return 0   # resultado será coletado no próximo frame
+                    return 0   # o resultado a gente coleta no próximo frame
                 else:
                     claimed = self.world.claim_polygon(trail_snap, e.id)
                     e.cells_claimed_total += claimed
@@ -675,9 +675,9 @@ class GameSession:
 
         return 0
 
-    # Limiar de pontos na trilha acima do qual usa claim assíncrono.
-    # Trilhas com < 60 pontos são tipicamente pequenas (< 5ms) → sync.
-    # Trilhas com >= 60 pontos podem levar 10–37ms → async.
+    # A partir de quantos pontos na trilha vale ir de claim assíncrono.
+    # Trilha com < 60 pontos costuma ser pequena (< 5ms), então vai sync.
+    # Trilha com >= 60 pontos pode levar 10–37ms, aí vai async.
     _ASYNC_CLAIM_THRESHOLD = 60
 
     @staticmethod
@@ -685,7 +685,7 @@ class GameSession:
         return len(trail_points) >= GameSession._ASYNC_CLAIM_THRESHOLD
 
     def _respawn(self, entity) -> None:
-        # Renasce so se houver espaco livre minimo; senao e game over so para ele.
+        # Só renasce se tiver um espacinho livre mínimo; senão é game over só pra ele.
         if getattr(entity, "permanent_out", False):
             return
         spot = self.world.random_unowned_point(
@@ -701,9 +701,9 @@ class GameSession:
             entity.death_timer = 0.0
             entity.permanent_out = True
             entity.death_reason = "no_space"
-            # Sem killer: o territorio volta a ser neutro (igual a morte
-            # mutua) e a morte e contabilizada — antes o eliminado mantinha
-            # o territorio no placar e deaths ficava em zero.
+            # Sem killer, o território volta a ser neutro (igual morte
+            # mútua) e a morte entra na conta — antes o eliminado continuava
+            # com o território no placar e o deaths ficava em zero.
             entity.deaths += 1
             self.world.clear_owner(entity.id)
             entity.trail.clear()
@@ -740,7 +740,7 @@ class GameSession:
             self._play_sfx("respawn")
 
     def _award_territory(self, killer, victim, kills) -> int:
-        """Quem elimina fica com o território. Se o algoz também morre, sobe a cadeia."""
+        """Quem mata fica com o território. Se o matador também cai, sobe a cadeia."""
         dying = {v.id for _, v in kills}
         beneficiary = {v.id: k.id for k, v in kills}
 
@@ -759,7 +759,7 @@ class GameSession:
         return self.world.transfer_owner(victim.id, dest)
 
     def _player_on_edge(self) -> bool:
-        """Impulso de borda: encostar no contorno do estado (ou no retângulo)."""
+        """Empurrãozinho de borda: encostou no contorno do estado (ou no retângulo)."""
         x, y = self.player.x, self.player.y
         reach = self.player.radius + 6
         if self.world.has_mask:
@@ -790,7 +790,7 @@ class GameSession:
         self._push_notif("BOMBA DE TINTA!", (255, 80, 60))
 
     def _bot_bomb_claim(self, bot, cx: float, cy: float, radius: float) -> None:
-        """Bomba de tinta explodida por um bot: conquista área para o bot."""
+        """Bomba de tinta que um bot estourou: a área vai pro bot."""
         min_gx = max(0,            int((cx - radius) / CELL_SIZE))
         max_gx = min(WORLD_COLS-1, int((cx + radius) / CELL_SIZE) + 1)
         min_gy = max(0,            int((cy - radius) / CELL_SIZE))
@@ -809,9 +809,9 @@ class GameSession:
         return [e.to_summary() for e in ranked]
 
     def _finish(self, won: bool, winner_id: Optional[int] = None, end_reason: str = "") -> None:
-        # BUG CRÍTICO corrigido: `winner` (inexistente) causava NameError em
-        # TODA chamada a _finish — nenhuma vitória/derrota chegava ao fim.
-        # Guarda anti-dupla: segundo _finish não sobrescreve o primeiro.
+        # BUG feio que tinha aqui: `winner` (não existia) dava NameError em
+        # TODA chamada ao _finish — vitória/derrota nenhuma chegava ao fim.
+        # Trava contra chamada dupla: o segundo _finish não pisa no primeiro.
         if self.finished:
             return
         self.finished = True
@@ -824,8 +824,8 @@ class GameSession:
         self.match_summary = self._build_summary()
         w = next((e for e in self.entities if e.id == self._winner_id), None)
         self.winner_name = w.name if w else ""
-        # O update() retorna cedo quando finished e o main faz cleanup no mesmo
-        # frame — sem isto o snapshot final (finished/winner) nunca era enviado.
+        # O update() volta cedo quando finished e o main faz cleanup no mesmo
+        # frame — sem isso o snapshot final (finished/winner) nunca era enviado.
         if self.lan_server is not None and not self._in_finish_broadcast:
             self._in_finish_broadcast = True
             try:
@@ -835,10 +835,10 @@ class GameSession:
                 self._in_finish_broadcast = False
 
     def _eliminate(self, victim, killer, reason: str, direct_transfer_to=None) -> int:
-        """Caminho único de eliminação: registra causa/killer, transfere
-        território, notifica e, se a vítima é o jogador local e ficou sem
-        vidas, encerra a partida como derrota. Evita 3 cópias divergentes
-        desse fluxo (colisão / captura / respawn)."""
+        """Eliminação passa toda por aqui: anota causa/killer, passa o
+        território, avisa na tela e, se a vítima é o jogador local e as
+        vidas acabaram, fecha a partida como derrota. Era pra não ter 3
+        cópias desencontradas desse fluxo (colisão / captura / respawn)."""
         if not victim.alive:
             return 0
         stolen = 0
@@ -872,19 +872,19 @@ class GameSession:
                     color: tuple = (255, 255, 100)) -> None:
         self.notifications.append({"text": text, "color": color, "life": 2.5})
 
-    # Renderização
+    # Desenho na tela
     def _init_lan_players(self) -> None:
-        """Registra jogadores remotos LAN na partida (Host ou Cliente)."""
+        """Cadastra os jogadores remotos do LAN na partida (host ou cliente)."""
         players_info = (
             self.lan_server.get_players_info()
             if self.lan_server is not None
             else (self.lan_client.lobby_players if self.lan_client is not None else [])
         )
-        # Garantia final anti-duplicata na criação das entidades: se a sala
-        # trouxer duas vezes a mesma cor (servidor antigo), o segundo
-        # jogador ganha a primeira cor livre — nunca duplica. Usa só a
-        # lista da sala (não as cores das entidades: no cliente,
-        # _lan_players[0] é o placeholder local, não o host).
+        # Última trava anti-duplicata ao criar as entidades: se a sala mandar
+        # a mesma cor duas vezes (servidor velho), o segundo jogador pega a
+        # primeira cor livre — duplicar, nunca. Olha só a lista da sala, não
+        # as cores das entidades: no cliente, o _lan_players[0] é o placeholder
+        # local, não o host.
         seen_ids: set = set()
         for pinfo in players_info:
             cid = int(pinfo["id"])
@@ -899,8 +899,8 @@ class GameSession:
                 wanted = free[0]["id"] if free else wanted
             seen_ids.add(wanted)
             sk = SKINS[wanted]
-            # Antes: playable_spawn() = centróide — todos os remotos nasciam
-            # no mesmo ponto, com territórios sobrepostos. Separa por distância.
+            # Antes era playable_spawn() = centróide: todo remoto nascia no mesmo
+            # ponto, território em cima de território. Agora separa por distância.
             sx, sy = self.world.playable_spawn()
             for _ in range(200):
                 tx, ty = self.world.random_playable_point(random, margin=70)
@@ -915,16 +915,16 @@ class GameSession:
             if self.lan_client is not None and cid == self.lan_client.client_id:
                 self.player = remote_p
                 self.camera.follow(self.player.x, self.player.y, lerp=1.0)
-        # Bots nascidos antes de os humanos remotos serem conhecidos podem
-        # ter a cor de um humano: recolore p/ a primeira skin livre (cor,
-        # secondary, accent e trilha). _color_map é refeito logo abaixo.
+        # Bot que nasceu antes de conhecer os humanos remotos pode estar com
+        # cor de humano: recolore pra primeira skin livre (cor, secondary,
+        # accent e trilha). O _color_map é refeito logo ali embaixo.
         human_ids = self._lan_human_skin_ids()
         if human_ids:
             by_primary = {s["primary"]: s for s in SKINS}
             used_bot_ids: set = set()
             for bot in self.bots:
                 cur = by_primary.get(tuple(bot.color))
-                # Recolore se a cor é de humano OU se outro bot já a usa.
+                # Recolore se a cor é de humano OU se outro bot já está com ela.
                 if cur is not None and (cur["id"] in human_ids or cur["id"] in used_bot_ids):
                     free = [s for s in SKINS if s["id"] not in human_ids and s["id"] not in used_bot_ids]
                     if free:
@@ -937,8 +937,8 @@ class GameSession:
                         continue
                 if cur is not None:
                     used_bot_ids.add(cur["id"])
-        # Formato/bots vêm do host (servidor ou lobby do cliente) e valem
-        # para os dois lados — sem isto host e cliente divergiam no nº de bots.
+        # Formato/bots vêm do host (servidor ou lobby do cliente) e valem pros
+        # dois lados — sem isso host e cliente discordavam no nº de bots.
         src = self.lan_server if self.lan_server is not None else self.lan_client
         if src is not None:
             self.match_format = getattr(src, "format_key", self.match_format)
@@ -947,9 +947,9 @@ class GameSession:
         self._trim_or_fill_bots()
 
     def _refresh_entity_palette(self, e) -> None:
-        """Recolore a entidade no overlay/minimapa após meta vinda da rede.
-        Antes: cor do bot era sorteada localmente em cada lado e nunca
-        sincronizada — cores trocadas entre host/cliente permanentemente."""
+        """Atualiza a cor da entidade no overlay/minimapa com a meta da rede.
+        Antes cada lado sorteava a cor do bot localmente e ninguém
+        sincronizava — host e cliente ficavam com cores trocadas pra sempre."""
         self._color_map[e.id] = e.color
         if self._world_overlay is None or e.id >= len(self._overlay_pal):
             self._init_render_caches()
@@ -959,45 +959,45 @@ class GameSession:
         self._overlay_pal[e.id] = np.uint32(self._world_overlay.map_rgb(fc) & 0xFFFFFFFF)
         ec = (max(0, col[0] - 30), max(0, col[1] - 30), max(0, col[2] - 30))
         self._eagle_pal[e.id] = np.uint32(self._eagle_surf.map_rgb(ec) & 0xFFFFFFFF)
-        # Força repintura das células desse dono (paleta mudou, grid não).
+        # Força repintar as células desse dono (a paleta mudou, o grid não).
         self.world._mark_dirty(0, 0, self.world.cols - 1, self.world.rows - 1)
 
     @staticmethod
     def _net_trail_points(points, cap: int = 600) -> list:
-        """Pontos do rastro p/ o snapshot, SEM cortar o início.
+        """Pontos do rastro que vão no snapshot, sem amputar o começo.
 
-        Antes: points[-120:] — com amostragem de 3,5 px o rastro enviado
-        tinha no máximo ~420 px; passados ~2,7 s fora do território o
-        cliente perdia a ligação com a área conquistada e o rastro virava
-        uma "cobrinha" solta. Agora o rastro inteiro vai, decimado por
-        passo adaptativo quando passa do teto (início e fim sempre
-        preservados; o passo só cresce em rastros muito longos)."""
+        Antes era points[-120:]: amostrando a cada 3,5 px, o rastro que
+        viajava tinha ~420 px no máximo; depois de ~2,7 s fora do
+        território o cliente perdia o elo com a área conquistada e o
+        rastro virava uma "cobrinha" solta. Agora vai o rastro inteiro,
+        decimado com passo adaptativo se passar do teto (começo e fim
+        sempre ficam; o passo só aumenta em rastro bem comprido)."""
         n = len(points)
         if n <= cap:
             chosen = points
         else:
-            stride = -(-n // cap)  # ceil
+            stride = -(-n // cap)  # arredonda pra cima
             chosen = points[::stride]
             if chosen[-1] is not points[-1]:
                 chosen = chosen + [points[-1]]
         return [[round(px, 1), round(py, 1)] for px, py in chosen]
 
     def _lan_host_step(self, dt: float) -> None:
-        """Host autoritativo (~20 Hz, sempre transmite — heartbeat).
-        Antes: só enviava entidades com sig alterada, nunca a grade, nunca
-        nome/cor/score, seq incrementava mesmo sem broadcast e só transmitia
-        se algo mudasse. Resultado: cliente via pontos se movendo sobre um
-        território congelado, com cores/nomes/placar errados.
-        Agora: grade por diff RLE (full na 1ª), meta, score, powerups,
-        notificações, finished+winner_id — seq só avança no broadcast."""
+        """Host manda no jogo (~20 Hz, transmite sempre — é o heartbeat).
+        Antes só mandava entidade com sig mudada, grade nunca, nome/cor/
+        score nunca, o seq subia mesmo sem broadcast e só transmitia se
+        algo mudasse. O cliente via uns pontinhos andando sobre um
+        território congelado, com cor/nome/placar tudo errado.
+        Agora vai grade em diff RLE (full na 1ª), meta, score, powerups,
+        notificações, finished+winner_id — e o seq só anda no broadcast."""
         assert self.lan_server is not None
         for cid in self.lan_server.pop_disconnected():
             ent = self._lan_players.get(cid)
             if ent is not None and ent.alive:
-                # Desconexao e eliminacao de verdade: _eliminate registra
-                # causa/morte e limpa a trilha; o territorio volta a ser
-                # neutro. Antes o remoto mantinha territorio, trilha ativa
-                # e deaths em zero. Nao pode renascer: trava permanent_out.
+                # Desconectar é eliminação de verdade: o _eliminate anota
+                # causa/morte e limpa a trilha; o território volta a ser
+                # neutro. Antes o remoto ficava com território, trilha ativa
+                # e deaths em zero. E não pode renascer: trava o permanent_out.
                 self.world.clear_owner(ent.id)
                 self._eliminate(ent, None, "disconnect")
                 ent.permanent_out = True
@@ -1015,10 +1015,10 @@ class GameSession:
         if self._lan_sync_acc < 0.05:
             return
         self._lan_sync_acc = 0.0
-        # Cliente perdeu diffs (pausa/hitch): reenvia a grade completa.
+        # Cliente perdeu diffs (pausa/engasgo): manda a grade completa de novo.
         if self.lan_server.pop_resync_requested():
             self._lan_grid_full_sent = False
-        self._join_pending_claim()  # grade consistente antes do snapshot
+        self._join_pending_claim()  # grid consistente antes de montar o snapshot
         for e in self.entities:
             e.score_percent = self.world.ownership_percent(e.id)
 
@@ -1080,14 +1080,14 @@ class GameSession:
             self._lan_last_notifs = notifs
             payload["notifs"] = [{"text": t, "color": list(c)} for t, c in notifs]
 
-        self._lan_seq += 1  # só avança quando há broadcast (heartbeat incluso)
+        self._lan_seq += 1  # só anda quando tem broadcast (heartbeat conta)
         self.lan_server.broadcast(payload)
 
     def _apply_fx(self, ent, fx) -> None:
-        """Sincroniza efeitos ativos vindos do host.
-        Jogador local: espelha em pu_manager.active (drive de velocidade/
-        tamanho/escudo/ímã/águia no cliente) e conta a coleta quando um
-        efeito novo aparece. Demais entidades: bot_effects + flags."""
+        """Aplica os efeitos ativos que vieram do host.
+        Jogador local: espelha no pu_manager.active (é ele que manda em
+        velocidade/tamanho/escudo/ímã/águia no cliente) e conta a coleta
+        quando surge efeito novo. Nos outros: bot_effects + flags."""
         fx = set(fx or [])
         if ent is self.player:
             new = fx - self._lan_last_fx
@@ -1122,18 +1122,18 @@ class GameSession:
         ent.speed = ent.base_speed * (2.0 if "SPEED" in fx else 1.0)
 
     def _lan_client_step(self, dt: float, keys) -> None:
-        """Cliente: envia input, aplica snapshot autoritativo do host.
-        Antes: update() retornava aqui sem colisão/claim/score/powerups e
-        sem grade — HUD 0%, território congelado, derrota nunca chegava.
-        Agora aplica grade, meta, trail, powerups, notificações e fim."""
+        """Cliente: manda o input e aplica o snapshot que o host mandou.
+        Antes o update() parava aqui, sem colisão/claim/score/powerups e
+        sem grade — HUD em 0%, território congelado e a derrota nem chegava.
+        Agora aplica grade, meta, trail, powerups, notificações e o fim."""
         assert self.lan_client is not None
         if not self.lan_client.connected:
             self._push_notif("Conexão perdida com o anfitrião.", (255, 90, 90))
             self._finish(won=False, end_reason="disconnect")
             return
-        # Queda silenciosa: host parado sem fechar o socket (o SO_KEEPALIVE
-        # padrao leva ~2 h). Sem estados por 5 s, a partida termina por
-        # desconexao em vez de ficar prevendo sobre um estado congelado.
+        # Queda silenciosa: host parou sem fechar o socket (o SO_KEEPALIVE
+        # padrão leva ~2 h). Ficou 5 s sem estado, a partida acaba por
+        # desconexão, em vez de ficar prevendo em cima de estado congelado.
         if self._lan_last_applied_seq >= 0 and self.lan_client.last_state_age() > 5.0:
             self._push_notif("Conexão perdida com o anfitrião.", (255, 90, 90))
             self._finish(won=False, end_reason="disconnect")
@@ -1152,8 +1152,8 @@ class GameSession:
             self._lan_last_dir = (dx, dy)
             self.lan_client.send_input(dx, dy)
 
-        # Predição local VIA resolve_motion (antes: x+=dir*speed direto —
-        # atravessava paredes/contorno e divergia >18px a cada snapshot).
+        # Predição local VIA resolve_motion (antes era x+=dir*speed na mão —
+        # atravessava parede/contorno e divergia >18px a cada snapshot).
         if self.player.alive:
             self.player.handle_input(keys)
             self.player.x, self.player.y, self.player.slide_sign = self.world.resolve_motion(
@@ -1166,18 +1166,18 @@ class GameSession:
         st = self.lan_client.pop_latest_state()
         if st is not None:
             seq = int(st.get("seq", -1))
-            if seq >= self._lan_seq:  # descarta pacote velho/duplicado; gaps ok (heartbeat)
-                # Gap de seq: estados intermediarios foram descartados e
-                # seus diffs de grade se perderam para sempre — pede a
-                # grade completa ao host em vez de divergir em silencio.
+            if seq >= self._lan_seq:  # joga fora pacote velho/duplicado; gap pode (heartbeat)
+                # Gap de seq: estados do meio foram descartados e os diffs de grade
+                # deles se perderam pra sempre — pede a grade completa pro host em
+                # vez de ir divergindo calado.
                 if self._lan_last_applied_seq >= 0 and seq > self._lan_last_applied_seq + 1:
                     self.lan_client.send_resync()
-                # 1º snapshot: as posições locais são spawns aleatórios do
-                # próprio cliente (a sessão nasce sem saber os spawns do
-                # host). Sem snap, a correção gradual (35%/lerp) deixava a
-                # cabeça a centenas de px do território inicial do host —
-                # área de spawn fora da tela ("invisível") e cabeça fora
-                # do próprio rastro. No 1º estado, posição = host, direto.
+                # 1º snapshot: as posições locais são spawns aleatórios do próprio
+                # cliente (a sessão nasce sem saber onde o host pôs cada um). Sem
+                # snap, a correção aos poucos (35%/lerp) deixava a cabeça a centenas
+                # de px do território inicial do host — área de spawn fora da tela
+                # ("invisível") e cabeça longe do próprio rastro. No 1º estado,
+                # posição = host, direto e sem rodeio.
                 first_state = self._lan_last_applied_seq < 0
                 self._lan_last_applied_seq = seq
                 self._lan_seq = seq
@@ -1198,21 +1198,21 @@ class GameSession:
                     elif ent is self.player:
                         dist = math.hypot(tx - ent.x, ty - ent.y)
                         if dist > 80.0:
-                            # Respawn/teleporte do host: snap. A correção
-                            # gradual fazia a cabeça "voar" pelo mapa fora
-                            # do território/rastro até convergir.
+                            # Respawn/teleporte do host: snap. A correção aos poucos
+                            # fazia a cabeça "voar" pelo mapa, fora do território/
+                            # rastro, até finalmente convergir.
                             ent.x, ent.y = tx, ty
                         elif dist > 8.0:
-                            # Correção mais firme (era >18 px / 35%): a
-                            # cabeça predita ficava até ~23 px fora do
-                            # rastro do host nas viradas. Em reta a
-                            # divergência é ~3 px, sem rubber-band.
+                            # Correção mais firme (era >18 px / 35%): a cabeça
+                            # predita ficava até ~23 px fora do rastro do host nas
+                            # viradas. Andando em reta, a
+                            # divergência fica em ~3 px, sem rubber-band.
                             ent.x += (tx - ent.x) * 0.5
                             ent.y += (ty - ent.y) * 0.5
                     else:
                         if math.hypot(tx - ent.x, ty - ent.y) > 160.0:
-                            # Respawn/teleporte de remoto: snap em vez de
-                            # deslizar pelo mapa cortando o rastro.
+                            # Respawn/teleporte de remoto: snap, em vez de deslizar
+                            # pelo mapa cortando o próprio rastro.
                             ent.x, ent.y = tx, ty
                         ent._net_target = (tx, ty)
                         ent._net_ts = time.monotonic()
@@ -1221,8 +1221,8 @@ class GameSession:
                     ent.permanent_out = bool(es["permanent_out"])
                     ent.lives = int(es["lives"])
                     ent.kills = int(es["kills"])
-                    # Mortes/causas do host: sem elas o resumo pos-partida
-                    # do cliente mostrava 0 mortes e sem causa para todos.
+                    # Mortes/causas vindas do host: sem elas o resumo pós-partida
+                    # no cliente mostrava 0 mortes e causa nenhuma pra todo mundo.
                     if "deaths" in es:
                         ent.deaths = int(es["deaths"])
                     if "death_reason" in es:
@@ -1250,8 +1250,8 @@ class GameSession:
                     )
                     ent.outside = ent.drawing = len(ent.trail.points) >= 2
                 if first_state:
-                    # Câmera já nasce sobre o spawn real (host), com o
-                    # território inicial visível sob a cabeça.
+                    # A câmera já nasce sobre o spawn de verdade (o do host), com o
+                    # território inicial aparecendo embaixo da cabeça.
                     self.camera.follow(self.player.x, self.player.y, lerp=1.0)
                 if "powerups" in st:
                     self.pu_manager.items = [
@@ -1263,7 +1263,7 @@ class GameSession:
                     if not any(x["text"] == txt for x in self.notifications):
                         self.notifications.append(
                             {"text": txt, "color": tuple(n["color"]), "life": 2.5})
-                # Placar local coerente com a grade recebida
+                # Placar local batendo com a grade que chegou
                 for e in self.entities:
                     if e.id not in {es["id"] for es in st.get("entities", [])}:
                         e.score_percent = self.world.ownership_percent(e.id)
@@ -1278,10 +1278,10 @@ class GameSession:
         for ent in self.entities:
             if ent is not self.player and hasattr(ent, "_net_target"):
                 tx, ty = ent._net_target
-                # Extrapola o alvo pela idade do snapshot (teto 0,1 s):
-                # sem isto o lerp puro deixava a cabeça ~10 px atrás do
-                # fim do rastro e cortando a esquina nas viradas
-                # ("cabeça torta" em relação ao rastro).
+                # Extrapola o alvo pela idade do snapshot (teto de 0,1 s): sem
+                # isso o lerp puro deixava a cabeça ~10 px atrás do fim do
+                # rastro, cortando a esquina nas viradas (a tal da
+                # "cabeça torta" em relação ao rastro).
                 if ent.alive:
                     age = min(0.1, max(0.0, now - getattr(ent, "_net_ts", now)))
                     tx += ent.direction[0] * ent.speed * age
@@ -1299,9 +1299,9 @@ class GameSession:
 
     def draw(self, surface: pygame.Surface,
              assets, paused: bool = False) -> None:
-        # Antes: o draw lia _grid_np enquanto a thread de claim escrevia —
-        # território piscava/parcial. Join aqui fecha a janela de corrida.
-        # Sem combate: o kill de captura fica para o proximo update.
+        # Antes o draw lia o _grid_np enquanto a thread do claim escrevia —
+        # território piscando, pela metade. O join aqui fecha essa corrida.
+        # Sem combate: o kill de captura fica pro próximo update.
         self._join_pending_claim(allow_combat=False)
         self._sync_render_caches()
         ox, oy = self.camera.offset()
@@ -1326,7 +1326,7 @@ class GameSession:
         if self.pu_manager.shield_active and not self.pu_manager.eagle_active:
             self._draw_shield_vfx(surface, ox, oy)
 
-    # Componentes de draw
+    # Pedaços do draw
     def _draw_grid(self, surface: pygame.Surface,
                    ox: float, oy: float) -> None:
         step    = CELL_SIZE * 4
@@ -1341,7 +1341,7 @@ class GameSession:
 
     def _draw_world_border(self, surface: pygame.Surface,
                             ox: float, oy: float) -> None:
-        # Só linhas leves — sem criar Superfícies do mapa inteiro (causava lag).
+        # Só linha leve — nada de criar Surface do mapa inteiro (dava lag).
         x0 = int(-ox) + 2
         y0 = int(-oy) + 2
         w  = WORLD_WIDTH  - 4
@@ -1391,7 +1391,7 @@ class GameSession:
         surface.blit(dest, (sc * CELL_SIZE - int(ox), sr * CELL_SIZE - int(oy)))
 
     def _eagle_camera(self) -> tuple[float, float, float]:
-        """Zoom afastado com o jogador sempre no centro da tela."""
+        """Zoom bem aberto, com o jogador sempre no meio da tela."""
         scale = 0.70
         view_w = SCREEN_WIDTH / scale
         view_h = SCREEN_HEIGHT / scale
@@ -1400,7 +1400,7 @@ class GameSession:
         return scale, -cam_x * scale, -cam_y * scale
 
     def _draw_void(self, surface: pygame.Surface, ox: float, oy: float) -> None:
-        # Void já é renderizado junto com _world_overlay em _draw_territory (pass único)
+        # O void já sai junto com o _world_overlay no _draw_territory (um pass só)
         return
 
     def _draw_state_outline(self, surface: pygame.Surface,
@@ -1447,9 +1447,9 @@ class GameSession:
 
         for e in self.entities:
             if len(e.trail.points) >= 2 and (e.alive or e.death_timer > 0):
-                # Rastro desenhado até o centro da cabeça: o último ponto
-                # amostrado/de rede fica atrás da cabeça e o rastro
-                # parecia desconectado dela.
+                # O rastro vai até o centro da cabeça: o último ponto
+                # amostrado/da rede fica atrás dela e o rastro parecia
+                # desconectado da cabeça.
                 trail_pts = list(e.trail.points)
                 if e.alive:
                     trail_pts.append((e.x, e.y))
@@ -1499,7 +1499,7 @@ class GameSession:
 
     def _draw_player_marker(self, surface: pygame.Surface,
                             sx: float, sy: float) -> None:
-        """Círculo pulsante e seta no jogador humano, no máximo 2 segundos."""
+        """Círculo piscando e setinha no jogador humano, por no máximo 2 segundos."""
         if self.player_marker <= 0.0 or not self.player.alive:
             return
         pulse = 0.5 + 0.5 * math.sin((2.0 - self.player_marker) * 14.0)

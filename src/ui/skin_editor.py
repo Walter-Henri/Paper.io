@@ -1,7 +1,7 @@
 """
-skin_editor.py — Editor de Skin Personalizada (Pixel Art 16x16)
-----------------------------------------------------------------
-Permite ao jogador desenhar sua própria skin e salvá-la em
+skin_editor.py — editor da skin personalizada (pixel art 16x16)
+================================================================
+É aqui que o jogador desenha a própria skin e salva ela em
 assets/sprites/players/custom_skin.png.
 """
 
@@ -11,10 +11,31 @@ from typing import Optional
 import pygame
 
 from src.systems.sprite_manager import sprite_manager
-from src.ui.ui_theme import draw_panel, draw_button, fit_text
+from src.ui.ui_theme import draw_panel, draw_button, fit_text, wrap_text
 
 _ROOT = Path(__file__).resolve().parent.parent.parent
 CUSTOM_SKIN_PATH = _ROOT / "assets" / "sprites" / "players" / "custom_skin.png"
+CUSTOM_SKIN_WARNING = "Para usar a skin personalizada, primeiro você precisa desenhá-la!"
+CUSTOM_SKIN_WARNING_MS = 2000
+
+
+def custom_skin_is_drawn(path: Path = CUSTOM_SKIN_PATH) -> bool:
+    """Vê se já tem algum desenho salvo de verdade.
+
+    Só o PNG existir não resolve: se ele estiver vazio, quebrado ou todo
+    transparente, pro jogo é igual a ninguém ter desenhado nada.
+    """
+    try:
+        if not path.is_file() or path.stat().st_size == 0:
+            return False
+        img = pygame.image.load(str(path))
+    except (OSError, pygame.error):
+        return False
+    return any(
+        img.get_at((x, y)).a > 0
+        for y in range(img.get_height())
+        for x in range(img.get_width())
+    )
 
 PALETTE = [
     (255, 255, 255), (11, 31, 68),   (245, 200, 75), (214, 69, 69),
@@ -24,7 +45,7 @@ PALETTE = [
 
 
 class CustomSkinEditor:
-    """Editor de pixel art 16x16 integrado à seleção de skins."""
+    """Editor de pixel art 16x16 que vive dentro da seleção de skins."""
 
     def __init__(self, assets, audio=None) -> None:
         self.assets = assets
@@ -39,6 +60,16 @@ class CustomSkinEditor:
         self._grid_rect = pygame.Rect(0, 0, self.grid_size * self.cell_px, self.grid_size * self.cell_px)
         self._palette_rects: list[tuple[pygame.Rect, tuple[int, int, int]]] = []
         self._btn_rects: dict[str, pygame.Rect] = {}
+        self._warning_until_ms = 0
+
+    def show_warning(self) -> None:
+        # Aqui só anota o prazo; quem desenha fica de olho no relógio a cada frame.
+        # Desse jeito o aviso some sozinho, sem travar o loop nem os cliques.
+        self._warning_until_ms = pygame.time.get_ticks() + CUSTOM_SKIN_WARNING_MS
+
+    def warning_visible(self, now_ms: Optional[int] = None) -> bool:
+        now = pygame.time.get_ticks() if now_ms is None else now_ms
+        return now < self._warning_until_ms
 
     def _load_existing(self) -> None:
         if CUSTOM_SKIN_PATH.is_file():
@@ -140,7 +171,7 @@ class CustomSkinEditor:
                 pygame.draw.rect(surface, (45, 70, 115), r, 1)
         pygame.draw.rect(surface, (245, 200, 75), self._grid_rect, 2)
 
-        # Paleta + botões à direita
+        # Paleta e botões ficam do lado direito
         rx = self._grid_rect.right + 24
         ry = self._grid_rect.y
         self._palette_rects = []
@@ -174,3 +205,29 @@ class CustomSkinEditor:
             r = self._btn_rects[key]
             hov = r.collidepoint(mouse)
             draw_button(surface, r, txt, font_s, bg=bg, border=bd, hovered=hov, pressed=hov and down, radius=8)
+
+        if self.warning_visible():
+            self._draw_warning(surface)
+
+    def _draw_warning(self, surface: pygame.Surface) -> None:
+        sw, sh = surface.get_size()
+        shade = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        shade.fill((3, 8, 22, 120))
+        surface.blit(shade, (0, 0))
+
+        font = self.assets.font("title_sm")
+        popup_w = min(920, max(360, sw - 64))
+        lines = wrap_text(font, CUSTOM_SKIN_WARNING, popup_w - 72)
+        line_h = font.get_linesize()
+        popup_h = max(132, len(lines) * line_h + 56)
+        popup = pygame.Rect((sw - popup_w) // 2, (sh - popup_h) // 2, popup_w, popup_h)
+        draw_panel(
+            surface, popup,
+            bg=(11, 31, 68, 248), border=(245, 200, 75),
+            radius=20, shadow_offset=8,
+        )
+        y = popup.centery - (len(lines) * line_h) // 2
+        for line in lines:
+            text = fit_text(font, line, (247, 238, 214), popup_w - 72)
+            surface.blit(text, (popup.centerx - text.get_width() // 2, y))
+            y += line_h

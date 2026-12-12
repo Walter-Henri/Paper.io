@@ -1,7 +1,7 @@
-# Responsabilidade:
-# Implementar as cinco telas de interface: menu principal, seleção de skin,
-# pausa, game over e vitória. Gerenciar eventos, animações de UI e transições.
-# Não contém lógica de jogo, colisão, power-ups ou comportamento de entidades.
+# Pra que serve este arquivo:
+# As cinco telas da interface: menu principal, seleção de skin,
+# pausa, game over e vitória. Também cuida dos eventos, das animações de UI e das transições.
+# Regra de jogo, colisão, power-up e comportamento de entidade ficam fora.
 
 from __future__ import annotations
 import random
@@ -15,11 +15,11 @@ from src.config.game_config import (
 from src.systems.sprite_manager import sprite_manager
 from src.systems.theme_manager import theme_manager
 from src.ui.ui_theme import fit_text, draw_panel, draw_button, draw_snow
-from src.ui.skin_editor import CustomSkinEditor, CUSTOM_SKIN_PATH
+from src.ui.skin_editor import CustomSkinEditor, CUSTOM_SKIN_PATH, custom_skin_is_drawn
 
-# Fonte única da ordem de níveis: src/core/brazil_maps.py (ordenada por área).
-# O fallback antigo duplicava a ordem pré-correção (SP em 1º) e divergia
-# silenciosamente de GameSession — removido.
+# A ordem dos níveis mora num lugar só: src/core/brazil_maps.py (ordenada por área).
+# O fallback antigo repetia a ordem de antes da correção (SP em 1º) e ia
+# divergindo do GameSession sem ninguém ver — foi removido.
 from src.core.brazil_maps import STATE_ORDER
 
 
@@ -27,7 +27,7 @@ def _draw_ui_button(surface: pygame.Surface, rect: pygame.Rect,
                         normal_key: str, hover_key: str,
                         hovered: bool,
                         tint: Optional[tuple[int, int, int]] = None) -> bool:
-    """Desenha botão usando sprite real UI Pack quando disponível."""
+    """Desenha o botão com o sprite de verdade do UI Pack, quando ele existe."""
     key = hover_key if hovered else normal_key
     if not sprite_manager.is_real(key):
         return False
@@ -39,7 +39,7 @@ def _draw_ui_button(surface: pygame.Surface, rect: pygame.Rect,
     return True
 
 
-# Menu Principal
+# Tela do menu principal
 class MainMenu:
     def __init__(self, assets, audio=None):
         self.assets     = assets
@@ -75,7 +75,7 @@ class MainMenu:
         self._start_rect = pygame.Rect(0, 0, 380, 56)
         self._btn_rects = []
 
-        # Cache estático do fundo + grade + textos fixos
+        # Fundo + grade + textos fixos já prontos, guardados em cache
         self._bg_surf = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
         self._bg_surf.fill((18, 20, 30))
         for i in range(10):
@@ -266,12 +266,12 @@ class MainMenu:
     def draw(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
         if theme_manager.is_christmas() and sprite_manager.is_real("bg.menu_natal"):
-            # Tema Natalino: imagem ilustrada (título desenhado nela) + botões
-            # Pygame por cima — mesmo fluxo da versão antiga.
+            # Tema Natalino: imagem ilustrada (com o título desenhado nela) e os botões
+            # do Pygame por cima — do mesmo jeito que era na versão antiga.
             surface.blit(sprite_manager.get_scaled("bg.menu_natal", sw, sh), (0, 0))
         elif theme_manager.show_bg and sprite_manager.is_real("bg.menu"):
-            # Tema Arte (GIF): mesma arte em GIF animado; se o GIF faltar,
-            # cai no JPG estático (bg.menu) sem crash.
+            # Tema Arte (GIF): a mesma arte em GIF animado; se o GIF sumir,
+            # volta pro JPG parado (bg.menu) sem quebrar nada.
             menu_bg_key = "bg.menu_gif" if (
                 theme_manager.interface_theme == "arte_gif"
                 and sprite_manager.is_real("bg.menu_gif")
@@ -317,9 +317,9 @@ class MainMenu:
         self._btn_rects = []
         btn_styles = {
             "Jogar":         ("ui.btn_green",  "ui.btn_green_hover",  None,            (30, 150, 70),  (50, 200, 100)),
-            # BUG latente exposto pelo Tema Padrão: "Multijogador (LAN)"
-            # estava em _options mas faltava aqui — o ramo com sprite de bg
-            # retornava antes do loop e o KeyError nunca aparecia.
+            # Bug escondido que o Tema Padrão expôs: "Multijogador (LAN)"
+            # estava em _options, mas faltava aqui — o caminho com sprite de bg
+            # voltava antes do loop, então o KeyError nunca aparecia.
             "Multijogador (LAN)": ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
             "Configurações": ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
             "Tela Cheia":    ("ui.btn_yellow", "ui.btn_yellow_hover", (140, 200, 255), (40, 90, 140),  (70, 140, 200)),
@@ -346,11 +346,11 @@ class MainMenu:
             lkey = (label, col, box.width)
             lbl = self._label_cache.get(lkey)
             if lbl is None:
-                # fit_text encolhe o rótulo p/ caber no botão (antes: render
-                # direto, "MULTIJOGADOR (LAN)"/"CONFIGURAÇÕES" transbordavam).
+                # O fit_text encolhe o texto pra caber no botão (antes era render
+                # direto e "MULTIJOGADOR (LAN)"/"CONFIGURAÇÕES" vazavam pra fora).
                 lbl = fit_text(self.assets.font("body"), label, col, box.width - 24)
                 self._label_cache[lkey] = lbl
-            # Sombra leve no texto para legibilidade sobre sprites claros
+            # Sombrinha no texto pra dar pra ler em cima de sprite claro
             skey = (label, (15, 20, 30), box.width)
             slbl = self._label_cache.get(skey)
             if slbl is None:
@@ -371,8 +371,8 @@ class MainMenu:
             self._editor.draw(surface)
 
     def _draw_interface_settings(self, surface: pygame.Surface) -> None:
-        """Tela de escolha do tema de interface (quatro temas, sem sprites
-        ausentes: usa apenas painéis/botões desenhados via Pygame)."""
+        """Tela pra escolher o tema de interface (quatro temas, sem depender de
+        sprite que não existe: só painel/botão desenhado pelo Pygame)."""
         from src.systems.theme_manager import INTERFACE_THEMES
         sw, sh = surface.get_size()
         pw = min(480, max(320, sw - 48))
@@ -386,7 +386,7 @@ class MainMenu:
         sub = fit_text(self.assets.font("small"), "Escolha o tema visual do jogo", YELLOW, pw - 40)
         surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 88))
         btn_w = pw - 64
-        btn_h = 56  # compacto: 4 temas + Voltar cabem no painel de 460 px
+        btn_h = 56  # bem compacto: os 4 temas + Voltar têm que caber no painel de 460 px
         start_y = card.y + 128
         gap = 10
         keys = list(INTERFACE_THEMES)
@@ -414,8 +414,8 @@ class MainMenu:
                         bg=(34, 68, 128) if not active else (30, 110, 60),
                         border=(245, 200, 75) if active else (110, 160, 230),
                         hovered=hov, pressed=hov and mouse_down, radius=10,
-                        text_pad_left=42)  # reserva o círculo de rádio à esquerda
-            # rádio: selecionado = círculo verde cheio
+                        text_pad_left=42)  # guarda o espaço do círculo de rádio na esquerda
+            # rádio: quem está selecionado ganha o círculo verde cheio
             rx, ry = rect.x + 24, rect.y + 20
             if active:
                 pygame.draw.circle(surface, (90, 235, 130), (rx, ry), 8)
@@ -550,7 +550,7 @@ class MainMenu:
         surface.blit(self._help_panel, (px, py))
 
 
-# Seleção de Skin
+# Tela de seleção de skin
 class SkinSelect:
     def __init__(self, assets, audio=None):
         self.assets         = assets
@@ -611,6 +611,28 @@ class SkinSelect:
             return ""
         return STATE_ORDER[(self.level - 1) % len(STATE_ORDER)]
 
+    def _custom_skin_drawn(self) -> bool:
+        return custom_skin_is_drawn(CUSTOM_SKIN_PATH)
+
+    def _selected_is_custom(self) -> bool:
+        skins = self._visible_skins()
+        return 0 <= self.selected < len(skins) and bool(skins[self.selected].get("custom"))
+
+    def _open_editor(self, *, warn_if_undrawn: bool = False) -> None:
+        self._editor = CustomSkinEditor(self.assets, self.audio)
+        if warn_if_undrawn:
+            self._editor.show_warning()
+        if self.audio:
+            self.audio.play("click")
+
+    def _action_or_editor(self, action: str) -> str:
+        # Personalizada em branco não entra em partida: vai direto pro
+        # editor, com o aviso aparecendo por cima, em vez de confirmar a seleção.
+        if self._selected_is_custom() and not self._custom_skin_drawn():
+            self._open_editor(warn_if_undrawn=True)
+            return ""
+        return action
+
     def handle_event(self, event: pygame.event.Event) -> str:
         if self._editor is not None:
             res = self._editor.handle_event(event)
@@ -622,9 +644,7 @@ class SkinSelect:
             return ""
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self._draw_btn_rect.collidepoint(event.pos):
-                self._editor = CustomSkinEditor(self.assets, self.audio)
-                if self.audio:
-                    self.audio.play("click")
+                self._open_editor()
                 return ""
         n_skins = max(1, len(self._visible_skins()))
         if event.type == pygame.KEYDOWN:
@@ -639,7 +659,7 @@ class SkinSelect:
                 self._change_level(-1)
             elif event.key == pygame.K_e:
                 self._change_level(1)
-            if event.key in (pygame.K_RETURN, pygame.K_SPACE): return "confirm"
+            if event.key in (pygame.K_RETURN, pygame.K_SPACE): return self._action_or_editor("confirm")
             if event.key == pygame.K_ESCAPE: return "back"
 
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -650,15 +670,21 @@ class SkinSelect:
                 self._change_level(1)
                 return ""
             if self._play_rect and self._play_rect.collidepoint(event.pos):
-                return "confirm"
+                return self._action_or_editor("confirm")
             if getattr(self, "_lan_rect", None) and self._lan_rect.collidepoint(event.pos):
-                return "multiplayer"
+                return self._action_or_editor("multiplayer")
             if self._back_rect and self._back_rect.collidepoint(event.pos):
                 return "back"
+            skins = self._visible_skins()
             for i, r in enumerate(self._card_rects):
                 if r.collidepoint(event.pos):
-                    if self.selected == i: return "confirm"
+                    was_selected = self.selected == i
                     self.selected = i
+                    if i < len(skins) and skins[i].get("custom") and not self._custom_skin_drawn():
+                        self._open_editor(warn_if_undrawn=True)
+                        return ""
+                    if was_selected:
+                        return self._action_or_editor("confirm")
                     if self.audio:
                         self.audio.play("switch")
                     return ""
@@ -673,10 +699,10 @@ class SkinSelect:
         return ""
 
     def _visible_skins(self) -> list[dict]:
-        """Retorna skins padrão ou todas (incluindo personalizada) conforme disponibilidade."""
+        """Monta a lista que aparece na tela, com a Personalizada sempre por último."""
         base = list(SKINS)
+        prim = (70, 170, 255)
         if CUSTOM_SKIN_PATH.is_file():
-            prim = (70, 170, 255)
             try:
                 img = pygame.image.load(str(CUSTOM_SKIN_PATH))
                 rs, gs, bs, cnt = 0, 0, 0, 0
@@ -690,15 +716,15 @@ class SkinSelect:
                     prim = (rs // cnt, gs // cnt, bs // cnt)
             except pygame.error:
                 pass
-            sec = (max(0, prim[0] - 50), max(0, prim[1] - 50), max(0, prim[2] - 50))
-            base.append({
-                "id": 99,
-                "name": "Personalizada",
-                "primary": prim,
-                "secondary": sec,
-                "accent": (245, 200, 75),
-                "custom": True,
-            })
+        sec = (max(0, prim[0] - 50), max(0, prim[1] - 50), max(0, prim[2] - 50))
+        base.append({
+            "id": 99,
+            "name": "Personalizada",
+            "primary": prim,
+            "secondary": sec,
+            "accent": (245, 200, 75),
+            "custom": True,
+        })
         return base
 
     def get_skin(self) -> dict:
@@ -708,7 +734,7 @@ class SkinSelect:
 
     def _draw_arrow_btn(self, surface: pygame.Surface, rect: pygame.Rect,
                         direction: int, hovered: bool, pressed: bool) -> None:
-        """Desenha botão de seta com triângulo geométrico (sem caracteres Unicode)."""
+        """Botão de seta desenhado com triângulo (nada de caractere Unicode)."""
         draw_button(
             surface, rect, "", self.assets.font("body"),
             bg=(42, 74, 132), border=(92, 148, 232),
@@ -816,7 +842,7 @@ class SkinSelect:
             if sel:
                 surface.blit(self._badge_surf, self._badge_surf.get_rect(center=(cx, rect.bottom - 13)))
 
-        # Seletor de Nível e Estado
+        # Onde escolhe o nível e mostra o estado
         cards_bottom = sy_start + (rows - 1) * (card_h + gap + 10) + card_h
         panel_w, panel_h = 460, 58
         panel_rect = pygame.Rect(SCREEN_WIDTH // 2 - panel_w // 2, cards_bottom + 18, panel_w, panel_h)
@@ -848,7 +874,7 @@ class SkinSelect:
         surface.blit(lvl_sub, lvl_sub.get_rect(center=(panel_rect.centerx, panel_rect.y + 17)))
         surface.blit(state_lbl, state_lbl.get_rect(center=(panel_rect.centerx, panel_rect.y + 39)))
 
-        # Botões Voltar e Jogar
+        # Botões de voltar e de jogar
         btn_y = panel_rect.bottom + 14
         btn_h = 48
         self._back_rect = pygame.Rect(SCREEN_WIDTH // 2 - 349, btn_y, 190, btn_h)
@@ -890,7 +916,7 @@ class SkinSelect:
             self._editor.draw(surface)
 
 
-# Game Over / Vitória
+# Telas de game over e de vitória
 class GameOverScreen:
     def __init__(self, assets, audio=None):
         self.assets      = assets
@@ -918,8 +944,8 @@ class GameOverScreen:
         self._stats_bg.fill((16, 20, 32, 200))
         pygame.draw.rect(self._stats_bg, (70, 85, 130), (0, 0, 420, 112), 1, border_radius=10)
         self._label_cache: Dict[tuple, pygame.Surface] = {}
-        # Antes: _editor/_draw_btn_rect só existiam após set_stats() —
-        # handle_event() antes disso levantava AttributeError.
+        # Antes, _editor/_draw_btn_rect só nasciam depois do set_stats() —
+        # se o handle_event() viesse antes, era AttributeError na certa.
         self._editor    = None
         self._draw_btn_rect = pygame.Rect(0, 0, 0, 0)
         self._last_dt   = 0.016
@@ -961,9 +987,9 @@ class GameOverScreen:
                     c["x"] = random.uniform(0, SCREEN_WIDTH)
 
     def _actions_list(self) -> list[str]:
-        # LAN: sem "Próximo Nível" — o próximo mapa é escolhido no lobby.
-        # "Jogar Novamente" na LAN = voltar ao lobby com a mesma sala.
-        # Último nível (27, Amazonas): não há próximo — campanha concluída.
+        # No LAN não tem "Próximo Nível" — quem escolhe o próximo mapa é o lobby.
+        # "Jogar Novamente" no LAN quer dizer voltar pro lobby, na mesma sala.
+        # No último nível (27, Amazonas) não tem próximo — a campanha acabou.
         if self.is_lan:
             return ["restart", "menu"]
         if self.won and self.level < len(STATE_ORDER):

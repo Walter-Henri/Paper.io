@@ -1,7 +1,7 @@
-# Responsabilidade:
-# Criar, atualizar, renderizar e destruir partículas visuais.
-# Oferece emissores de burst, trilha e morte.
-# Não contém lógica de jogo, colisão ou comportamento de entidades.
+# Pra que serve este arquivo:
+# Cria, atualiza, desenha e apaga as partículas da tela.
+# Tem emissor de burst, de trilha e de morte.
+# Regra de jogo, colisão e comportamento de entidade ficam de fora.
 
 from __future__ import annotations
 from collections import deque
@@ -89,7 +89,7 @@ class ParticleSystem:
 
     def emit_claim(self, points: List[Tuple[float, float]],
                    color: Tuple[int, int, int]) -> None:
-        """Faíscas ao longo dos pontos de um polígono capturado."""
+        """Faísca espalhada pelos pontos do polígono que acabou de ser capturado."""
         if not points:
             return
         step = max(1, len(points) // 25)

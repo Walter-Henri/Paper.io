@@ -1,8 +1,8 @@
-# Responsabilidade:
-# Renderizar todos os elementos da HUD durante a partida:
-# barra superior, ranking lateral, indicadores de power-up,
-# minimapa permanente e notificações em tela.
-# Não contém lógica de jogo, colisão ou comportamento de entidades.
+# Pra que serve este arquivo:
+# Desenhar tudo da HUD enquanto a partida rola:
+# barra de cima, ranking do lado, indicadores de power-up,
+# minimapa sempre na tela e as notificações.
+# Regra de jogo, colisão e comportamento de entidade não entram aqui.
 
 from __future__ import annotations
 import math
@@ -19,7 +19,7 @@ from src.ui.ui_theme import draw_panel, draw_button, fit_text, draw_snow
 
 
 def _draw_heart(surface: pygame.Surface, cx: int, cy: int, filled: bool) -> None:
-    """Desenha um coração vetorial nítido na barra superior."""
+    """Coraçãozinho desenhado na mão, bem nítido, pra barra de cima."""
     color = (255, 70, 95) if filled else (75, 45, 55)
     r = 4
     pygame.draw.circle(surface, color, (cx - r + 1, cy - 2), r)
@@ -35,7 +35,7 @@ class HUD:
     def __init__(self, assets):
         self.assets = assets
 
-        # Superfícies estáticas criadas uma única vez
+        # Essas superfícies não mudam, então são criadas uma vez só
         self._top_bar_bg = pygame.Surface((SCREEN_WIDTH, 50), pygame.SRCALPHA)
         self._top_bar_bg.fill((10, 12, 20, 220))
 
@@ -57,7 +57,7 @@ class HUD:
         )
         self._minimap_lbl = self.assets.font("tiny").render("MAPA", True, (160, 180, 210))
 
-        # Caches dinâmicos invalidados apenas quando os valores mudam
+        # Cache do que muda: só invalida quando o valor muda de verdade
         self._badge_key: Optional[tuple] = None
         self._badge_surf: Optional[pygame.Surface] = None
 
@@ -76,7 +76,7 @@ class HUD:
         mm_raw = pygame.Surface((self._mm_size, self._mm_size))
         self._mm_terrain = mm_raw.convert() if pygame.display.get_surface() is not None else mm_raw
 
-        # Botão de pausa (ícone ⏸) à esquerda do indicador "Vivos" e pop-up de pausa
+        # Botão de pausa (ícone ⏸) à esquerda do "Vivos", mais o pop-up de pausa
         self.pause_btn_rect = pygame.Rect(SCREEN_WIDTH // 2 - 84, 7, 30, 30)
         pw, ph = 360, 270
         px = (SCREEN_WIDTH - pw) // 2
@@ -93,9 +93,9 @@ class HUD:
 
         self._notif_cache: Dict[Tuple[str, tuple], Tuple[pygame.Surface, pygame.Surface]] = {}
 
-    # Entrada principal
+    # É por aqui que a HUD é desenhada
     def draw(self, surface: pygame.Surface,
-             session,          # GameSession
+             session,          # a sessão do jogo (GameSession)
              paused: bool = False) -> None:
         self._draw_top_bar(surface, session)
         self._draw_ranking(surface, session)
@@ -114,7 +114,7 @@ class HUD:
             self._draw_pause_popup(surface)
 
     def handle_event(self, event: pygame.event.Event, paused: bool) -> Optional[str]:
-        """Trata cliques no botão de pausa e no menu pop-up de pausa."""
+        """Cuida do clique no botão de pausa e nos botões do pop-up de pausa."""
         if event.type != pygame.MOUSEBUTTONDOWN or event.button != 1:
             return None
         if not paused:
@@ -127,7 +127,7 @@ class HUD:
         return None
 
     def _draw_pause_popup(self, surface: pygame.Surface) -> None:
-        """Desenha o menu pop-up centralizado e responsivo quando o jogo está pausado."""
+        """Desenha o pop-up de pausa centralizado e responsivo, com o jogo pausado."""
         sw, sh = surface.get_size()
         overlay = pygame.Surface((sw, sh), pygame.SRCALPHA)
         overlay.fill((4, 8, 16, 175))
@@ -186,7 +186,7 @@ class HUD:
                 radius=10,
             )
 
-    # Barra superior
+    # Barra de cima
     def _draw_top_bar(self, surface: pygame.Surface, session) -> None:
         player = session.player
         alive = sum(1 for e in session.entities if e.alive)
@@ -214,7 +214,7 @@ class HUD:
             for i in range(4):
                 _draw_heart(bar, hx0 + i * 22, 22, filled=(i < lives))
 
-            # Botão de pausa com ícone vetorial ⏸ (sem texto)
+            # Botão de pausa só com o ícone ⏸ desenhado (sem texto)
             pygame.draw.rect(bar, (32, 42, 64), self.pause_btn_rect, border_radius=8)
             pygame.draw.rect(bar, (85, 130, 195), self.pause_btn_rect, 1, border_radius=8)
             bar_w, bar_h, gap = 4, 14, 4
@@ -226,7 +226,7 @@ class HUD:
 
         surface.blit(self._topbar_surf, (0, 0))
 
-    # Ranking lateral
+    # Ranking do lado da tela
     def _draw_ranking(self, surface: pygame.Surface, session) -> None:
         ranked = sorted(
             [e for e in session.entities if e.alive],
@@ -280,7 +280,7 @@ class HUD:
 
         surface.blit(self._rank_surf, (px, py))
 
-    # Painel de power-ups
+    # Painelzinho dos power-ups
     def _draw_powerup_panel(self, surface: pygame.Surface,
                              session) -> None:
         pu  = session.pu_manager
@@ -288,7 +288,7 @@ class HUD:
         fxs = self.assets.font("tiny")
         pu.draw_hud(surface, fsm, fxs, SCREEN_WIDTH, SCREEN_HEIGHT)
 
-    # Painel de coleta por tipo (somente player)
+    # Painel de coleta separado por tipo (só do player)
     def _draw_collect_panel(self, surface: pygame.Surface, session) -> None:
         pu = session.pu_manager
         counts = getattr(pu, "collected_counts", None)
@@ -330,7 +330,7 @@ class HUD:
 
         surface.blit(self._collect_surf, (px, py))
 
-    # Badge estado / nível
+    # Selo com estado / nível
     def _draw_state_badge(self, surface: pygame.Surface,
                            session) -> None:
         key = (session.level, session.state_name)
@@ -346,7 +346,7 @@ class HUD:
             self._badge_surf = badge
         surface.blit(self._badge_surf, (8, 56))
 
-    # Minimapa permanente
+    # Minimapa que fica sempre visível
     def _draw_minimap(self, surface: pygame.Surface, session) -> None:
         mm = self._mm_size
         mm_x = SCREEN_WIDTH - mm - 12
@@ -403,7 +403,7 @@ class HUD:
 
         surface.blit(self._minimap_lbl, (mm_x + 4, mm_y - 16))
 
-    # Alertas e indicadores
+    # Alertas e indicadores na tela
     def _draw_danger(self, surface: pygame.Surface) -> None:
         t     = pygame.time.get_ticks() / 300.0
         alpha = int(180 + 75 * (math.sin(t) * 0.5 + 0.5))
@@ -419,7 +419,7 @@ class HUD:
         self._shield_border.set_alpha(alpha)
         surface.blit(self._shield_border, (0, 0))
 
-    # Notificações
+    # Notificações que aparecem na tela
     def _draw_notifications(self, surface: pygame.Surface,
                              notifications: list) -> None:
         font = self.assets.font("body")
@@ -444,6 +444,6 @@ class HUD:
             surface.blit(bg, (x - 11, y - 5))
             surface.blit(tsurf, (x, y))
 
-    # Pausa
+    # Tela de pausa
     def _draw_pause(self, surface: pygame.Surface) -> None:
         surface.blit(self._pause_overlay, (0, 0))

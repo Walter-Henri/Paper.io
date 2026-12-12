@@ -1,11 +1,11 @@
-"""Recomputa a ordem dos mapas a partir de assets/data/state_outlines.json.
+"""Recalcula a ordem dos mapas a partir de assets/data/state_outlines.json.
 
-Área = shoelace sobre (lon*cos(lat_média), lat) — corrige a compressão
-leste-oeste. NÃO é a área após project_polygon(): cada estado é escalado
-para caber no mundo 764x764, então a área ajustada mede o formato
-(compacto vs. fino), não o tamanho real — DF ficaria em 23º e PE em 1º.
-Uso: python scripts/compute_state_order.py
-Saída esperada: DF (0.4646) em 1º, Amazonas (127.7958) em 27º.
+A área sai do shoelace sobre (lon*cos(lat_média), lat), que corrige o
+achatamento leste-oeste. Não vale usar a área depois do project_polygon():
+lá cada estado é escalado pra caber no mundo 764x764, então a área ajustada
+mede o formato (compacto ou fino), não o tamanho de verdade — o DF cairia
+pra 23º e PE iria pra 1º. Uso: python scripts/compute_state_order.py
+O esperado na saída: DF (0.4646) em 1º e Amazonas (127.7958) em 27º.
 """
 import json, math, os, sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))

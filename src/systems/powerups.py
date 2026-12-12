@@ -1,7 +1,7 @@
-# Responsabilidade:
-# Gerenciar criação, spawn, coleta, efeitos e renderização dos power-ups.
-# Controla os 5 itens coletáveis e o buff passivo de velocidade nas bordas.
-# Não contém lógica de movimento de entidades, colisão ou lógica de câmera.
+# Pra que serve este arquivo:
+# cuidar da criação, do spawn, da coleta, dos efeitos e do desenho dos power-ups.
+# São os 5 itens coletáveis mais o buff passivo de velocidade nas bordas.
+# Movimento de entidade, colisão e câmera não moram aqui.
 
 from __future__ import annotations
 from collections import deque
@@ -13,7 +13,7 @@ from typing import Deque, List, Dict, Optional, Callable
 from src.config.game_config import SCREEN_WIDTH, SCREEN_HEIGHT
 from src.systems.sprite_manager import sprite_manager
 
-# Identificadores de tipo
+# IDs de cada tipo
 PU_SIZE_UP = "SIZE_UP"
 PU_SPEED   = "SPEED"
 PU_BOMB    = "BOMB"
@@ -30,7 +30,7 @@ POWERUP_DEFS: Dict[str, dict] = {
     PU_MAGNET:  {"duration": 5.0,  "color": (255, 110, 220), "label": "ÍMÃ",      "sprite": "powerup.magnet"},
 }
 
-# Preferencia: constantes em game_config; fallback local se ausentes.
+# De preferência as constantes vêm do game_config; se faltarem, usa o fallback local.
 try:
     from src.config.game_config import (
         PU_MAX_ITEMS, PU_SPAWN_INTERVAL, PU_SPAWN_BATCH,
@@ -53,7 +53,7 @@ except Exception:
 ITEM_RADIUS = 14
 
 
-# Item coletável
+# O item que dá pra coletar
 class PowerUpItem:
     _halo_cache: Dict[tuple, pygame.Surface] = {}
 
@@ -96,7 +96,7 @@ class PowerUpItem:
         r  = max(10, int(self.radius * t))
         sy_b = sy + bob
 
-        # Usa sprite SVG real quando disponível; fallback procedural
+        # Se tiver sprite SVG de verdade, usa ele; senão desenha na mão (procedural)
         if sprite_manager.is_real(self._sprite_key):
             halo = self._get_halo(self.color, r)
             hw, hh = halo.get_size()
@@ -131,7 +131,7 @@ class PowerUpItem:
         return pts
 
 
-# Efeito ativo
+# Efeito que está valendo
 class ActiveEffect:
     def __init__(self, kind: str, duration: float):
         self.kind     = kind
@@ -142,7 +142,7 @@ class ActiveEffect:
         self.elapsed = 0.0
 
     def update(self, dt: float) -> bool:
-        """Retorna True enquanto o efeito estiver ativo."""
+        """True enquanto o efeito ainda estiver valendo."""
         if self.duration <= 0:
             return False
         self.elapsed += dt
@@ -161,7 +161,7 @@ class ActiveEffect:
         return max(0.0, self.duration - self.elapsed)
 
 
-# Partícula auxiliar interna
+# Particulazinha auxiliar, só uso interno
 class _PUParticle:
     __slots__ = ("x","y","vx","vy","life","max_life","color","size","gravity")
 
@@ -190,11 +190,11 @@ class _PUParticle:
         pygame.draw.circle(surface, self.color, (sx, sy), r)
 
 
-# Gerenciador principal
+# Quem gerencia tudo isso
 class PowerUpManager:
     """
-    Controla ciclo de vida completo dos power-ups:
-    spawn → coleta → efeitos ativos → expiração.
+    Cuida da vida inteira dos power-ups:
+    nasce (spawn) → alguém coleta → efeito vale → expira.
     """
 
     def __init__(self, world_width: float, world_height: float):
@@ -207,17 +207,17 @@ class PowerUpManager:
         self._spawn_timer    = 0.0
         self._edge_linger    = 0.0
         self.edge_boost_on   = False
-        # Contagem individual so do que o PLAYER coletou nesta partida.
+        # Contagem separada só do que o PLAYER pegou nesta partida.
         self.collected_counts: Dict[str, int] = {k: 0 for k in POWERUP_DEFS}
-        self.collect_version: int = 0  # HUD pode cachear se quiser
+        self.collect_version: int = 0  # pro HUD cachear, se quiser
         self._hud_panel_bg: Optional[pygame.Surface] = None
         self._hud_label_cache: Dict[tuple, pygame.Surface] = {}
         self._hud_secs_cache: Dict[str, pygame.Surface] = {}
         self._bomb_surf: Optional[pygame.Surface] = None
 
-    # Spawn
+    # Spawn dos itens
     def _try_spawn(self, world=None) -> bool:
-        """Tenta colocar 1 item em area jogavel, longe dos demais. Retorna True se nasceu."""
+        """Tenta largar 1 item em área jogável, longe dos outros. True se nasceu."""
         if len(self.items) >= MAX_ITEMS:
             return False
         margin = SPAWN_MARGIN
@@ -229,7 +229,7 @@ class PowerUpManager:
             if world is not None and hasattr(world, "is_playable_point"):
                 if not world.is_playable_point(x, y):
                     continue
-            # Evita empilhar itens
+            # Não deixa item empilhar em cima do outro
             too_close = False
             for it in self.items:
                 if math.hypot(it.x - x, it.y - y) < MIN_SEPARATION:
@@ -242,13 +242,13 @@ class PowerUpManager:
         return False
 
     def seed_initial_items(self, world=None, count: int | None = None) -> None:
-        """Preenche o mapa no inicio da partida (mais spawners ativos)."""
+        """Enche o mapa logo no começo da partida (mais spawners ativos)."""
         n = count if count is not None else min(MAX_ITEMS, max(6, MAX_ITEMS // 2 + 2))
         for _ in range(n):
             if not self._try_spawn(world):
                 break
 
-    # Update
+    # Update geral
     def update(self, dt: float,
                player_x: float, player_y: float,
                player_radius: float,
@@ -261,16 +261,16 @@ class PowerUpManager:
                collectors: Optional[list] = None,
                collector_bomb_callback: Optional[Callable] = None) -> None:
         """
-        bots                – lista de entidades Bot (para coleta por IA)
-        bot_bomb_callback   – função(ent, cx, cy, radius) chamada quando bot coleta bomba
-        world               – World para spawn so em area jogavel
-        collectors          – humanos remotos (LAN): ANTES só o jogador local e
-                              os bots coletavam — o remoto passava por cima do
-                              item e nada acontecia (item ficava para sempre).
-        collector_bomb_callback – função(ent, cx, cy, radius) p/ bomba de coletor
+        bots                – entidades Bot da lista (pra IA também coletar)
+        bot_bomb_callback   – função(ent, cx, cy, radius) chamada quando um bot pega bomba
+        world               – World, pra só spawnar em área jogável
+        collectors          – humanos remotos (LAN): ANTES só quem jogava local e
+                              os bots coletavam — o remoto andava por cima do
+                              item e não acontecia nada (o item ficava lá pra sempre).
+        collector_bomb_callback – função(ent, cx, cy, radius) pra bomba de coletor
         """
 
-        # Spawn periodico em lote (mais densidade, sem estourar MAX_ITEMS)
+        # Spawn periódico em lote (mais densidade, sem estourar o MAX_ITEMS)
         self._spawn_timer += dt
         if self._spawn_timer >= SPAWN_INTERVAL:
             self._spawn_timer = 0.0
@@ -278,9 +278,9 @@ class PowerUpManager:
                 if not self._try_spawn(world):
                     break
 
-        # Atração magnética (ÍMÃ) para jogador, bots e coletores remotos.
-        # Antes: o ímã arrastava o item sem checar a arena — o item podia
-        # parar fora do contorno do estado (void), inalcançável para sempre.
+        # ÍMÃ puxando item pro jogador, pros bots e pros coletores remotos.
+        # Antes o ímã arrastava sem olhar a arena — o item podia
+        # parar fora do contorno do estado (void), inalcançável pra sempre.
         def _mag_pull(x: float, y: float) -> None:
             for item in self.items:
                 dx = x - item.x
@@ -307,7 +307,7 @@ class PowerUpManager:
                 if c.alive and getattr(c, "magnet_active", False):
                     _mag_pull(c.x, c.y)
 
-        # Coleta pelo jogador (conta so aqui — bots nao entram no painel)
+        # Coleta do jogador (só aqui conta — bot não entra no painel)
         collected_by_player = []
         pickup_r_pad = player_radius + 6
         for item in self.items:
@@ -322,7 +322,7 @@ class PowerUpManager:
             if item not in self.items:
                 continue
             self.items.remove(item)
-            # Contador individual — uma vez por coleta
+            # Contador individual — soma uma vez por coleta
             self.collected_counts[item.kind] = self.collected_counts.get(item.kind, 0) + 1
             self.collect_version += 1
             for d in item.emit_particles():
@@ -331,7 +331,7 @@ class PowerUpManager:
             if on_player_collect is not None:
                 on_player_collect(item.kind)
 
-        # Coleta por bots (efeitos aplicados internamente via bot_effects)
+        # Coleta dos bots (efeito aplicado por dentro, via bot_effects)
         if bots and self.items:
             for bot in bots:
                 if not bot.alive:
@@ -345,10 +345,10 @@ class PowerUpManager:
                         for d in item.emit_particles():
                             self.particles.append(_PUParticle(d))
                         self._apply_to_bot(item.kind, bot, bot_bomb_callback)
-                        break   # um item por bot por tick
+                        break   # um item por bot a cada tick
 
-        # Coleta por humanos remotos (LAN, lado do host): mesmo raio/regra
-        # dos bots, efeito aplicado à própria entidade (bot_effects genérico).
+        # Coleta dos humanos remotos (LAN, lado do host): mesmo raio/regra
+        # dos bots, efeito aplicado na própria entidade (bot_effects genérico).
         if collectors and self.items:
             for ent in collectors:
                 if not ent.alive:
@@ -364,14 +364,14 @@ class PowerUpManager:
                         self._apply_to_entity(
                             item.kind, ent,
                             collector_bomb_callback or bot_bomb_callback)
-                        break  # um item por coletor por tick
+                        break  # um item por coletor a cada tick
 
-        # Efeitos ativos
+        # Efeitos que estão ativos
         expired = [k for k, e in self.active.items() if not e.update(dt)]
         for k in expired:
             del self.active[k]
 
-        # Buff de borda: multiplica ×1.5 enquanto na borda + 1.5s de linger
+        # Buff de borda: ×1.5 enquanto estiver na borda + 1.5s de linger
         if player_on_edge:
             self._edge_linger  = 1.5
             self.edge_boost_on = True
@@ -382,13 +382,13 @@ class PowerUpManager:
             else:
                 self.edge_boost_on = False
 
-        # Partículas de coleta (deque em O(n) sem realocação de lista)
+        # Partículas da coleta (deque em O(n), sem realocar lista)
         for _ in range(len(self.particles)):
             p = self.particles.popleft()
             if p.update(dt):
                 self.particles.append(p)
 
-        # Animações de explosão da bomba
+        # Animação da explosão da bomba
         if self.bomb_anims:
             for b in self.bomb_anims:
                 b["t"] += dt * 2.5
@@ -399,7 +399,7 @@ class PowerUpManager:
         d = POWERUP_DEFS[kind]
         if d["duration"] > 0:
             if kind in self.active:
-                self.active[kind].reset()   # reinicia timer, não acumula
+                self.active[kind].reset()   # zera o timer, não acumula tempo
             else:
                 self.active[kind] = ActiveEffect(kind, d["duration"])
 
@@ -415,9 +415,9 @@ class PowerUpManager:
 
     def _apply_to_entity(self, kind: str, ent,
                          bomb_callback: Optional[Callable] = None) -> None:
-        """Aplica efeito de power-up a um bot ou humano remoto.
-        EAGLE não tem flag na entidade (é efeito de câmera do dono) — só
-        registra a duração, para o snapshot sincronizar o fx."""
+        """Aplica o efeito do power-up num bot ou humano remoto.
+        EAGLE não ganha flag na entidade (é efeito de câmera do dono) — só
+        anota a duração, pro snapshot sincronizar o fx."""
         if not hasattr(ent, "bot_effects") or ent.bot_effects is None:
             ent.bot_effects = {}
 
@@ -450,11 +450,11 @@ class PowerUpManager:
 
     def _apply_to_bot(self, kind: str, bot,
                       bot_bomb_callback: Optional[Callable] = None) -> None:
-        """Compat: delega p/ _apply_to_entity."""
+        """Compatibilidade: só repassa pro _apply_to_entity."""
         self._apply_to_entity(kind, bot, bot_bomb_callback)
 
     def update_bot_effects(self, dt: float, bots: list) -> None:
-        """Atualiza efeitos temporários dos bots e reverte ao expirar."""
+        """Atualiza os efeitos temporários dos bots e desfaz quando expiram."""
         for bot in bots:
             if not bot.alive or not hasattr(bot, "bot_effects") or not bot.bot_effects:
                 continue
@@ -478,7 +478,7 @@ class PowerUpManager:
         self._edge_linger = 0.0
         self.edge_boost_on = False
 
-    # Propriedades de modificadores
+    # Propriedades dos modificadores
     def has(self, kind: str) -> bool:
         return kind in self.active
 
@@ -507,10 +507,10 @@ class PowerUpManager:
     def magnet_active(self) -> bool:
         return self.has(PU_MAGNET)
 
-    # Renderização no mundo
+    # Desenho no mundo
     def draw_world(self, surface: pygame.Surface,
                    ox: float, oy: float) -> None:
-        # Animações de explosão da bomba (reutilizando scratch surface 200x200)
+        # Explosão da bomba (reaproveitando a scratch surface 200x200)
         if self.bomb_anims:
             if self._bomb_surf is None:
                 self._bomb_surf = pygame.Surface((200, 200), pygame.SRCALPHA)
@@ -527,15 +527,15 @@ class PowerUpManager:
                 pygame.draw.circle(bs, (*b["color"], alpha),      (100, 100), min(98, r), 4)
                 surface.blit(bs, (cx - 100, cy - 100))
 
-        # Partículas
+        # Partículas soltas
         for p in self.particles:
             p.draw(surface, ox, oy)
 
-        # Itens
+        # Itens no chão
         for item in self.items:
             item.draw(surface, ox, oy)
 
-    # Painel HUD de efeitos ativos
+    # Painel do HUD com os efeitos ativos
     def draw_hud(self, surface: pygame.Surface,
                  font_sm: pygame.font.Font,
                  font_xs: pygame.font.Font,

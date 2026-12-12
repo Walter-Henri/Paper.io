@@ -1,8 +1,8 @@
-"""Progressão por níveis em ordem crescente (fase 6).
+"""Níveis subindo em ordem, do menor pro maior (fase 6).
 
-Regras: campanha solo começa no nível 1 (Distrito Federal); vitória mostra
-a tela de vitória com "Próximo Nível" que abre o nível seguinte (2 =
-Sergipe, ...); no nível 27 (Amazonas) não há próximo — campanha concluída.
+Na campanha solo começa no nível 1 (Distrito Federal). Ganhou, aparece a
+tela de vitória com "Próximo Nível", que abre o nível seguinte (2 =
+Sergipe, e assim por diante); no 27 (Amazonas) não tem próximo, acabou a campanha.
 """
 import os, sys
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
@@ -44,7 +44,7 @@ def test_session_maps_level_to_state():
 def test_level_28_does_not_wrap_to_level_1():
     s = GameSession(SKINS[0], 28)
     try:
-        assert s.state_name == "Amazonas"  # travado em 27, não volta p/ DF
+        assert s.state_name == "Amazonas"  # preso no 27, não dá a volta pro DF
     finally:
         s.cleanup()
 
@@ -55,7 +55,7 @@ def test_victory_screen_offers_next_level():
     assert scr._next_rect is not None
     ev = pygame.event.Event(pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": scr._next_rect.center})
     assert scr.handle_event(ev) == "next_level"
-    # tecla N também avança
+    # apertar N faz o mesmo avanço
     ev = pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_n})
     assert scr.handle_event(ev) == "next_level"
 
@@ -84,7 +84,7 @@ def test_lan_victory_has_no_next_level():
     assert scr._actions_list() == ["restart", "menu"]
 
 def test_advance_sequence_1_to_5():
-    # simula o avanço do main.py: vitória no N -> próximo = N+1
+    # imita o avanço que o main.py faz: ganhou no N, próximo é N+1
     level = 1
     seen = []
     for _ in range(4):

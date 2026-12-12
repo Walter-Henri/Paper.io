@@ -1,6 +1,6 @@
 """
-ui_theme.py — Sistema de design compartilhado para menus e pop-ups.
-Paleta oficial PaperWorlds: azul-marinho (#0B1F44), creme (#F7EED6) e dourado (#F5C84B).
+ui_theme.py — visual compartilhado dos menus e pop-ups.
+As cores oficiais do PaperWorlds: azul-marinho (#0B1F44), creme (#F7EED6) e dourado (#F5C84B).
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ _SNOWFLAKES: list[list[float]] = []
 
 
 def draw_snow(surface: pygame.Surface, dt: float = 0.016) -> None:
-    """Desenha flocos de neve suaves quando o Tema Natalino está ativo."""
+    """Joga os floquinhos de neve na tela quando o Tema Natalino está ligado."""
     if not theme_manager.is_christmas():
         return
     sw, sh = surface.get_size()
@@ -36,7 +36,7 @@ def fit_text(
     color: tuple[int, int, int],
     max_width: int,
 ) -> pygame.Surface:
-    """Renderiza texto garantindo que sua largura nunca ultrapasse max_width."""
+    """Renderiza o texto já garantindo que ele não passa de max_width."""
     surf = font.render(text, True, color)
     if max_width > 16 and surf.get_width() > max_width:
         ratio = max_width / surf.get_width()
@@ -47,7 +47,7 @@ def fit_text(
 
 
 def wrap_text(font: pygame.font.Font, text: str, max_width: int) -> list[str]:
-    """Quebra texto em múltiplas linhas para caber dentro de max_width."""
+    """Parte o texto em várias linhas pra caber dentro de max_width."""
     words = text.split()
     if not words:
         return [""]
@@ -72,7 +72,7 @@ def draw_panel(
     radius: int = 16,
     shadow_offset: int = 6,
 ) -> None:
-    """Desenha painel moderno com sombra suave, fundo azul-marinho e borda dourada."""
+    """Desenha o painel com sombrinha suave, fundo azul-marinho e borda dourada."""
     if shadow_offset > 0:
         shadow = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
         pygame.draw.rect(shadow, (0, 0, 0, 120), shadow.get_rect(), border_radius=radius)
@@ -87,7 +87,7 @@ def draw_panel(
     pygame.draw.rect(panel, bg, panel.get_rect(), border_radius=radius)
     pygame.draw.rect(panel, border, panel.get_rect(), 2, border_radius=radius)
     if theme_manager.is_christmas():
-        # Detalhe sutil de neve no topo do painel
+        # Nevezinha discreta no topo do painel
         pygame.draw.line(panel, (240, 248, 255), (radius, 2), (rect.w - radius, 2), 3)
     surface.blit(panel, rect.topleft)
 
@@ -105,12 +105,12 @@ def draw_button(
     text_color: tuple[int, int, int] = (245, 248, 255),
     text_pad_left: int = 0,
 ) -> None:
-    """Desenha botão moderno com sombra, hover, feedback de clique e texto ajustado.
+    """Desenha o botão com sombra, hover, resposta ao clique e texto que cabe.
 
-    text_pad_left: reserva espaço à esquerda (ex.: círculo de rádio) —
-    o texto é centralizado no espaço restante, sem invadi-lo."""
+    text_pad_left: guarda um espaço na esquerda (ex.: o círculo de rádio) —
+    o texto fica centralizado no que sobra, sem invadir esse espaço."""
     if rect.w <= 0 or rect.h <= 0:
-        return  # retângulo vazio: antes, o texto era desenhado em (0,0)
+        return  # retângulo vazio: sem isso, o texto acabava desenhado em (0,0)
     draw_rect = rect.copy()
     if pressed:
         draw_rect.y += 2

@@ -27,12 +27,12 @@ def test_atual_enables_bg_sprites():
     tm.set_interface_theme("atual")
     assert tm.interface_theme == "atual" and tm.show_bg is True
     assert tm.label() == "Arte - mapa do Brasil em papel, arte única"
-    assert tm.toggle_bg() is False  # volta p/ padrao
+    assert tm.toggle_bg() is False  # e volta direto pro padrao
     assert tm.interface_theme == "padrao"
 
 def test_legacy_set_theme_applies_argument():
     tm = ThemeManager()
-    tm.set_theme("atual")  # antes: ignorava o argumento e fixava "padrao"
+    tm.set_theme("atual")  # antigamente ignorava o argumento e cravava "padrao"
     assert tm.interface_theme == "atual"
 
 def _click(menu, rect):
@@ -51,13 +51,13 @@ def test_settings_to_interface_and_back():
     assert set(menu._interface_btn_rects) == {"padrao", "atual", "arte_gif", "natalino", "back"}
     _click(menu, menu._interface_btn_rects["atual"])
     assert theme_manager.interface_theme == "atual" and theme_manager.show_bg is True
-    menu.draw(surf)  # tema atual: ramo com sprite de bg — sem crash
+    menu.draw(surf)  # tema atual: caminho com sprite de bg, sem quebrar
     _click(menu, menu._interface_btn_rects["arte_gif"])
     assert theme_manager.interface_theme == "arte_gif" and theme_manager.show_bg is True
-    menu.draw(surf)  # tema arte GIF: ramo com GIF animado — sem crash
+    menu.draw(surf)  # tema arte GIF: caminho com GIF animado, sem quebrar
     _click(menu, menu._interface_btn_rects["natalino"])
     assert theme_manager.interface_theme == "natalino" and theme_manager.show_bg is True
-    menu.draw(surf)  # tema natalino: ramo com bg natalino + neve — sem crash
+    menu.draw(surf)  # tema natalino: caminho com bg natalino + neve, sem quebrar
     _click(menu, menu._interface_btn_rects["back"])
     assert menu.show_settings is True and menu.show_interface_settings is False
     menu.draw(surf)
@@ -79,6 +79,6 @@ def test_save_roundtrip_interface_theme(tmp_path):
     main_mod._write_save({"interface_theme": "atual", "high_score": 0, "skin_id": 0, "level": 1})
     data = main_mod._load_save()
     assert data["interface_theme"] == "atual"
-    # save antigo só com "theme" continua legível (fallback do main.py)
+    # save velho, só com "theme", segue legível (fallback do main.py)
     main_mod._write_save({"theme": "atual"})
     assert main_mod._load_save()["theme"] == "atual"

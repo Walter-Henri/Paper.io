@@ -1,18 +1,18 @@
 """
-bot.py — TerritórIO: Edição Brasil
-------------------------------------
-Responsabilidade:
-    Implementar a IA dos bots usando máquina de estados finitos (FSM)
-    com avaliação de utilidade em 6 estados:
-        expand, return, hunt, intercept, evade, collect_pu
+bot.py — cérebro dos bots no TerritórIO: Edição Brasil
+=======================================================
+O que mora aqui:
+    É aqui que fica a IA dos bots, numa máquina de estados finitos (FSM)
+    que avalia utilidade e troca entre 6 estados:
+        são eles: expand, return, hunt, intercept, evade, collect_pu
 
-    Integra DifficultyProfile para suportar 3 níveis de dificuldade
-    configuráveis sem alterar artificialmente a velocidade.
+    Usa o DifficultyProfile pra dar conta de 3 níveis de dificuldade
+    que dá pra configurar sem mexer na velocidade de forma artificial.
 
-    Bots coletam power-ups de forma estratégica quando o perfil permite.
-    Renderiza com sprite_manager (sprite real ou fallback procedural).
+    Se o perfil deixar, o bot ainda desvia pra pegar power-up quando vale a pena.
+    O desenho passa pelo sprite_manager: sprite de verdade se tiver, senão o fallback procedural.
 
-Não contém lógica do jogador humano, power-ups globais ou colisão global.
+Jogador humano, power-ups globais e colisão global não são problema daqui.
 """
 
 from __future__ import annotations
@@ -38,29 +38,29 @@ logger = logging.getLogger(__name__)
 
 class Bot(Entity):
     """
-    Bot adversário com IA baseada em FSM e avaliação de utilidade.
+    Adversário controlado pela máquina: FSM + avaliação de utilidade decidindo o que fazer.
 
-    Parâmetros:
-        x, y                — posição inicial no mundo
-        skin                — dicionário de skin (primary, secondary, accent)
-        name                — nome exibido na HUD
-        difficulty_profile  — DifficultyProfile (sempre perfil dificil no jogo)
+    O que entra no construtor:
+        x, y                — onde ele nasce no mundo
+        skin                — dict da skin (primary, secondary, accent)
+        name                — nome que aparece na HUD
+        difficulty_profile  — DifficultyProfile (no jogo é sempre o perfil dificil)
 
-    Estados da FSM:
-        evade       — fuga quando trilha própria está ameaçada (maior prioridade)
-        return      — retorno ao território quando trilha está longa
-        collect_pu  — desvio para coletar power-up próximo lucrativo
-        intercept   — interceptação preditiva da trajetória inimiga
-        hunt        — corte direto da trilha inimiga
-        expand      — exploração e captura estratégica de território (padrão)
+    Os estados em que ele pode estar:
+        evade       — fugir quando a própria trilha está ameaçada (prioridade máxima)
+        return      — voltar pro território quando a trilha já ficou longa
+        collect_pu  — desviar pra pegar um power-up perto que compensa
+        intercept   — cortar o caminho do inimigo prevendo pra onde ele vai
+        hunt        — ir direto cortar a trilha do inimigo
+        expand      — sair explorando e pegando território com estratégia (o padrão)
 
-    Atributos públicos relevantes:
-        state       — estado atual da FSM (string)
-        difficulty  — valor numérico 0.0–2.0 derivado do perfil
-        bot_effects — dict de efeitos de power-up ativos {tipo: ActiveEffect}
+    Atributos públicos que importam:
+        state       — em que estado da FSM ele está agora (string)
+        difficulty  — número de 0.0 a 2.0 tirado do perfil
+        bot_effects — dict com os efeitos de power-up ativos {tipo: ActiveEffect}
     """
 
-    # Prioridade de tipos de power-up por estado (sobrescrita pelo perfil)
+    # Ordem de preferência dos power-ups em cada estado (o perfil pode sobrescrever)
     _DEFAULT_PU_PRIORITY = {
         "expand":     ["BOMB", "SPEED", "SIZE_UP", "SHIELD", "EAGLE"],
         "hunt":       ["SPEED", "SIZE_UP", "BOMB",  "SHIELD", "EAGLE"],
@@ -78,7 +78,7 @@ class Bot(Entity):
         name: str = "",
         difficulty_profile: DifficultyProfile | str = DEFAULT_DIFFICULTY,
     ) -> None:
-        # Resolve perfil (aceita string ou objeto)
+        # Perfil pode vir como string ou já pronto; resolve aqui
         if isinstance(difficulty_profile, str):
             self._profile = get_profile(difficulty_profile)
         else:
@@ -96,7 +96,7 @@ class Bot(Entity):
         self.kind = "bot"
         self.base_speed = speed
 
-        # Valor numérico legado (usado em alguns cálculos internos)
+        # Número legado que ainda entra em uns cálculos internos
         self.difficulty = self._profile.speed_multiplier
 
         self._think_timer    = random.uniform(0, self._profile.think_interval)
@@ -105,19 +105,19 @@ class Bot(Entity):
         self._last_pos       = (x, y)
         self._stuck_timer    = 0.0
         self._pu_target: Optional[Any] = None
-        self.bot_effects: dict = {}     # efeitos de power-up ativos
+        self.bot_effects: dict = {}     # power-ups fazendo efeito agora
 
-    #
-    # Propriedade de perfil
-    #
+    # ---
+    # Acesso ao perfil
+    # ---
     @property
     def profile(self) -> DifficultyProfile:
-        """Perfil de dificuldade imutável associado a este bot."""
+        """O DifficultyProfile deste bot; não muda depois de criado."""
         return self._profile
 
-    #
-    # Ciclo de IA principal
-    #
+    # ~~~
+    # Onde a IA roda de verdade
+    # ~~~
     def update_ai(
         self,
         dt: float,
@@ -126,17 +126,17 @@ class Bot(Entity):
         powerup_items: Optional[List] = None,
     ) -> None:
         """
-        Avalia o estado da FSM e executa a ação correspondente.
+        Decide o estado da FSM e já faz o que esse estado manda.
 
-        A reavaliação ocorre a cada `think_interval` segundos (definido
-        pelo DifficultyProfile). Entre reavaliações, o bot segue na
-        direção já definida — isso evita oscilação e reduz custo computacional.
+        Essa decisão só é refeita a cada `think_interval` segundos (quem define
+        isso é o DifficultyProfile). No meio-tempo, o bot só continua na
+        direção que já tinha — evita ficar oscilando e sai bem mais barato.
 
-        Parâmetros:
-            dt            — delta time em segundos
-            world         — instância de World (leitura de território)
-            entities      — todas as entidades vivas (Player + Bots)
-            powerup_items — lista de PowerUpItem disponíveis no mapa
+        Recebe:
+            dt            — delta time, em segundos
+            world         — o World, pra consultar de quem é cada pedaço do mapa
+            entities      — todo mundo vivo na partida (Player + Bots)
+            powerup_items — PowerUpItem que estão espalhados pelo mapa
         """
         if not self.alive:
             return
@@ -146,7 +146,7 @@ class Bot(Entity):
             return
         self._think_timer = self._profile.think_interval
 
-        # Anti-stuck: força guinada se o bot não se moveu
+        # Travou no lugar? Força uma virada pra destravar
         dx = self.x - self._last_pos[0]
         dy = self.y - self._last_pos[1]
         if math.hypot(dx, dy) < 2.0:
@@ -161,20 +161,20 @@ class Bot(Entity):
         trail_len = len(self.trail.points)
         own       = world.is_own_territory(self.x, self.y, self.id)
 
-        # Prioridade 1: Evade (sobrevivência — compara distância do inimigo à trilha vs distância até casa)
+        # 1º Evade: sobreviver primeiro — inimigo perto da trilha vs. distância até em casa
         if trail_len > 4 and self._assess_danger(entities, world):
             self.state = "evade"
             self._do_evade(world, entities)
             return
 
-        # Prioridade 2: Return (trilha longa ou loop pronto para fechar)
+        # 2º Return: trilha longa demais ou loop já pronto pra fechar
         max_trail = int(16 + 32 * self._profile.max_trail_factor)
         if not own and trail_len > max_trail:
             self.state = "return"
             self._do_return(world)
             return
 
-        # Prioridade 3: Collect power-up
+        # 3º Collect: vale desviar pra pegar power-up?
         if powerup_items:
             best_pu = self._best_powerup(powerup_items, entities)
             if best_pu is not None:
@@ -184,7 +184,7 @@ class Bot(Entity):
                 return
         self._pu_target = None
 
-        # Prioridade 4: Intercept
+        # 4º Intercept: dá pra prever e cortar alguém?
         if random.random() < self._profile.intercept_prob:
             pt = self._find_intercept(world, entities)
             if pt is not None:
@@ -192,7 +192,7 @@ class Bot(Entity):
                 self._steer_to(*pt)
                 return
 
-        # Prioridade 5: Hunt
+        # 5º Hunt: tem trilha inimiga dando sopa por perto?
         if random.random() < self._profile.hunt_prob:
             pt = self._find_hunt_target(entities)
             if pt is not None:
@@ -200,20 +200,20 @@ class Bot(Entity):
                 self._steer_to(*pt)
                 return
 
-        # Prioridade 6: Expand (padrão)
+        # 6º Expand: nada acima rolou, então só expande (padrão)
         self.state = "expand"
         self._do_expand(world)
 
-    #
-    # Comportamentos por estado
-    #
+    # ---
+    # O que cada estado faz na prática
+    # ---
     def _do_expand(self, world) -> None:
         """
-        Captura território de forma estratégica.
+        Sai pegando território sem virar pra qualquer lado.
 
-        Avança na direção atual por `patience` avaliações antes de redirecionar.
-        A probabilidade de mudança espontânea é inversamente proporcional ao
-        fator de trilha máxima (bots mais cautelosos mudam menos de direção).
+        Segue reto por `patience` avaliações antes de pensar em virar.
+        A chance de virar do nada cai conforme sobe o
+        fator de trilha máxima (bot mais cauteloso fica mudando menos de direção).
         """
         self._wander_steps += 1
         patience  = int(6 + 12 * self._profile.max_trail_factor)
@@ -224,29 +224,29 @@ class Bot(Entity):
 
     def _do_return(self, world) -> None:
         """
-        Retorna ao território pelo caminho mais curto.
+        Volta pro próprio território pelo caminho mais curto que achar.
 
-        Usa busca lookahead em 4 direções candidatas, penalizando bordas
-        e preferindo caminhos que cruzem o próprio território rapidamente.
+        Olha pra frente nas 4 direções candidatas (lookahead), punindo borda
+        e preferindo o caminho que entra no próprio território logo.
         """
         best = self._best_direction_toward_own(world, lookahead=28)
         if best:
             self.set_direction(*best)
         else:
-            # Sem raio reto ate casa (mapa concavo): vira preferindo o
-            # proprio territorio, nunca expandindo com a trilha exposta.
+            # Nenhuma reta chega em casa (mapa côncavo, né): vira mirando o
+            # próprio território, sem inventar de expandir com a trilha exposta.
             self._strategic_turn(world, prefer_own=True)
 
     def _do_evade(self, world, entities: List[Entity]) -> None:
         """
-        Foge para o próprio território desviando da ameaça mais próxima.
+        Corre pro próprio território tentando não dar de cara com a ameaça mais perto.
 
-        Combina a direção de fuga (oposta ao inimigo) com a direção para
-        casa. Se as duas forem compatíveis, prioriza o retorno ao território.
+        Junta duas ideias: fugir pro lado oposto ao inimigo e ir pra
+        casa. Se as duas combinarem, o retorno ao território vem primeiro.
         """
         threat_dir = self._threat_direction(entities)
-        # Mesmo alcance do retorno: casa a 150-336 px precisa ser vista
-        # justamente quando a trilha esta ameacada.
+        # Mesmo alcance do retorno de propósito: casa a 150-336 px tem que
+        # aparecer justamente na hora em que a trilha está ameaçada.
         home_dir   = self._best_direction_toward_own(world, lookahead=28)
         if home_dir and threat_dir:
             if home_dir != (-threat_dir[0], -threat_dir[1]):
@@ -258,30 +258,30 @@ class Bot(Entity):
         elif threat_dir:
             self.set_direction(*threat_dir)
 
-    #
-    # Avaliação de power-ups
-    #
+    # ---
+    # Vale a pena desviar pro power-up?
+    # ---
     def _best_powerup(
         self, items: List, entities: List[Entity]
     ) -> Optional[Any]:
         """
-        Seleciona o power-up com maior utilidade esperada.
+        Escolhe o power-up que parece render mais.
 
-        Função de pontuação:
-            score = (1 - dist/max_dist) + rank_bonus - risco_trilha
+        A conta do score é:
+            fica: score = (1 - dist/max_dist) + rank_bonus - risco_trilha
 
-        Onde rank_bonus favorece tipos prioritários do perfil de dificuldade
-        e risco_trilha penaliza o desvio quando a trilha está exposta.
+        Nela, rank_bonus empurra pra cima os tipos que o perfil de dificuldade prioriza
+        e risco_trilha segura o desvio quando a trilha está exposta.
 
-        Parâmetros:
-            items    — lista de PowerUpItem disponíveis
-            entities — usada para detectar perigo antes de desviar
+        Recebe:
+            items    — os PowerUpItem que estão disponíveis
+            entities — serve pra checar o perigo antes de inventar desvio
 
-        Retorna:
-            PowerUpItem com maior score, ou None se nenhum for lucrativo.
+        Devolve:
+            O PowerUpItem de maior score, ou None se nenhum compensar.
         """
         trail_len = len(self.trail.points)
-        # Não desviar em situação de perigo ou trilha muito longa
+        # Com perigo ou trilha longa demais, nem pensar em desviar
         if trail_len > 55 or self._assess_danger(entities):
             return None
 
@@ -289,7 +289,7 @@ class Bot(Entity):
             self._DEFAULT_PU_PRIORITY.get(self.state, [])
         )
         max_dist   = self._profile.powerup_max_dist
-        best_score = 0.20          # score mínimo para considerar valer o desvio
+        best_score = 0.20          # abaixo disso o desvio não compensa
         best_item  = None
 
         for item in items:
@@ -297,15 +297,15 @@ class Bot(Entity):
             if dist > max_dist:
                 continue
 
-            # Pontuação base: proximidade normalizada
+            # Base do score: quanto mais perto, maior
             score = 1.0 - (dist / max_dist)
 
-            # Bônus por tipo prioritário
+            # Tipo prioritário ganha um empurrão
             if item.kind in priority:
                 rank   = priority.index(item.kind)
                 score += (len(priority) - rank) * 0.12
 
-            # Penalidade por trilha exposta
+            # Trilha exposta desconta no score
             if trail_len > 15:
                 score -= 0.25 * (trail_len / 60)
 
@@ -315,14 +315,14 @@ class Bot(Entity):
 
         return best_item
 
-    #
-    # Busca de alvos
-    #
+    # ---
+    # Procurando quem atacar
+    # ---
     def _find_hunt_target(
         self, entities: List[Entity]
     ) -> Optional[Tuple[float, float]]:
         """
-        Localiza o ponto mais próximo e vulnerável de uma trilha inimiga.
+        Acha o pedaço de trilha inimiga mais perto e mais vulnerável pra cortar.
         """
         hunt_range = AI_HUNT_RANGE * self._profile.hunt_range_factor * 1.25
         best_dist2 = hunt_range * hunt_range
@@ -348,16 +348,16 @@ class Bot(Entity):
         self, world, entities: List[Entity]
     ) -> Optional[Tuple[float, float]]:
         """
-        Prevê a posição futura de um inimigo e mira à frente dele.
+        Tenta adivinhar onde o inimigo vai estar e mira um pouco à frente dele.
 
-        Estratégia de interceptação:
-            1. Para cada inimigo com trilha exposta, calcula a posição
-               prevista em `lookahead_steps` passos de reavaliação.
-            2. Pontua pela extensão da trilha (mais trilha = mais área
-               a conquistar) e penaliza pela distância ao ponto previsto.
+        Como a interceptação funciona:
+            1. Pra cada inimigo com a trilha exposta, estima a posição
+               dele daqui a `lookahead_steps` passos de reavaliação.
+            2. Dá nota pelo tamanho da trilha (trilha maior = mais área
+               pra conquistar) e desconta conforme a distância até esse ponto.
 
-        Retorna:
-            Coordenadas do ponto de interceptação ótimo, ou None.
+        Devolve:
+            As coordenadas do melhor ponto de interceptação, ou None.
         """
         hunt_range = AI_HUNT_RANGE * self._profile.hunt_range_factor * 1.4
         best_score = 0.0
@@ -369,8 +369,8 @@ class Bot(Entity):
                 continue
             if len(e.trail.points) < 10:
                 continue
-            # Posição prevista; se cair fora do mapa (inimigo rumo a borda),
-            # mira na posicao atual dele em vez de guiar o bot para a parede.
+            # Se a posição prevista cair fora do mapa (inimigo indo pra borda),
+            # mira onde ele está agora, senão o bot vai direto pra parede.
             step_dist = e.speed * self._profile.think_interval * look
             pred_x    = e.x + e.direction[0] * step_dist
             pred_y    = e.y + e.direction[1] * step_dist
@@ -386,13 +386,13 @@ class Bot(Entity):
 
         return best_pt if best_score > 0.0 else None
 
-    #
-    # Avaliação de perigo
-    #
+    # ---
+    # Tem perigo de verdade?
+    # ---
     def _assess_danger(self, entities: List[Entity], world=None) -> bool:
         """
-        Verifica se algum inimigo ameaça a trilha ou está mais perto dela
-        do que o bot está do próprio território.
+        Vê se algum inimigo está ameaçando a trilha ou chegando nela
+        antes de o bot conseguir voltar pro próprio território.
         """
         pts = self.trail.points
         if len(pts) < 4:
@@ -400,7 +400,7 @@ class Bot(Entity):
         danger_r = AI_DANGER_RANGE * self._profile.danger_range_factor
         danger_r2 = danger_r * danger_r
 
-        # Distância estimada até o próprio território
+        # Chute da distância até pisar no próprio território
         own_dist = 9999.0
         if world is not None:
             step_size = CELL_SIZE * 2
@@ -420,7 +420,7 @@ class Bot(Entity):
         for e in entities:
             if e is self or not e.alive:
                 continue
-            # Alcance dinâmico: se o inimigo está mais perto da trilha do que nós de casa, foge!
+            # Alcance muda com a situação: inimigo mais perto da trilha do que a gente de casa = foge!
             thresh2 = max(danger_r2, (own_dist * 1.15) ** 2) if own_dist < 400.0 else danger_r2
             for pt in pts[::3]:
                 dx = e.x - pt[0]
@@ -433,10 +433,10 @@ class Bot(Entity):
         self, entities: List[Entity]
     ) -> Optional[Tuple[int, int]]:
         """
-        Calcula a direção de fuga em relação ao inimigo mais próximo.
+        Descobre pra que lado fugir do inimigo que está mais perto.
 
-        Retorna:
-            Tupla de direção (dx, dy) ou None se não houver inimigo.
+        Devolve:
+            A tupla de direção (dx, dy), ou None se não tiver inimigo nenhum.
         """
         nearest_dist = 9_999.0
         nearest: Optional[Entity] = None
@@ -453,25 +453,25 @@ class Bot(Entity):
         return (1 if dx > 0 else -1, 0) if abs(dx) >= abs(dy) \
             else (0, 1 if dy > 0 else -1)
 
-    #
-    # Navegação
-    #
+    # ---
+    # Pra que lado virar
+    # ---
     def _steer_to(self, tx: float, ty: float) -> None:
         """
-        Define a melhor direção em 90° para alcançar o ponto (tx, ty).
+        Escolhe a melhor direção de 90° pra chegar no ponto (tx, ty).
 
-        Usa produto interno (dot product) para escolher entre as direções
-        candidatas (excluindo reversão de 180°).
+        Compara as direções pelo produto interno (dot product)
+        candidatas, tirando fora a reversão de 180°.
 
-        Parâmetros:
-            tx, ty — coordenadas do alvo no mundo
+        Recebe:
+            tx, ty — onde o alvo está no mundo
         """
         dx, dy   = tx - self.x, ty - self.y
         length   = math.hypot(dx, dy) or 1.0
         nx, ny   = dx / length, dy / length
-        # Exclui a reversao de 180 graus: voltar sobre a propria trilha
-        # gera poligono de claim degenerado ao fechar o loop. O bot chega
-        # ao alvo com dois giros de 90 graus nas proximas avaliacoes.
+        # Nada de reversão de 180°: voltar por cima da própria trilha
+        # faz o polígono de claim nascer degenerado quando o loop fecha. O bot
+        # chega no alvo com dois giros de 90° nas próximas avaliações.
         rev = (-self.direction[0], -self.direction[1])
         candidates = [d for d in DIRECTIONS if d != rev]
         best_dir = max(candidates, key=lambda d: d[0] * nx + d[1] * ny)
@@ -479,21 +479,21 @@ class Bot(Entity):
 
     def _strategic_turn(self, world, prefer_own: bool = False) -> None:
         """
-        Avalia cada direção candidata por uma função de pontuação multi-critério.
+        Dá uma nota pra cada direção candidata juntando vários critérios.
 
-        Critérios (em ordem de peso):
-            1. Células sem dono à frente (+0.5 / step, decaimento por distância)
-            2. Células inimigas (+0.3 / step, captura oportunista)
-            3. Células próprias (-0.1 / step, evita entrar no próprio território)
-            4. Proximidade de borda (-0.6, penalidade de risco)
-            5. Ruído aleatório leve (evita comportamento determinístico)
-        Com prefer_own=True (retorno à base) o sentido inverte: célula
-        própria vale +0.5 / step e célula sem dono -0.1 / step, para o bot
-        voltar para casa em vez de continuar expandindo com a trilha exposta.
+        O que entra na nota (do que pesa mais pro que pesa menos):
+            1. Célula sem dono logo à frente (+0.5 / step, valendo menos conforme afasta)
+            2. Célula inimiga (+0.3 / step, captura oportunista se der)
+            3. Célula própria (-0.1 / step, pra não ficar entrando no próprio território)
+            4. Borda chegando perto (-0.6, é risco e tem que punir)
+            5. Um ruído aleatório leve (senão o comportamento fica determinístico demais)
+        Com prefer_own=True (hora de voltar pra base) inverte tudo: célula
+        própria passa a valer +0.5 / step e célula sem dono -0.1 / step, pro bot
+        voltar pra casa em vez de seguir expandindo com a trilha exposta.
 
-        Parâmetros:
-            world — instância de World para consulta de ownership
-            prefer_own — True quando o bot precisa voltar ao próprio território
+        Recebe:
+            world — o World, pra perguntar de quem é cada célula (ownership)
+            prefer_own — True quando ele precisa voltar pro próprio território
         """
         candidates = list(DIRECTIONS)
         scored = []
@@ -502,9 +502,9 @@ class Bot(Entity):
             px, py = self.x, self.y
             blocked = False
             for step in range(1, 7):
-                # Amostra uniforme: 6 px por passo (6, 12, 18, 24, 30, 36).
-                # Antes o passo era multiplicado pelo indice (6, 18, 36, 60,
-                # 90, 126 px) e uma parede a 24 px caia entre duas amostras.
+                # Amostragem uniforme: 6 px de cada vez (6, 12, 18, 24, 30, 36).
+                # Antes o passo multiplicava pelo índice (6, 18, 36, 60,
+                # 90, 126 px) e uma parede a 24 px caía bem entre duas amostras.
                 px += d[0] * CELL_SIZE
                 py += d[1] * CELL_SIZE
                 if not world.is_playable_point(px, py):
@@ -528,17 +528,17 @@ class Bot(Entity):
         self, world, lookahead: int = 20
     ) -> Optional[Tuple[int, int]]:
         """
-        Encontra a direção que leva ao próprio território mais rapidamente.
+        Acha qual direção chega mais rápido no próprio território.
 
-        Realiza busca em linha reta em cada direção candidata por até
-        `lookahead` passos de tamanho CELL_SIZE * 2.
+        Pra cada direção candidata, vai andando em linha reta por até
+        `lookahead` passos de CELL_SIZE * 2 cada um.
 
-        Parâmetros:
-            world     — instância de World
-            lookahead — número máximo de passos de busca
+        Recebe:
+            world     — o World da partida
+            lookahead — até quantos passos essa busca pode ir
 
-        Retorna:
-            Tupla (dx, dy) da melhor direção, ou None se não encontrar.
+        Devolve:
+            A tupla (dx, dy) da melhor direção, ou None se não achar nenhuma.
         """
         candidates = list(DIRECTIONS)
         best_dir, best_steps = None, lookahead + 1
@@ -560,19 +560,19 @@ class Bot(Entity):
 
     def _force_unstick(self, world) -> None:
         """
-        Mecanismo anti-stuck: força direção perpendicular quando o bot
-        permanece imóvel por mais de 1.5 s.
+        Anti-stuck na prática: se o bot ficar parado por mais de
+        1.5 s, força ele pra uma direção perpendicular.
 
-        Tenta primeiro as direções perpendiculares à atual;
-        fallback: direção aleatória não reversa.
+        Primeiro tenta as perpendiculares à direção atual;
+        se não der, sorteia uma direção que não seja a reversa.
         """
         perp = [
             (-self.direction[1],  self.direction[0]),
             ( self.direction[1], -self.direction[0]),
         ]
         random.shuffle(perp)
-        # Perto de um canto, o ponto a 30 px pode ser parede com espaco
-        # livre a 12 px: testa curto antes de testar longo.
+        # Num canto, 30 px pra frente pode já ser parede mesmo com espaço
+        # livre a 12 px: por isso testa curto antes de testar longo.
         for dist in (12, 30):
             for d in perp:
                 px = self.x + d[0] * dist
@@ -580,31 +580,31 @@ class Bot(Entity):
                 if world.is_playable_point(px, py):
                     self.set_direction(*d)
                     return
-        # Ultimo recurso: uma das perpendiculares, nunca a direcao atual
-        # (continuar empurrando a parede) nem a reversao.
+        # Se nada funcionou, vai numa das perpendiculares mesmo: nunca a atual
+        # (seria seguir empurrando a parede) e nunca a reversão.
         self.set_direction(*random.choice(perp))
         logger.debug("Bot '%s' anti-stuck ativado.", self.name)
 
-    #
-    # Renderização
-    #
+    # ---
+    # Desenhando o bot na tela
+    # ---
     def draw(self, surface: pygame.Surface,
              camera_offset: Tuple[float, float]) -> None:
         """
-        Renderiza o bot na superfície com offset de câmera.
+        Desenha o bot na superfície já descontando o offset da câmera.
 
-        Usa sprite configurado em sprites.json ou fallback procedural.
-        Exibe indicador visual de estado (ponto colorido acima do bot).
+        Usa o sprite que estiver no sprites.json, ou o fallback procedural.
+        Ainda mostra o estado com um pontinho colorido em cima do bot.
         """
         ox, oy = camera_offset
 
-        # Trilha com cor modificada por estado (apenas enquanto vivo)
+        # Cor da trilha muda um pouco com o estado (só enquanto ele está vivo)
         if self.alive and len(self.trail.points) >= 2:
             t = self.trail
-            pad = TRAIL_WIDTH + 32  # inclui o segmento até a cabeça
+            pad = TRAIL_WIDTH + 32  # conta também o pedaço até a cabeça
             if (t.max_x >= ox - pad and t.min_x <= ox + SCREEN_WIDTH + pad
                     and t.max_y >= oy - pad and t.min_y <= oy + SCREEN_HEIGHT + pad):
-                # Rastro até o centro da cabeça (idem Entity.draw).
+                # Rastro desenhado até o meio da cabeça (igual no Entity.draw).
                 pts = [(int(p[0] - ox), int(p[1] - oy)) for p in t.points]
                 pts.append((int(self.x - ox), int(self.y - oy)))
                 pygame.draw.lines(surface, self.secondary, False, pts, TRAIL_WIDTH + 4)
@@ -650,7 +650,7 @@ class Bot(Entity):
             rw, rh = ring.get_size()
             surface.blit(ring, (sx - rw // 2, sy - rh // 2))
 
-        # Indicador de estado (ponto colorido)
+        # Pontinho que mostra o estado atual
         state_colors = {
             "hunt":       (255,  60,  60),
             "intercept":  (255, 120,   0),
@@ -664,7 +664,7 @@ class Bot(Entity):
         self.draw_name_tag(surface, sx, sy, r, extra_lift=6)
 
     def _trail_color_by_state(self) -> Tuple[int, int, int]:
-        """Retorna cor da trilha levemente modificada pelo estado atual."""
+        """Cor da trilha com um leve ajuste conforme o estado atual."""
         c = self.color
         if self.state == "hunt":
             return (min(255, c[0] + 40), max(0, c[1] - 20), max(0, c[2] - 20))

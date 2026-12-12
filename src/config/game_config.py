@@ -1,25 +1,25 @@
-# Constantes e configuracoes do jogo.
+# constantes e configurações do jogo, tudo concentrado aqui
 import os
 
 _PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
-# Janela
+# janela
 SCREEN_WIDTH  = 1280
 SCREEN_HEIGHT = 720
 FPS           = 60
 WINDOW_TITLE  = "PAPERWORLD"
 GAME_VERSION  = "1.4.5"
 
-# Mundo: area = 75% de 882x882 ( -25% area ). Escala linear = sqrt(0.75).
+# mundo: área = 75% de 882x882 (-25% de área); escala linear = sqrt(0.75).
 CELL_SIZE    = 6
 _WORLD_BASE   = 882
 _LINEAR_SCALE = (0.75) ** 0.5
-WORLD_COLS   = int(round(_WORLD_BASE * _LINEAR_SCALE))  # 764
-WORLD_ROWS   = int(round(_WORLD_BASE * _LINEAR_SCALE))  # 764
+WORLD_COLS   = int(round(_WORLD_BASE * _LINEAR_SCALE))  # sai 764
+WORLD_ROWS   = int(round(_WORLD_BASE * _LINEAR_SCALE))  # idem aqui, 764
 WORLD_WIDTH  = WORLD_COLS * CELL_SIZE
 WORLD_HEIGHT = WORLD_ROWS * CELL_SIZE
 
-# Power-ups / spawners
+# power-ups e quem faz eles nascerem (os spawners)
 PU_MAX_ITEMS      = 26
 PU_SPAWN_INTERVAL = 2.6
 PU_SPAWN_BATCH    = 4
@@ -27,7 +27,7 @@ PU_MIN_SEPARATION = 88.0
 PU_SPAWN_MARGIN   = 72.0
 PU_SPAWN_ATTEMPTS = 16
 
-# Jogador
+# jogador
 PLAYER_SPEED      = 155.0
 PLAYER_RADIUS     = 9
 TRAIL_WIDTH       = 5
@@ -35,21 +35,21 @@ TRAIL_SAMPLE_DIST = 3.5
 MIN_CLAIM_POINTS  = 10
 CLOSE_THRESHOLD   = 22.0
 
-# Ressurreicao: raio minimo de celulas livres (sem tinta) para renascer.
-# O disco inteiro precisa estar jogavel e sem dono.
+# respawn: raio mínimo de células livres (sem tinta) pra poder renascer.
+# o disco inteiro tem que estar jogável e sem dono, senão não nasce ali.
 RESPAWN_CLEAR_RADIUS_CELLS = 4
 RESPAWN_SEED_RADIUS_CELLS  = 4
 
-# Vidas (player e bots)
+# vidas — vale pro player e pros bots
 STARTING_LIVES = 4
 
-# Bots
+# bots
 BOT_SPEED_BASE  = 125.0
-NUM_BOTS        = 8  # solo: 8 bots. Em LAN o nº é derivado do formato (ver abaixo).
+NUM_BOTS        = 8  # no solo são 8 bots; em LAN o nº sai do formato (ver logo abaixo).
 
-# Formatos multiplayer — FFA (cada um por si, sem times) em todos eles.
-# total = nº máximo de participantes (humanos + bots). Modular: basta
-# acrescentar uma entrada aqui; spawns, colisões e vitória usam total_slots.
+# formatos do multiplayer — todos FFA (cada um por si, sem times).
+# total = teto de participantes (humanos + bots). Pra adicionar formato
+# novo é só pôr outra entrada aqui; spawns, colisões e vitória leem total_slots.
 MATCH_FORMATS = {
     "1v1": {"label": "1 vs 1", "total": 2},
     "2v2": {"label": "2 vs 2", "total": 4},
@@ -70,15 +70,15 @@ BOT_NAMES = [
     "Apex", "Rune",  "Flux",   "Spark", "Orbit", "Cipher",
 ]
 
-# Colisao
+# colisão
 KILL_RADIUS          = PLAYER_RADIUS + 2
 SELF_IMMUNITY_POINTS = 22
 MIN_SELF_TRAIL       = 24
 
-# Camera
+# câmera
 CAMERA_LERP = 0.15
 
-# Cores
+# cores
 BG_COLOR   = (28,  32,  38)
 GRID_COLOR = (38,  42,  50)
 WHITE      = (255, 255, 255)
@@ -87,14 +87,14 @@ YELLOW     = (255, 220, 50)
 RED        = (255, 70,  70)
 GREEN      = (80,  220, 120)
 
-# Direcoes
+# direções
 DIR_UP    = (0, -1)
 DIR_DOWN  = (0,  1)
 DIR_LEFT  = (-1, 0)
 DIR_RIGHT = (1,  0)
 DIRECTIONS = [DIR_UP, DIR_DOWN, DIR_LEFT, DIR_RIGHT]
 
-# Skins
+# skins
 SKINS = [
     {"id": 0, "name": "Azure",   "primary": (70,  170, 255), "secondary": (40,  100, 180), "accent": (200, 230, 255)},
     {"id": 1, "name": "Crimson", "primary": (255, 70,  70),  "secondary": (180, 30,  30),  "accent": (255, 200, 200)},
@@ -108,5 +108,5 @@ SKINS = [
     {"id": 9, "name": "Lime",    "primary": (160, 255, 50),  "secondary": (90,  160, 20),  "accent": (220, 255, 180)},
 ]
 
-# Persistencia (sempre relativo a raiz do projeto, independente do CWD)
+# save: caminho sempre a partir da raiz do projeto, não importa o CWD
 SAVE_FILE = os.path.join(_PROJECT_ROOT, "territorio_save.json")

@@ -1,5 +1,5 @@
 """
-lan_lobby.py — Tela de Lobby Multijogador LAN (Criar Sala / Entrar em Sala)
+lan_lobby.py — lobby do multiplayer LAN (criar sala / entrar numa sala)
 """
 
 from __future__ import annotations
@@ -15,22 +15,22 @@ from src.ui.ui_theme import draw_button, draw_panel, fit_text
 
 
 class LanLobbyScreen:
-    """Gerencia o fluxo de escolha, criação de sala (Host) e entrada (Cliente) em LAN."""
+    """Cuida do caminho todo: escolher, criar a sala (Host) e entrar nela (Cliente) via LAN."""
 
     def __init__(self, assets, audio=None) -> None:
         self.assets = assets
         self.audio = audio
-        self.mode: str = "choice"  # choice | host | join | client_wait
+        self.mode: str = "choice"  # pode ser choice | host | join | client_wait
         self.server: Optional[LanServer] = None
         self.client: Optional[LanClient] = None
 
         self.ip_text: str = "127.0.0.1"
         self.player_name: str = "Jogador"
-        self.active_field: str = "ip"  # ip | name
+        self.active_field: str = "ip"  # pode ser ip | name
         self.error_msg: str = ""
         self.level_idx: int = 0
         self.skin_idx: int = 0
-        # Formato FFA (todos contra todos, sem times) + composição de slots.
+        # Formato FFA (todo mundo contra todo mundo, sem time) e como os slots se montam.
         self.format_key: str = DEFAULT_MATCH_FORMAT
         self.bots_enabled: bool = True
 
@@ -48,15 +48,15 @@ class LanLobbyScreen:
         self._ip_box = pygame.Rect(SCREEN_WIDTH // 2 - 190, 250, 380, 46)
         self._name_box = pygame.Rect(SCREEN_WIDTH // 2 - 190, 338, 380, 46)
         self._btn_connect = pygame.Rect(SCREEN_WIDTH // 2 - 150, 420, 300, 52)
-        # Fileira de cores (SKINS): (rect, skin_idx), refeita a cada draw.
+        # Fileira de cores (SKINS): guarda (rect, skin_idx) e é refeita a cada draw.
         self._color_rects: list = []
 
     def reset(self, skin_idx: int = 0, keep_lan: bool = False) -> None:
-        # Revanche: keep_lan=True reutiliza servidor/cliente vivos — sem
-        # fechar sockets, sem perder os jogadores conectados.
+        # Revanche: com keep_lan=True, reaproveita servidor/cliente que já estão vivos — sem
+        # fechar socket e sem derrubar quem já está conectado.
         if keep_lan and self.server is not None:
-            # Revanche: mantém a cor escolhida na sala (não volta p/ skin_idx
-            # padrão da seleção solo, que seria resetar a cor do host).
+            # Revanche: a cor escolhida na sala continua (não volta pro skin_idx
+            # padrão da seleção solo, porque isso resetaria a cor do host).
             self.mode = "host"; self.error_msg = ""; self.skin_idx = self.server.host_skin_idx
             self.server.reset_match()
             return
@@ -70,7 +70,7 @@ class LanLobbyScreen:
         self.skin_idx = skin_idx
 
     def reuse_for_rematch(self) -> bool:
-        """Volta ao lobby com a mesma sala. False se não há conexão viva."""
+        """Volta pro lobby na mesma sala. Devolve False se não tiver conexão viva."""
         if self.server is not None:
             self.reset(keep_lan=True); return True
         if self.client is not None and self.client.connected:
@@ -93,7 +93,7 @@ class LanLobbyScreen:
             self.server.total_slots = int(MATCH_FORMATS[self.format_key]["total"])
             self.server.broadcast_lobby()
 
-    # --- Seleção exclusiva de cores (SKINS = cores dos personagens) ---
+    # === Cor exclusiva pra cada um (SKINS são as cores dos personagens) ===
     def _lobby_players(self) -> list:
         if self.server is not None:
             return self.server.get_players_info()
@@ -116,7 +116,7 @@ class LanLobbyScreen:
         return normalize_skin_idx(self.skin_idx)
 
     def taken_skins(self) -> dict:
-        """skin_idx -> nome de quem a ocupa, exceto o próprio jogador."""
+        """skin_idx -> nome de quem está usando a cor, tirando o próprio jogador."""
         own = self._own_id()
         return {
             normalize_skin_idx(p.get("skin_idx", 0)): str(p.get("name", "?"))
@@ -125,10 +125,10 @@ class LanLobbyScreen:
         }
 
     def _request_color(self, idx: int) -> bool:
-        """Troca a própria cor no lobby. Host valida na hora; cliente pede
-        ao host e só aplica quando o lobby_state confirmar (sem otimismo).
-        Antes da sala existir (choice), troca local direta. Retorna False
-        se a cor estiver ocupada por outro jogador."""
+        """Troca a própria cor no lobby. O host confere na hora; o cliente
+        pede pro host e só troca quando o lobby_state confirmar (nada de otimismo).
+        Antes da sala existir (choice), a troca é local e direta. Devolve False
+        se outro jogador já estiver com aquela cor."""
         idx = normalize_skin_idx(idx)
         if idx == self._own_skin_idx():
             return True
@@ -154,8 +154,8 @@ class LanLobbyScreen:
         return False
 
     def _draw_color_row(self, surface: pygame.Surface, y: int) -> None:
-        """Fileira de swatches das 10 cores (SKINS). Própria: borda dourada
-        + ✓. Ocupada por outro: X e sem clique. Refeita a cada draw."""
+        """Fileira com as 10 cores (SKINS). A sua: borda dourada
+        + ✓. A de outro jogador: X e nem clica. Refeita a cada draw."""
         f_tiny = self.assets.font("tiny")
         own = self._own_skin_idx()
         taken = self.taken_skins()
@@ -173,7 +173,7 @@ class LanLobbyScreen:
             pygame.draw.rect(surface, skin["primary"], r, border_radius=6)
             if idx == own:
                 pygame.draw.rect(surface, (245, 200, 75), r, 3, border_radius=6)
-                # Check desenhado (a fonte não tem o glifo ✓).
+                # O check é desenhado na mão (a fonte não tem o glifo ✓).
                 pygame.draw.lines(surface, (255, 255, 255), False,
                                   [(r.x + 7, r.centery), (r.centerx - 1, r.bottom - 8),
                                    (r.right - 7, r.y + 7)], 2)
@@ -228,12 +228,12 @@ class LanLobbyScreen:
         self.mode = "client_wait"
 
     def update(self, dt: float) -> str:
-        """Atualiza estado do lobby; retorna 'start_client' quando o host iniciar."""
+        """Atualiza o lobby; devolve 'start_client' quando o host der a largada."""
         if self.mode == "client_wait" and self.client is not None:
             self.format_key = self.client.format_key
             self.bots_enabled = self.client.bots_enabled
-            # Cor confirmada pelo host (welcome/lobby_state): sem ela, o
-            # cliente iniciaria a partida com a cor pedida, não a atribuída.
+            # Cor que o host confirmou (welcome/lobby_state): sem pegar ela, o
+            # cliente começaria a partida com a cor que pediu, não a que foi dada.
             self.skin_idx = normalize_skin_idx(self.client.skin_idx)
             if self.client.match_started:
                 self.level_idx = self.client.level_idx
@@ -454,8 +454,8 @@ class LanLobbyScreen:
                         bg=(34, 68, 128), border=(110, 160, 230), hovered=self._btn_bots.collidepoint(mouse))
             for idx, p in enumerate(players[:8]):
                 role = " [Anfitrião]" if p.get("is_host") else ""
-                # 2 colunas x 4 linhas (antes 1 coluna: 8 linhas invadiam os
-                # botões de formato) + bolinha com a cor de cada jogador.
+                # 2 colunas x 4 linhas (antes era 1 coluna só: as 8 linhas invadiam os
+                # botões de formato) + bolinha pintada com a cor de cada jogador.
                 col, row = idx % 2, idx // 2
                 px = SCREEN_WIDTH // 2 - 180 + col * 200
                 py = 228 + row * 24

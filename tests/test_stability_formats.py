@@ -21,7 +21,7 @@ def test_assets_medium_font_exists():
 def test_gameover_handle_event_before_set_stats():
     scr = GameOverScreen(Assets())
     ev = pygame.event.Event(pygame.KEYDOWN, key=pygame.K_ESCAPE)
-    assert scr.handle_event(ev) == "menu"  # antes: AttributeError (_editor)
+    assert scr.handle_event(ev) == "menu"  # antes isso estourava AttributeError (_editor)
 
 def test_finish_once_and_summary():
     s = GameSession(SKINS[0], 1)
@@ -30,20 +30,20 @@ def test_finish_once_and_summary():
         assert s.finished and s.won and s.winner_name == s.player.name
         assert len(s.match_summary) == len(s.entities)
         assert s.match_summary[0]["id"] == s.player.id or True
-        # guarda anti-dupla: segundo _finish não sobrescreve
+        # trava contra chamada dupla: o segundo _finish não pode sobrescrever o primeiro
         s._finish(won=False, end_reason="trail_cut")
         assert s.won and s.end_reason == "paint"
     finally:
         s.cleanup()
 
 def test_self_trail_never_kills():
-    # Regra do Paper.io (fase 7): passar sobre o proprio rastro NAO mata,
-    # nem jogador nem bot — nem cruzando um trecho antigo da propria trilha.
+    # Regra do Paper.io (fase 7): pisar no próprio rastro NÃO mata,
+    # nem jogador nem bot — mesmo cruzando um pedaço antigo da própria trilha.
     s = GameSession(SKINS[0], 1, num_bots=1)
     try:
         p = s.player
         p.trail.set_points([(p.x - 350 + i * 3.5, p.y) for i in range(100)])
-        p.x, p.y = p.x - 210, p.y  # cabeça sobre o segmento ~40 da propria trilha
+        p.x, p.y = p.x - 210, p.y  # cabeça bem em cima do segmento ~40 da própria trilha
         kills = check_collisions(s.entities, p, False)
         assert not any(v is p for _, v in kills), kills
         bot = s.bots[0]
@@ -80,7 +80,7 @@ def test_format_4v4_with_bots_fills_slots():
         assert len(host.entities) == 8, len(host.entities)
         assert len(host.bots) == 6
         assert all(e.kind == "bot" for e in host.bots)
-        # spawns distribuídos: distância mínima entre entidades > 120px
+        # spawn bem espalhado: distância mínima entre entidades acima de 120px
         pts = [(e.x, e.y) for e in host.entities]
         mind = min(math.hypot(a[0]-b[0], a[1]-b[1]) for i, a in enumerate(pts) for b in pts[i+1:])
         assert mind > 120, mind
@@ -98,7 +98,7 @@ def test_rematch_keeps_lan_alive():
         host2 = GameSession(SKINS[0], 1, lan_server=srv, match_format="1v1", bots_enabled=False)
         try:
             assert len(host2.entities) == 2 and not host2.finished
-            assert host2.world.count_owned(host2.player.id) > 0  # seed novo, grade limpa
+            assert host2.world.count_owned(host2.player.id) > 0  # rematch começa do zero: seed novo e grade limpa
         finally:
             host2.cleanup()
     finally:

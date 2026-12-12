@@ -1,7 +1,7 @@
-# Responsabilidade:
-# Gerenciar o acompanhamento suave da câmera ao jogador e
-# o cálculo do offset de renderização.
-# Não contém lógica de jogo, colisão ou renderização de entidades.
+# Pra que serve este arquivo:
+# Faz a câmera seguir o jogador de forma suave e calcula
+# o offset que o desenho usa pra posicionar tudo na tela.
+# Regra de jogo, colisão e desenho de entidade não moram aqui.
 
 from __future__ import annotations
 from typing import Tuple

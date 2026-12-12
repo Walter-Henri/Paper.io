@@ -6,13 +6,13 @@ import logging
 import math
 import pygame
 
-# Garante que src/ seja encontrado independente do diretório de execução
+# sem isso, rodar de outra pasta quebra o import de src/
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-# Filtragem bilinear no modo SCALED (melhora nitidez em tela cheia 1080p/1440p/4K)
+# filtragem bilinear no SCALED, pra tela cheia 1080p/1440p/4K ficar mais nítida
 os.environ.setdefault("SDL_RENDER_SCALE_QUALITY", "1")
 
-# Configura logging antes de qualquer import do projeto
+# logging primeiro, antes de importar o resto do projeto
 from src.core.log_setup import configure_logging
 configure_logging(debug="--debug" in sys.argv)
 logger = logging.getLogger(__name__)
@@ -30,18 +30,18 @@ from src.ui.menus               import MainMenu, SkinSelect, GameOverScreen
 from src.ui.lan_lobby           import LanLobbyScreen
 
 
-# Estados
+# estados da tela principal
 STATE_MENU      = "menu"
 STATE_SELECT    = "select"
 STATE_LAN_LOBBY = "lan_lobby"
 STATE_PLAYING   = "playing"
 STATE_GAMEOVER  = "gameover"
 
-TARGET_DT = 1.0 / FPS       # 1/60 s — passo fixo da simulação
-MAX_DT    = TARGET_DT * 5   # acumula no máximo ~5 frames de lag
+TARGET_DT = 1.0 / FPS       # 1/60s: é o passo fixo que a simulação avança
+MAX_DT    = TARGET_DT * 5   # teto do acúmulo: ~5 frames de lag, passou disso descarta
 
 
-# Persistência
+# save: ler e gravar
 def _load_save() -> dict:
     try:
         if os.path.isfile(SAVE_FILE):
@@ -60,9 +60,9 @@ def _write_save(data: dict) -> None:
         logger.warning("Falha ao gravar save %s: %s", SAVE_FILE, exc)
 
 
-# Encerramento seguro
+# desligar sem deixar sujeira pra trás
 def _cleanup(session: GameSession | None = None) -> None:
-    """Libera sessão, mixer e pygame sem encerrar o processo à força."""
+    """Fecha sessão, mixer e pygame na boa, sem matar o processo na marra."""
     if session is not None:
         session.cleanup()
     try:
@@ -74,22 +74,22 @@ def _cleanup(session: GameSession | None = None) -> None:
 
 
 def _quit(session: GameSession | None = None) -> None:
-    """Encerra sessão, mixer e pygame e sai com código 0."""
+    """Fecha sessão, mixer e pygame e encerra com código 0."""
     _cleanup(session)
     sys.exit(0)
 
 
-# Loop principal
+# loop principal — daqui pra baixo é o jogo rodando
 def main() -> None:
     pygame.init()
 
-    # Mixer separado do init principal para evitar delay de áudio
+    # mixer inicializado à parte, senão o áudio atrasa
     try:
         pygame.mixer.init(frequency=22050, size=-16, channels=2, buffer=512)
     except pygame.error as exc:
         logger.warning("Mixer indisponível: %s", exc)
 
-    # Janela: SCALED + vsync mantém proporção, nitidez e sem tearing em tela cheia
+    # janela em SCALED + vsync: mantém proporção e nitidez, sem tearing no fullscreen
     flags  = pygame.DOUBLEBUF | pygame.SCALED
     try:
         screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT), flags, vsync=1)
@@ -100,12 +100,12 @@ def main() -> None:
 
     clock = pygame.time.Clock()
 
-    # Sistemas compartilhados
+    # sistemas que todo mundo compartilha
     assets = Assets()
     audio  = AudioManager()
     audio.play_track("music_menu.ogg")
 
-    # Pré-carrega sprites reais usados com frequência — evita hitches em runtime
+    # já carrega os sprites mais usados pra não dar hitch no meio do jogo
     sprite_manager.preload([
         "player.default",  "bot.default",
         "powerup.size_up", "powerup.speed",
@@ -116,14 +116,14 @@ def main() -> None:
         "ui.star",
     ])
 
-    # Telas de UI (criadas uma única vez, reutilizadas)
+    # telas criadas uma vez só e reaproveitadas depois
     main_menu    = MainMenu(assets, audio)
     skin_select  = SkinSelect(assets, audio)
     lan_lobby    = LanLobbyScreen(assets, audio)
     gameover_scr = GameOverScreen(assets, audio)
     hud          = HUD(assets)
 
-    # Cache estático da contagem regressiva
+    # contagem regressiva já renderizada e guardada em cache
     countdown_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
     countdown_overlay.fill((0, 0, 0, 110))
     countdown_cap = assets.font("small").render("Prepare-se", True, (220, 230, 245))
@@ -132,7 +132,7 @@ def main() -> None:
         for n in (1, 2, 3)
     }
 
-    # Botões de Mute e Ajuste do Volume
+    # dica de mute/volume que aparece no canto
     _audio_hint_font = assets.font("small")
     _audio_hint_cache: tuple = (None, None, None)
     _audio_hint_surf: pygame.Surface | None = None
@@ -167,20 +167,20 @@ def main() -> None:
         target.blit(_audio_hint_surf, (x, y))
 
     save_data  = _load_save()
-    # Tema inicial: "padrao" quando não há preferência salva (ou valor inválido).
-    # Chave nova "interface_theme"; "theme" antiga é lida como fallback.
+    # tema de abertura: sem preferência salva (ou com valor inválido) vai de "padrao".
+    # a chave atual é "interface_theme"; a antiga "theme" só entra como fallback.
     theme_manager.set_interface_theme(
         save_data.get("interface_theme") or save_data.get("theme") or "padrao")
     save_data["interface_theme"] = theme_manager.interface_theme
     high_score = float(save_data.get("high_score", 0))
-    # Campanha solo começa no nível 1 (Distrito Federal); o save guarda o
-    # progresso como registro, não como ponto de partida.
+    # campanha solo sempre arranca no nível 1 (Distrito Federal); o save só
+    # guarda o progresso como registro, não manda onde a partida começa.
     level      = 1
     skin_idx   = int(save_data.get("skin_id", 0))
     skin_select.selected = skin_idx if 0 <= skin_idx < len(SKINS) else 0
     skin_select.level    = 1
 
-    # Máquina de estados
+    # onde a máquina de telas está agora
     state:   str                = STATE_MENU
     session: GameSession | None = None
     gameover_is_lan: bool = False
@@ -188,7 +188,7 @@ def main() -> None:
     countdown                   = 0.0
     _last_cd_n                  = 0
 
-    # FPS display — atualiza o título a cada 1 segundo
+    # FPS no título, atualizado de 1 em 1 segundo
     _fps_timer  = 0.0
     _fps_display = 0
     _sim_acc = 0.0
@@ -213,10 +213,10 @@ def main() -> None:
                 return screen
 
     def _safe_session(skin, lvl, **kw):
-        """Cria GameSession sem crashar o loop: erro vira log + lobby/menu."""
+        """Tenta criar a GameSession sem derrubar o loop: se der erro, vira log e volta pro lobby/menu."""
         try:
             return GameSession(skin, lvl, audio=audio, **kw)
-        except Exception as exc:  # noqa: BLE001 — estabilidade > propagação
+        except Exception as exc:  # noqa: BLE001 — melhor logar e seguir vivo do que propagar e derrubar tudo
             logger.exception("Falha ao iniciar partida (nível %s): %s", lvl, exc)
             lan_lobby.error_msg = f"Não foi possível iniciar a partida: {exc}"
             return None
@@ -224,11 +224,11 @@ def main() -> None:
     try:
         running = True
         while running:
-            # clock.tick libera o scheduler do SO entre frames (baixo uso de CPU)
+            # clock.tick devolve o tempo pro SO entre frames (a CPU agradece)
             frame_dt = clock.tick(FPS) / 1000.0
             _sim_acc += min(frame_dt, MAX_DT)
 
-            # Eventos
+            # fila de eventos
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     _write_save({
@@ -239,7 +239,7 @@ def main() -> None:
                     })
                     _quit(session)
 
-                # Mute / Fullscreen / Alt+F4 globais
+                # atalhos globais: mute, fullscreen e Alt+F4
                 if event.type == pygame.KEYDOWN:
                     if event.key == pygame.K_m:
                         audio.toggle()
@@ -264,13 +264,13 @@ def main() -> None:
                         })
                         _quit(session)
 
-                # Menu principal
+                # menu principal
                 if state == STATE_MENU:
                     action = main_menu.handle_event(event)
                     if action == "play":
                         audio.play("click")
-                        # "Jogar" = nova campanha no nível 1 (o jogador pode
-                        # mudar o nível nas setas da tela de seleção).
+                        # "Jogar" abre campanha nova no nível 1 (dá pra trocar o nível nas
+                        # setinhas da tela de seleção, se quiser).
                         level = 1
                         skin_select.level = 1
                         state = STATE_SELECT
@@ -293,7 +293,7 @@ def main() -> None:
                         })
                         _quit(session)
 
-                # Lobby Multijogador LAN
+                # lobby do multiplayer LAN
                 elif state == STATE_LAN_LOBBY:
                     action = lan_lobby.handle_event(event)
                     if action == "back":
@@ -318,7 +318,7 @@ def main() -> None:
                         audio.play_track("music_jogo.ogg")
                         state = STATE_PLAYING
 
-                # Seleção de skin
+                # escolha de skin
                 elif state == STATE_SELECT:
                     action = skin_select.handle_event(event)
                     if action == "confirm":
@@ -344,7 +344,7 @@ def main() -> None:
                         audio.play("click2")
                         state = STATE_MENU
 
-                # Partida
+                # dentro da partida
                 elif state == STATE_PLAYING:
                     hud_action = hud.handle_event(event, paused)
                     if hud_action == "pause":
@@ -371,15 +371,15 @@ def main() -> None:
                         elif not paused and session is not None:
                             session.player.handle_keydown(event.key)
 
-                # Game Over / Vitória
+                # fim de jogo / vitória
                 elif state == STATE_GAMEOVER:
                     action = gameover_scr.handle_event(event)
                     if action == "restart":
                         audio.play("click")
                         if not gameover_is_lan:
-                            skin_select.level = level  # repete o nível jogado
+                            skin_select.level = level  # volta pro mesmo nível que acabou de jogar
                         if gameover_is_lan and lan_lobby.reuse_for_rematch():
-                            # Revanche LAN: mesma sala, lobby reaberto.
+                            # revanche LAN: mesma sala, lobby aberto de novo.
                             audio.play_track("music_menu.ogg")
                             state = STATE_LAN_LOBBY
                         else:
@@ -391,7 +391,7 @@ def main() -> None:
                         state = STATE_MENU
                     elif action == "next_level":
                         audio.play("click")
-                        # `level` é o nível concluído; o próximo é level+1.
+                        # `level` aqui ainda é o nível que foi concluído; o próximo é level+1.
                         level = min(level + 1, skin_select.max_level)
                         skin_select.level = level
                         if session is not None:
@@ -406,8 +406,8 @@ def main() -> None:
                         audio.play_track("music_jogo.ogg")
                         state   = STATE_PLAYING
 
-            # Persiste a escolha de tema assim que ela muda (navegação e
-            # partidas não a resetam: theme_manager é singleton).
+            # tema mudou, grava na hora (navegar pelas telas e jogar partidas
+            # não resetam a escolha: theme_manager é singleton).
             if save_data.get("interface_theme") != theme_manager.interface_theme:
                 save_data["interface_theme"] = theme_manager.interface_theme
                 _write_save({
@@ -417,7 +417,7 @@ def main() -> None:
                     "interface_theme": theme_manager.interface_theme,
                 })
 
-            # Update com passo fixo de 1/60 s
+            # simulação em passo fixo de 1/60s
             while _sim_acc >= TARGET_DT:
                 _sim_acc -= TARGET_DT
                 dt = TARGET_DT
@@ -465,7 +465,7 @@ def main() -> None:
                             keys = pygame.key.get_pressed()
                             try:
                                 session.update(dt, keys)
-                            except Exception as exc:  # noqa: BLE001
+                            except Exception as exc:  # noqa: BLE001 — erro na partida vira log e volta pro menu, sem crashar
                                 logger.exception("Erro no update da partida: %s", exc)
                                 session.cleanup()
                                 session = None
@@ -519,7 +519,7 @@ def main() -> None:
                 elif state == STATE_GAMEOVER:
                     gameover_scr.update(dt)
 
-            # Renderização (uma vez por frame, após a simulação)
+            # desenho: uma vez por frame, depois de simular
             if state == STATE_MENU:
                 main_menu.draw(screen)
 
@@ -533,7 +533,7 @@ def main() -> None:
                 try:
                     session.draw(screen, assets, paused)
                     hud.draw(screen, session, paused)
-                except Exception as exc:  # noqa: BLE001
+                except Exception as exc:  # noqa: BLE001 — erro desenhando a partida vira log e volta pro menu
                     logger.exception("Erro no draw da partida: %s", exc)
                     session.cleanup()
                     session = None
@@ -553,10 +553,10 @@ def main() -> None:
             if state != STATE_SELECT:
                 _draw_audio_hint(screen)
 
-            # Flip — envia o frame renderizado para o display
+            # flip: manda o frame pronto pro display
             pygame.display.flip()
 
-            # Título com FPS (atualiza a cada 1 s para não sobrecarregar)
+            # FPS no título, só de 1 em 1s pra não pesar
             _fps_timer += frame_dt
             if _fps_timer >= 1.0:
                 _fps_timer   = 0.0

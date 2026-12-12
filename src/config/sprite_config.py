@@ -1,25 +1,25 @@
-# Responsabilidade:
-# Centralizar todas as configurações visuais dos sprites do jogo.
-# Define caminho, escala, dimensões, opacidade e parâmetros de animação
-# para cada recurso identificado por uma chave intuitiva.
-# Não contém lógica; apenas dados de configuração.
-# Para adicionar um novo sprite: registre sua chave e configuração abaixo.
+# Pra que serve este arquivo:
+# juntar num lugar só toda a configuração visual dos sprites do jogo.
+# Aqui fica caminho, escala, dimensões, opacidade e animação de cada
+# recurso, identificado por uma chave fácil de lembrar.
+# Nada de lógica aqui dentro, só dado de configuração.
+# Sprite novo? Registra a chave e a configuração dele aqui embaixo.
 
-# Estrutura de cada entrada:
-# "chave.identificador": {
-#     "path"    : caminho relativo à raiz do projeto (None = fallback procedural)
-#     "scale"   : multiplicador de escala (1.0 = tamanho original)
-#     "width"   : largura final em px (None = mantém proporção via scale)
-#     "height"  : altura final em px  (None = mantém proporção via scale)
-#     "opacity" : 0–255 (255 = totalmente opaco)
-#     "frames"  : número de quadros para sprites animados (1 = estático)
-#     "fps"     : velocidade da animação em quadros/segundo
-#     "loop"    : True = animação em loop, False = reproduz uma vez
-# }
+# Cada entrada tem esta cara:
+# "chave.identificador": {   <- exemplo de entrada
+#     "path"    : caminho a partir da raiz do projeto (None = fallback procedural)
+#     "scale"   : multiplicador de escala (1.0 = tamanho de origem)
+#     "width"   : largura final em px (None = a proporção vem do scale)
+#     "height"  : altura final em px  (None = a proporção vem do scale)
+#     "opacity" : de 0 a 255 (255 = opaco de vez)
+#     "frames"  : quantos quadros tem o sprite animado (1 = parado/estático)
+#     "fps"     : velocidade da animação, em quadros por segundo
+#     "loop"    : True repete a animação; False toca uma vez só
+# }   <- fecha a entrada
 
 SPRITE_CONFIG: dict = {
 
-    # Jogador
+    # jogador
     "player.default": {
         "path":    "assets/sprites/players/player_default.svg",
         "scale":   1.0,
@@ -31,7 +31,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "player.shield": {
-        "path":    None,          # fallback: anel verde procedural
+        "path":    None,          # sem arquivo: desenha um anel verde procedural
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -41,7 +41,7 @@ SPRITE_CONFIG: dict = {
         "loop":    True,
     },
 
-    # Bots
+    # bots
     "bot.default": {
         "path":    "assets/sprites/bots/bot_default.svg",
         "scale":   1.0,
@@ -53,7 +53,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
 
-    # Power-ups
+    # power-ups
     "powerup.size_up": {
         "path":    "assets/sprites/powerups/size_up.svg",
         "scale":   1.0,
@@ -115,9 +115,9 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
 
-    # Efeitos
+    # efeitos
     "effect.explosion": {
-        "path":    None,          # fallback: círculo procedural animado
+        "path":    None,          # sem arquivo: círculo procedural animado
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -127,7 +127,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
     "effect.particle": {
-        "path":    None,          # fallback: círculo procedural
+        "path":    None,          # sem arquivo: círculo procedural
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -137,7 +137,7 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
 
-    # Interface
+    # interface (UI)
     "ui.btn_blue": {
         "path":    "assets/sprites/ui/blue/button_rectangle_depth_gradient.png",
         "scale":   1.0,
@@ -209,9 +209,9 @@ SPRITE_CONFIG: dict = {
         "loop":    False,
     },
 
-    # Fundos
+    # fundos
     "bg.menu": {
-        "path":    None,          # fallback: gradiente procedural
+        "path":    None,          # sem arquivo: gradiente procedural
         "scale":   1.0,
         "width":   None,
         "height":  None,
@@ -240,8 +240,8 @@ SPRITE_CONFIG: dict = {
         "fps":     0,
         "loop":    False,
     },
-    # Fundos natalinos (mesmos caminhos de assets/data/sprites.json;
-    # o JSON tem prioridade — isto só vale se ele falhar ao carregar)
+    # fundos de Natal (mesmos caminhos de assets/data/sprites.json;
+    # quem manda é o JSON — isto aqui só vale se ele falhar ao carregar)
     "bg.menu_natal": {
         "path":    "assets/sprites/backgrounds/interface_natal.png",
         "scale":   1.0,
@@ -284,9 +284,9 @@ SPRITE_CONFIG: dict = {
     },
 }
 
-# Mapeamento de animações
-# Estrutura preparada para futuras animações por spritesheet ou sequência.
-# Cada entrada define o conjunto de quadros de um estado de animação.
+# animações: como cada estado se monta
+# Estrutura já deixada pronta pras animações futuras, via spritesheet ou sequência.
+# Cada entrada diz quais quadros formam um estado de animação.
 ANIMATION_CONFIG: dict = {
     "player.idle": {
         "sprite_key": "player.default",
@@ -300,7 +300,7 @@ ANIMATION_CONFIG: dict = {
         "fps":        0,
         "loop":       True,
     },
-    # Futuras animações:
-    # "player.death": { "sprite_key": "player.death", "frames": 8, "fps": 12, "loop": False },
-    # "powerup.collect": { "sprite_key": "effect.explosion", "frames": 6, "fps": 15, "loop": False },
+    # animações que ainda vão entrar:
+    # ex.: "player.death": { "sprite_key": "player.death", "frames": 8, "fps": 12, "loop": False },
+    # ex.: "powerup.collect": { "sprite_key": "effect.explosion", "frames": 6, "fps": 15, "loop": False },
 }

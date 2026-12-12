@@ -1,4 +1,4 @@
-# 🌍 PAPERWORLDS
+# PAPERWORLDS
 
 [![Version](https://img.shields.io/badge/Version-1.4.5-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
@@ -13,7 +13,7 @@
 
 > 🗺️ **Arquitetura interativa do projeto:** https://arvore-paper.vercel.app/
 
-## 👥 Equipe — Grupo 9 (CIn/UFPE)
+## Equipe — Grupo 9 (CIn/UFPE)
 
 **PaperWorld** é o projeto do **Grupo 9** do Centro de Informática da UFPE (CIn/UFPE). A divisão de trabalho está na seção [5. Divisão de trabalho dentro do grupo (quem fez o quê)](#5-divisão-de-trabalho-dentro-do-grupo-quem-fez-o-quê).
 
@@ -28,7 +28,7 @@
 
 ---
 
-## 📑 Índice
+## Índice
 
 1. [✨ Destaques do Jogo](#-destaques-do-jogo)
 2. [🚀 Como Executar](#-como-executar)
@@ -49,7 +49,7 @@
 
 ---
 
-## ✨ Destaques do Jogo
+## Destaques do Jogo
 
 - 🗺️ **Mapas Geográficos Reais:** 27 arenas baseadas nos contornos dos estados do Brasil, com suavização inteligente de pontas agudas para garantir jogabilidade fluida.
 - ⚡ **Loop com Timestep Fixo:** `clock.tick(FPS)` libera o scheduler do SO entre frames; acumulador `_sim_acc` garante simulação a passos fixos de 1/60 s sem hitch visual, com baixo uso de CPU.
@@ -66,7 +66,7 @@
 
 ---
 
-## 🚀 Como Executar
+## Como Executar
 
 ### Pré-requisitos
 - Python 3.9 ou superior
@@ -102,7 +102,7 @@
 
 ---
 
-## 🎮 Como Jogar
+## Como Jogar
 
 ### Controles
 | Tecla | Ação |
@@ -137,7 +137,7 @@ A condição de derrota individual (Game Over sem encerrar a partida) ocorre ao 
 
 ---
 
-## 🖼️ Telas do Jogo
+## Telas do Jogo
 
 ### Menu inicial — 4 temas de interface
 
@@ -176,7 +176,7 @@ Ao perder as 4 vidas (ou ficar sem espaço para renascer), aparece o **GAME OVER
 
 ---
 
-## 🎁 Itens Coletáveis
+## Itens Coletáveis
 
 Os itens aparecem espalhados pela arena: **até 26 itens** simultâneos no mapa, com novos itens a cada **2,6 s**, em lotes de 4. Coletar o mesmo efeito de novo **reinicia o tempo** — os efeitos não acumulam. Bots e humanos remotos (LAN) também coletam e recebem os efeitos. Valores exatos de `POWERUP_DEFS` em `src/systems/powerups.py`.
 
@@ -193,7 +193,7 @@ O HUD exibe os efeitos ativos e o painel **COLETADOS** conta quantos itens de ca
 
 ---
 
-## 🗺️ As 27 Fases
+## As 27 Fases
 
 A campanha solo tem **27 fases**, uma para cada estado brasileiro. Os mapas usam os contornos geográficos reais dos estados, em **ordem crescente de área geográfica real** — do menor para o maior: o nível 1 é o Distrito Federal (menor) e o nível 27 é o Amazonas (maior). A ordem é calculada pela área do polígono (shoelace sobre lon·cos(lat)) em `src/core/brazil_maps.py` e travada por teste (`tests/test_map_order.py`).
 
@@ -213,7 +213,7 @@ Vencer um nível destrava o próximo; a vitória no nível 27 encerra a campanha
 
 ---
 
-## 🌐 Multiplayer (LAN)
+## Multiplayer (LAN)
 
 Até **8 jogadores simultâneos** em rede local, todos contra todos (FFA, sem times).
 
@@ -267,7 +267,7 @@ Cada jogador escolhe uma cor exclusiva no lobby (fileira de cores ou teclas **1�
 
 ---
 
-## 🏗️ Arquitetura do Projeto
+## Arquitetura do Projeto
 
 O código é modular, seguindo o princípio da responsabilidade única. O loop principal roda no processo principal com timestep fixo de 1/60 s, com uma única thread extra (`_ClaimTask`) para claims grandes de território.
 
@@ -397,7 +397,7 @@ Além da árvore acima, estes arquivos fazem parte do projeto (não listados na 
 
 ---
 
-## 📚 Tecnologias e Bibliotecas
+## Tecnologias e Bibliotecas
 
 | Pacote | Versão Mínima | Função no Projeto |
 | :--- | :--- | :--- |
@@ -418,7 +418,7 @@ Esta análise responde ao ponto 2 do "maior erro" (ver Desafios, erros e liçõe
 
 ---
 
-## 📖 Documentação Completa
+## Documentação Completa
 
 Para detalhes técnicos profundos, consulte os documentos especializados na raiz e na pasta `docs/` do repositório:
 
@@ -433,7 +433,7 @@ Para detalhes técnicos profundos, consulte os documentos especializados na raiz
 
 ---
 
-## 🗺️ Diagramas e Detalhes por Módulo
+## Diagramas e Detalhes por Módulo
 
 A pasta `docs/diagramas/` contém a documentação técnica atomizada, com diagramas de classes, sequências de execução e dependências divididos por responsabilidade:
 
@@ -454,7 +454,7 @@ A pasta `docs/diagramas/` contém a documentação técnica atomizada, com diagr
 
 ---
 
-## 📜 Histórico Recente (Changelog)
+## Histórico Recente (Changelog)
 
 ### **Auditoria completa de lógica de jogo — fases 1 a 7** (2026-12-10)
 - **Multiplayer LAN:** host autoritativo com snapshot a ~20 Hz (diff RLE da grade), ressincronização por gap de sequência, desconexão como eliminação real, timeout de heartbeat de 5 s e revanche sem fechar sockets. Formatos FFA **1v1, 2v2 e 4v4** (até 8 jogadores).

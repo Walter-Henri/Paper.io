@@ -1,19 +1,19 @@
 """
-run_tests.py — TerritórIO: Edição Brasil (v1.3.41)
-----------------------------------------------------
-Runner de testes standalone que funciona sem pytest instalado.
-Executa verificações unitárias e de integração leve que não dependem
-de inicialização de display Pygame (World, Trail, DifficultyProfile,
-Brazil Maps, Collision, Game Config e sprites.json).
+run_tests.py do TerritórIO: Edição Brasil (v1.3.41)
+====================================================
+É o runner avulso, pra rodar os testes sem ter o pytest instalado.
+Ele passa pelas checagens unitárias e por uma integração leve, sem precisar
+abrir display do Pygame (World, Trail, DifficultyProfile,
+Brazil Maps, Collision, Game Config e sprites.json entram aqui).
 
-Objetivo:
-    Garantir validação rápida da lógica central e das configurações do jogo
-    em qualquer ambiente Python 3.12+.
+Pra que serve:
+    pegar rápido se a lógica central e as configurações do jogo quebraram,
+    em qualquer ambiente com Python 3.12+.
 
-Execute da raiz do projeto:
+Da raiz do projeto, roda assim:
     python tests/run_tests.py
 
-Para testes completos (incluindo SpriteManager e suíte pytest):
+Se quiser a bateria completa (com SpriteManager e a suíte do pytest):
     pip install pytest
     python -m pytest tests/ -v
 """
@@ -27,14 +27,14 @@ from pathlib import Path
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-# Garante que src/ seja encontrado
+# Sem isso, o import de src/ não se acha
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 
-# ---------------------------------------------------------------------------
-# Mini-framework de testes
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# Frameworkzinho de teste feito na mão
+# ===========================================================================
 
 class TestRunner:
     def __init__(self):
@@ -75,9 +75,9 @@ class TestRunner:
 t = TestRunner()
 
 
-# ---------------------------------------------------------------------------
-# World
-# ---------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# Parte do World
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 from src.entities.world     import World
 from src.config.game_config import WORLD_COLS, WORLD_ROWS, CELL_SIZE
@@ -132,9 +132,9 @@ t.run("ownership_percent retorna percentual válido", lambda: (
 ))
 
 
-# ---------------------------------------------------------------------------
-# Trail
-# ---------------------------------------------------------------------------
+# ***************************************************************************
+# Parte do Trail
+# ***************************************************************************
 
 from src.entities.trail import Trail
 
@@ -163,9 +163,9 @@ t.run("is_near_start ignora posição distante", lambda: (
     tr.is_near_start(500,500,10) is False))
 
 
-# ---------------------------------------------------------------------------
-# Difficulty
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# Parte de Difficulty
+# ===========================================================================
 
 from src.config.difficulty import DIFFICULTIES, DifficultyProfile, get_profile, promote_tier
 
@@ -192,9 +192,9 @@ t.run("promote_tier mantém dificuldade máxima",
       lambda: promote_tier("dificil", 5) == "dificil")
 
 
-# ---------------------------------------------------------------------------
-# Brazil Maps
-# ---------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# Parte do Brazil Maps
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 from src.core.brazil_maps import STATES, STATE_ORDER, project_polygon, point_in_polygon
 
@@ -215,9 +215,9 @@ t.run("point_in_polygon detecta ponto externo",
       lambda: point_in_polygon(200, 200, [(0,0),(100,0),(100,100),(0,100)]) is False)
 
 
-# ---------------------------------------------------------------------------
-# Collision — _point_to_segment_dist (puro Python)
-# ---------------------------------------------------------------------------
+# ***************************************************************************
+# Collision: _point_to_segment_dist em Python puro
+# ***************************************************************************
 
 def _psd(px,py,ax,ay,bx,by):
     abx,aby = bx-ax,by-ay
@@ -239,9 +239,9 @@ t.run("segmento degenerado → distância ao ponto",
       lambda: abs(_psd(3,4,0,0,0,0)-5) < 1e-6)
 
 
-# ---------------------------------------------------------------------------
-# Game Config
-# ---------------------------------------------------------------------------
+# ===========================================================================
+# Parte do Game Config
+# ===========================================================================
 
 from src.config.game_config import (
     SCREEN_WIDTH, SCREEN_HEIGHT, FPS, WORLD_COLS, WORLD_ROWS,
@@ -261,9 +261,9 @@ t.run("velocidades positivas", lambda: PLAYER_SPEED > 0 and BOT_SPEED_BASE > 0)
 t.run("pelo menos 1 bot",     lambda: NUM_BOTS >= 1)
 
 
-# ---------------------------------------------------------------------------
-# sprites.json integridade
-# ---------------------------------------------------------------------------
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+# Conferindo se o sprites.json tá íntegro
+# ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 t.suite("sprites.json — configuração de sprites")
 
@@ -285,8 +285,8 @@ t.run("todos os sprites têm campos obrigatórios", lambda: all(
 ))
 
 
-# ---------------------------------------------------------------------------
-# Resultado final
-# ---------------------------------------------------------------------------
+# ***************************************************************************
+# Fechando a conta no fim
+# ***************************************************************************
 
 sys.exit(t.summary())

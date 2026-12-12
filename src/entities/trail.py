@@ -1,17 +1,17 @@
-# Responsabilidade:
-# Representar e gerenciar a trilha deixada por uma entidade
-# enquanto ela se move fora do próprio território.
-# Armazena pontos, controla distância mínima entre amostras
-# e verifica proximidade ao ponto inicial (para fechar o loop).
-#
-# Trilha do personagem. Amostra pontos e testa proximidade do inicio.
-#   · add_point filtra pontos que causariam zigue-zague angular
-#     (ângulo de deflexão > MAX_DEFLECT_DEG em relação ao segmento anterior)
-#   · A filtragem é suave: só rejeita pontos se a deflexão for muito grande
-#     E a distância for pequena (evita rejeitar mudanças de direção legítimas)
-#   · Sem buffer circular nem interpolação pesada — apenas 1 teste de ângulo
-#
-# Não contém lógica de jogo, colisão ou renderização.
+# Pra que serve este arquivo:
+# Guardar e cuidar da trilha que uma entidade deixa pra trás
+# enquanto anda fora do próprio território.
+# Guarda os pontos, respeita a distância mínima entre amostras
+# e avisa quando chega perto do ponto inicial (hora de fechar o loop).
+# ---
+# É a trilha do personagem: amostra ponto e testa se voltou pro início.
+#   · o add_point barra ponto que ia virar zigue-zague angular
+#     (deflexão acima de MAX_DEFLECT_DEG comparada ao segmento anterior)
+#   · O filtro é de leve: só barra se a deflexão for grande demais
+#     E a distância for pequena (pra não barrar virada de verdade)
+#   · Nada de buffer circular ou interpolação pesada — é só 1 teste de ângulo
+# ---
+# Lógica de jogo, colisão e desenho ficam fora daqui.
 
 from __future__ import annotations
 import math
@@ -19,11 +19,11 @@ from typing import List, Tuple
 
 Point = Tuple[float, float]
 
-# Deflexão máxima (°) permitida por passo para suprimir o serrote.
-# Pontos com deflexão maior APENAS se a distância ao anterior for < JITTER_DIST
-# são descartados. Mudanças de direção genuínas (longe da borda) são preservadas.
+# Maior deflexão (°) aceita por passo antes de tratar como serrote.
+# Ponto com deflexão maior só cai fora se estiver a menos de JITTER_DIST do anterior
+# — aí ele é descartado. Virada genuína (longe da borda) continua valendo.
 _MAX_DEFLECT_DEG: float = 45.0
-_JITTER_DIST:     float = 2.0   # px — distancia abaixo da qual aplica o filtro
+_JITTER_DIST:     float = 2.0   # px — abaixo disso o filtro entra em ação
 
 
 class Trail:
@@ -41,8 +41,8 @@ class Trail:
         self.max_y    = 0.0
 
     def _recompute_bbox(self) -> None:
-        # Recalcula min/max a partir dos pontos atuais; usada quando um
-        # ponto e substituido, porque _expand_bbox so cresce a caixa.
+        # Refaz min/max olhando os pontos atuais; precisa disso quando um
+        # ponto é substituído, porque o _expand_bbox só sabe crescer a caixa.
         xs = [p[0] for p in self.points]
         ys = [p[1] for p in self.points]
         self.min_x, self.max_x = min(xs), max(xs)
@@ -61,9 +61,9 @@ class Trail:
     def add_point(self, x: float, y: float,
                   min_dist: float = 3.5) -> None:
         """
-        Adiciona (x,y) à trilha se a distância ao último ponto >= min_dist.
-        Filtra micro-zigue-zagues: descarta o ponto se a deflexão em relação
-        ao segmento anterior for excessiva E a distância for pequena.
+        Coloca (x,y) na trilha se ele estiver a pelo menos min_dist do último ponto.
+        Também segura micro-zigue-zague: o ponto cai fora se a deflexão pro
+        segmento anterior for exagerada E a distância for pequena.
         """
         if not self.points:
             self.points.append((x, y))
@@ -76,36 +76,36 @@ class Trail:
         dist2 = dx * dx + dy * dy
 
         if dist2 < min_dist * min_dist:
-            return   # ponto muito próximo — descarta
+            return   # perto demais do último — ignora
 
         dist = math.sqrt(dist2)
         if dist < 1e-9:
-            return   # cabeça parada no mesmo ponto (min_dist=0): sem ponto
-            # novo. Sem isto, o cálculo do cosseno abaixo dividia por zero
-            # (ZeroDivisionError) e o update() abortava a partida.
+            return   # cabeça parada no mesmo lugar (min_dist=0): não entra ponto
+            # novo. Sem essa trava, o cosseno ali embaixo dividia por zero
+            # (ZeroDivisionError) e o update() derrubava a partida inteira.
 
-        # Filtro anti-serrote: so para micro-tremor (< 2 px). Curva legitima
-        # de 90 graus tem o proximo ponto a ~3,5 px (amostragem da trilha):
-        # com o limite antigo de 6 px o canto do loop era substituido por
-        # uma diagonal e o poligono de claim perdia o canto.
+        # Anti-serrote só pra micro-tremor (< 2 px). Uma curva de verdade
+        # de 90° tem o próximo ponto a uns ~3,5 px (amostragem da trilha):
+        # com o limite velho de 6 px, o canto do loop virava
+        # uma diagonal e o polígono de claim perdia justamente o canto.
         if dist < _JITTER_DIST and len(self.points) >= 2:
             prev = self.points[-2]
-            # Vetor do segmento anterior
+            # Vetor de onde a trilha veio
             ax, ay = last[0] - prev[0], last[1] - prev[1]
             la = math.hypot(ax, ay)
             if la > 1e-9:
-                # Vetor do novo segmento
+                # Vetor pra onde ela quer ir agora
                 bx, by = dx, dy
                 lb = dist
-                # Cosseno do ângulo entre os dois segmentos
+                # Cosseno entre esses dois vetores
                 cos_ang = (ax * bx + ay * by) / (la * lb)
-                # Ângulo de deflexão (0° = mesma direção, 180° = inversão)
+                # Deflexão em graus (0° = segue reto, 180° = voltou pra trás)
                 ang = math.degrees(math.acos(max(-1.0, min(1.0, cos_ang))))
                 if ang > _MAX_DEFLECT_DEG:
-                    # Deflexao excessiva em distancia curta: serrote.
-                    # Substitui o ultimo ponto pela posicao atual (mantem
-                    # a suavidade) e refaz a caixa: o ponto substituido
-                    # podia ser o extremo dela e _expand_bbox so cresce.
+                    # Deflexão grande demais em distância curta: é serrote.
+                    # Troca o último ponto pela posição atual (segura
+                    # a suavidade) e refaz a caixa: o ponto que saiu
+                    # podia ser o extremo dela, e o _expand_bbox só cresce.
                     self.points[-1] = (x, y)
                     self._recompute_bbox()
                     return
@@ -114,10 +114,10 @@ class Trail:
         self._expand_bbox(x, y)
 
     def set_points(self, points) -> None:
-        """Substitui a trilha por pontos recebidos via rede, com bbox correta.
-        A atribuição direta a .points (código antigo no cliente) deixava
-        min/max obsoletos: trilha fora da tela era desenhada e trilha visível
-        era descartada pelo culling em Entity.draw()."""
+        """Troca a trilha pelos pontos que vieram da rede, já com a bbox certa.
+        Jogar direto no .points (jeito antigo no cliente) deixava
+        min/max velhos: trilha fora da tela acabava desenhada e trilha visível
+        era jogada fora pelo culling do Entity.draw()."""
         self.points = [(float(x), float(y)) for x, y in points]
         if self.points:
             xs = [p[0] for p in self.points]; ys = [p[1] for p in self.points]
