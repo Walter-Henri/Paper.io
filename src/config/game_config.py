@@ -8,7 +8,10 @@ SCREEN_WIDTH  = 1280
 SCREEN_HEIGHT = 720
 FPS           = 60
 WINDOW_TITLE  = "PAPERWORLD"
-GAME_VERSION  = "1.5.0"
+GAME_VERSION  = "1.6.0"
+# Data da última atualização do jogo (DD/MM/AAAA), exibida nos
+# Créditos da tela inicial. Atualizar a cada nova versão lançada.
+LAST_UPDATE_DATE = "12/12/2026"
 
 # mundo: área = 75% de 882x882 (-25% de área); escala linear = sqrt(0.75).
 CELL_SIZE    = 6

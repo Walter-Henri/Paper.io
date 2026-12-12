@@ -15,6 +15,10 @@ from src.config.game_config import (
 from src.systems.sprite_manager import sprite_manager
 from src.systems.theme_manager import theme_manager
 from src.ui.ui_theme import fit_text, draw_panel, draw_button, draw_snow
+from src.ui.credits import (
+    credits_button_rect, credits_close_rect, credits_panel_rect,
+    draw_credits_button, draw_credits_modal, pulse_active,
+)
 from src.ui.skin_editor import CustomSkinEditor, CUSTOM_SKIN_PATH, custom_skin_is_drawn
 
 # A ordem dos níveis mora num lugar só: src/core/brazil_maps.py (ordenada por área).
@@ -62,7 +66,16 @@ class MainMenu:
             })
         self._selected  = 0
         self._editor    = None
-        self._draw_btn_rect = pygame.Rect(SCREEN_WIDTH - 210, SCREEN_HEIGHT - 56, 184, 38)
+        # Desenhar Skin deslocado pra esquerda: o canto inferior
+        # direito é do botão de Créditos ("?"), com o ícone de
+        # autosave logo acima dele — nenhum dos três se sobrepõe.
+        self._draw_btn_rect = pygame.Rect(SCREEN_WIDTH - 272, SCREEN_HEIGHT - 56, 184, 38)
+        # Créditos: o MainMenu nasce uma vez por sessão (main.py), então
+        # guardar o início aqui faz o pulso de coração rodar só na
+        # abertura do jogo e nunca voltar ao retornar de uma partida.
+        self._credits_open = False
+        self._session_start_ms = pygame.time.get_ticks()
+        self._credits_btn_rect = credits_button_rect(SCREEN_WIDTH, SCREEN_HEIGHT)
         self._last_dt   = 0.016
         self._options   = ["Jogar", "Multijogador (LAN)", "Configurações", "Como Jogar", "Sair"]
         self.fullscreen = False
@@ -141,6 +154,22 @@ class MainMenu:
             f"Recorde: {min(100.0, max(0.0, self.high_score)):.1f}%", True, YELLOW)
         surface.blit(rec, rec.get_rect(center=(SCREEN_WIDTH // 2, center_y)))
 
+    def _credits_elapsed_ms(self, now_ms: Optional[int] = None) -> int:
+        now = pygame.time.get_ticks() if now_ms is None else int(now_ms)
+        return now - self._session_start_ms
+
+    def credits_pulse_active(self, now_ms: Optional[int] = None) -> bool:
+        """Pulso de coração do botão "?": só na abertura da sessão."""
+        return pulse_active(self._credits_elapsed_ms(now_ms))
+
+    def _draw_credits(self, surface: pygame.Surface) -> None:
+        # Botão na face principal do menu; com o modal aberto, o
+        # overlay cobre a tela (o botão fica atrás do escurecimento).
+        self._credits_btn_rect = draw_credits_button(
+            surface, self.assets, self._credits_elapsed_ms())
+        if self._credits_open:
+            draw_credits_modal(surface, self.assets)
+
     def handle_event(self, event: pygame.event.Event) -> str:
         if self._editor is not None:
             res = self._editor.handle_event(event)
@@ -150,9 +179,30 @@ class MainMenu:
                 # AttributeError em _visible_skins, derrubando o jogo.)
                 self._editor = None
             return ""
-        # Desenhar Skin só clica quando está desenhado: sem painel aberto.
+        if self._credits_open:
+            # Modal de créditos: ESC, clique fora ou no X fecha; todo o
+            # resto é engolido aqui — botões e atalhos de trás não vazam.
+            if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                self._credits_open = False
+                if self.audio:
+                    self.audio.play("click2")
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                panel = credits_panel_rect(SCREEN_WIDTH, SCREEN_HEIGHT)
+                if (not panel.collidepoint(event.pos)
+                        or credits_close_rect(panel).collidepoint(event.pos)):
+                    self._credits_open = False
+                    if self.audio:
+                        self.audio.play("click2")
+            return ""
+        # Desenhar Skin e Créditos só clicam quando estão desenhados:
+        # sem painel aberto (face principal do menu).
         if not (self.show_settings or self.show_interface_settings or self.show_help):
             if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if self._credits_btn_rect.collidepoint(event.pos):
+                    self._credits_open = True
+                    if self.audio:
+                        self.audio.play("click")
+                    return ""
                 if self._draw_btn_rect.collidepoint(event.pos):
                     self._editor = CustomSkinEditor(self.assets, self.audio)
                     if self.audio:
@@ -363,6 +413,7 @@ class MainMenu:
                 pygame.draw.rect(surface, (245, 200, 75), pill, 1, border_radius=8)
                 surface.blit(rec, rec.get_rect(center=pill.center))
                 self._draw_skin_button(surface)
+                self._draw_credits(surface)
             self._btn_rects = []
             if self._editor is not None:
                 self._editor.draw(surface)  # editor sempre por cima de tudo
@@ -453,6 +504,7 @@ class MainMenu:
             surface.blit(lbl, lr)
         surface.blit(self._hint_surf, self._hint_surf.get_rect(midleft=(14, SCREEN_HEIGHT - 24)))
         self._draw_skin_button(surface)
+        self._draw_credits(surface)
         if self._editor is not None:
             self._editor.draw(surface)
 

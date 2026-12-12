@@ -1,5 +1,13 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.6.0 (2026-12-12)
+
+### Botão de Créditos na tela inicial
+- Novo botão circular "?" no canto inferior direito do menu principal (o botão Desenhar Skin deslocou-se para a esquerda e o ícone de autosave fica logo acima — nenhum dos três se sobrepõe), com feedback de hover e clique e legível nos 4 temas de interface. O glifo "?" existe nas fontes Kenney (conferido por renderização); o X de fechar é desenhado com linhas, porque o glifo da fonte parece um H.
+- Pulso de coração temporário só na abertura do jogo: batimento rítmico (tum-tum, ~1 ciclo/s) por 5 segundos (`CREDITS_PULSE_MS` em `src/ui/credits.py`), depois para e não volta durante a sessão — nem ao retornar ao menu após uma partida, porque o início da sessão é guardado no `MainMenu`, criado uma vez em `main.py`. Brilho sutil animado persiste enquanto a tela inicial estiver visível.
+- Modal de Créditos sobre o menu (ESC, clique fora ou botão X fecha; botões e atalhos de trás ficam bloqueados enquanto aberto): desenvolvedor principal em destaque ("Walter Henrique <whsv>"), equipe do Grupo 9 (CIn/UFPE) com contribuições, data da apresentação fixa (11/12/2026), data da última atualização (`LAST_UPDATE_DATE` em `src/config/game_config.py`, atualizar a cada nova versão) e versão do jogo. Lista de participantes editável em `TEAM`, no topo de `src/ui/credits.py`.
+- Verificação: `pytest` **280 passed** (8 novos em `tests/test_credits.py`), boot headless de 6 s sem crash, screenshots do menu com o botão (pulso + autosave) e do modal nos temas Padrão e Natalino conferidas.
+
 ## 1.5.0 (2026-12-12)
 
 ### Memória persistente e autosave (progresso/)
