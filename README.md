@@ -162,6 +162,14 @@ Partida solo no nível 1 (Distrito Federal) contra 8 bots: o jogador desenha tri
 
 Antes de jogar, o jogador escolhe uma das **10 cores** (Azure, Crimson, Emerald, Amber, Violet, Rose, Teal, Gold, Indigo, Lime) ou a skin **Personalizada** (id 99), desenhada no editor de skins ("Desenhar Skin", grade 16×16 com 12 cores). Na mesma tela, escolhe-se o nível da campanha (D / E ou as setas). No multiplayer LAN, a skin personalizada não entra: lá a cor é o `skin_idx` (0–9), exclusivo por jogador e validado pelo host.
 
+### Editor de skin personalizada
+
+![Editor de skin personalizada: grade 16×16, paleta de 12 cores, ferramentas Pincel e Balde com o balde de tinta ativo e prévia em partida com território, rastro e cabeça](docs/images/editor-skin-personalizada.png)
+
+O botão **Desenhar Skin** abre o editor de pixel art da skin **Personalizada** (id 99): grade **16×16**, paleta de **12 cores** e as ferramentas **Pincel (P)** e **Balde de Tinta (B)** — a ferramenta ativa fica destacada — além de **Borracha**, **Limpar**, **Ctrl+Z** para desfazer e **Salvar Skin**. O balde preenche de uma vez toda a região conectada da mesma cor, e o desenho é salvo em `assets/sprites/players/custom_skin.png`.
+
+Embaixo da grade, a **prévia em partida** mostra a skin exatamente como ela aparece jogando — cabeça, rastro e área de território conquistado — e atualiza em tempo real conforme o jogador desenha. Selecionar a **Personalizada** sem nenhum desenho salvo não inicia a partida: o jogo abre o editor com o aviso "Para usar a skin personalizada, primeiro você precisa desenhá-la!". Com o desenho salvo, basta selecionar e jogar. No multiplayer LAN, a skin personalizada fica de fora: lá a cor (`skin_idx` 0–9) é o que identifica cada jogador.
+
 ### Tela de vitória
 
 ![Tela de vitória do nível 1: painel com território conquistado, eliminações e botões Próximo Nível, Jogar Novamente e Menu Principal](docs/images/vitoria.png)
@@ -353,7 +361,7 @@ paperworlds/
 Além da árvore acima, estes arquivos fazem parte do projeto (não listados na árvore original):
 
 - **`src/systems/theme_manager.py`** — gerencia os 4 temas de interface (padrão Observer) com persistência no save; valor desconhecido cai no Tema Padrão.
-- **`src/ui/skin_editor.py`** — `CustomSkinEditor`: editor de skin personalizada (grade 16×16, 12 cores, borracha), salva em PNG (skin id 99).
+- **`src/ui/skin_editor.py`** — `CustomSkinEditor`: editor de skin personalizada (grade 16×16, 12 cores, pincel, balde de tinta, borracha e prévia em partida), salva em PNG (skin id 99).
 - **`src/ui/ui_theme.py`** — tema visual compartilhado (`fit_text`, `draw_panel`, `draw_button`) usado por menus e telas.
 - **`assets/data/state_outlines.json`** — coordenadas (longitude/latitude) dos contornos dos 27 estados; `src/core/brazil_maps.py` projeta para pixels e suaviza o polígono (`_simplify_ring` + `_chamfer_ring`).
 - **`index.html` / `arch_data.js` / `vercel.json`** — site navegável com a árvore completa da arquitetura (deploy via Vercel).
