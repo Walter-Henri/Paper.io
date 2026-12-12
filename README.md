@@ -1,9 +1,9 @@
 # PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.4.5-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.5.0-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
-[![Tests](https://img.shields.io/badge/Tests-165%20passed-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-272%20passed-brightgreen)](tests/)
 
 **PAPERWORLDS** é um jogo de ação e estratégia de captura de território desenvolvido em Python e Pygame. Inspirado em clássicos do gênero, o jogo se destaca por utilizar os contornos geográficos reais dos **27 estados brasileiros** como arenas. O objetivo é traçar trilhas, fechar polígonos e pintar o mapa, eliminando adversários e sobrevivendo até dominar a área jogável.
 
@@ -111,7 +111,7 @@ Se a instalação automática falhar, o script mostra uma mensagem de erro clara
 ### Testes
 ```bash
    pip install pytest
-   python -m pytest tests/ -v   # 165 testes passando
+   python -m pytest tests/ -v   # 272 testes passando
    python tests/run_tests.py    # runner sem dependência de pytest
 ```
 
@@ -181,7 +181,7 @@ Antes de jogar, o jogador escolhe uma das **10 cores** (Azure, Crimson, Emerald,
 
 ![Editor de skin personalizada: grade 16×16, paleta de 12 cores, ferramentas Pincel e Balde com o balde de tinta ativo e prévia em partida com território, rastro e cabeça](docs/images/editor-skin-personalizada.png)
 
-O botão **Desenhar Skin** abre o editor de pixel art da skin **Personalizada** (id 99): grade **16×16**, paleta de **12 cores** e as ferramentas **Pincel (P)** e **Balde de Tinta (B)** — a ferramenta ativa fica destacada — além de **Borracha**, **Limpar**, **Ctrl+Z** para desfazer e **Salvar Skin**. O balde preenche de uma vez toda a região conectada da mesma cor, e o desenho é salvo em `assets/sprites/players/custom_skin.png`.
+O botão **Desenhar Skin** abre o editor de pixel art da skin **Personalizada** (id 99): grade **16×16**, paleta de **12 cores** e as ferramentas **Pincel (P)** e **Balde de Tinta (B)** — a ferramenta ativa fica destacada — além de **Borracha**, **Limpar**, **Ctrl+Z** para desfazer e **Salvar Skin**. O balde preenche de uma vez toda a região conectada da mesma cor, e o desenho é salvo em `progresso/skin_personalizada/custom_skin.png` (fonte da verdade; `assets/sprites/players/custom_skin.png` é o espelho que o sprite_manager carrega em partida, sincronizado na inicialização e a cada salvamento).
 
 Embaixo da grade, a **prévia em partida** mostra a skin exatamente como ela aparece jogando — cabeça, rastro e área de território conquistado — e atualiza em tempo real conforme o jogador desenha. Selecionar a **Personalizada** sem nenhum desenho salvo não inicia a partida: o jogo abre o editor com o aviso "Para usar a skin personalizada, primeiro você precisa desenhá-la!". Com o desenho salvo, basta selecionar e jogar. No multiplayer LAN, a skin personalizada fica de fora: lá a cor (`skin_idx` 0–9) é o que identifica cada jogador.
 
@@ -300,7 +300,8 @@ O código é modular, seguindo o princípio da responsabilidade única. O loop p
 paperworlds/
 ├── main.py                   # Loop principal, máquina de estados, fullscreen, save/load
 ├── requirements.txt
-├── territorio_save.json      # Persistência de highscore, skin e nível (criado em runtime)
+├── territorio_save.json      # Registro antigo: tema, volume, skin escolhida (fonte da migração)
+├── progresso/                # Memória persistente local (gitignored): recorde.json, nivel_atual.json, skin_personalizada/
 │
 ├── src/
 │   ├── config/
@@ -344,7 +345,7 @@ paperworlds/
 │   └── data/
 │       └── sprites.json      # Mapeamento de chaves → caminhos de sprites
 │
-├── tests/                    # 165 testes (pytest)
+├── tests/                    # 272 testes (pytest)
 │   ├── run_tests.py
 │   ├── test_world.py
 │   ├── test_collision.py
@@ -385,7 +386,7 @@ Além da árvore acima, estes arquivos fazem parte do projeto (não listados na 
 - **`scripts/analyze_arch.py` / `scripts/compute_state_order.py`** — análise da arquitetura (gera os dados do site) e cálculo da ordem dos 27 estados por área real.
 - **`iniciar.sh` / `iniciar.bat`** — instalação e inicialização automática (Linux / Windows); **`pytest.ini`** — configuração do pytest.
 
-> Nota: o arquivo de save é `territorio_save.json` (`SAVE_FILE` em `src/config/game_config.py`).
+> Nota: a memória persistente do progresso vive em `progresso/` (`src/systems/progresso.py`): `recorde.json` (recorde de território em porcentagem 0–100 + estatísticas da partida do recorde), `nivel_atual.json` (nível atual/último conquistado da campanha, salvo automaticamente a cada avanço e carregado ao iniciar) e `skin_personalizada/custom_skin.png`. O `territorio_save.json` (`SAVE_FILE`) continua válido como registro de tema/volume/skin escolhida e é a fonte da migração de recorde/nível de quem já jogava. Ao salvar automaticamente (recorde, nível ou skin), um ícone de disquete aparece no canto inferior direito por ~2 segundos.
 
 ### Ordem do `update()` em `GameSession.update`
 

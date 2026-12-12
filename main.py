@@ -21,6 +21,7 @@ from src.config.game_config  import (
     SCREEN_WIDTH, SCREEN_HEIGHT, FPS, WINDOW_TITLE, SKINS, SAVE_FILE,
 )
 from src.systems.assets         import Assets
+from src.systems                import progresso
 from src.systems.audio          import AudioManager
 from src.systems.sprite_manager import sprite_manager
 from src.systems.theme_manager  import theme_manager, normalize_interface_theme
@@ -28,6 +29,8 @@ from src.core.game              import GameSession
 from src.ui.hud                 import HUD
 from src.ui.menus               import MainMenu, SkinSelect, GameOverScreen
 from src.ui.lan_lobby           import LanLobbyScreen
+from src.ui.autosave            import draw_autosave_icon, notify_autosave
+from src.ui.skin_editor         import ensure_custom_skin_migrated
 
 
 # estados da tela principal
@@ -168,6 +171,11 @@ def main() -> None:
     assets = Assets()
     audio  = AudioManager()
     save_data = _load_save()
+    # Memória persistente (progresso/): cria pasta/arquivos padrão se não
+    # existirem e migra recorde/nível do territorio_save.json antigo e a
+    # skin de assets/.../custom_skin.png, sem resetar quem já joga.
+    prog = progresso.ensure_progresso(save_data)
+    ensure_custom_skin_migrated()
     # Volume/mute persistem: aplica antes da primeira trilha.
     audio.apply_settings(
         save_data.get("music_volume", audio.music_volume),
@@ -242,15 +250,15 @@ def main() -> None:
     theme_manager.set_interface_theme(
         save_data.get("interface_theme") or save_data.get("theme") or "padrao")
     save_data["interface_theme"] = theme_manager.interface_theme
-    high_score = float(save_data.get("high_score", 0))
+    # Recorde em porcentagem 0–100 (progresso/recorde.json); sem
+    # salvamento é 0.0%. Nível: o jogo abre no nível salvo da campanha.
+    high_score = float(prog["recorde_percent"])
     main_menu.high_score = high_score
-    # campanha solo sempre arranca no nível 1 (Distrito Federal); o save só
-    # guarda o progresso como registro, não manda onde a partida começa.
-    level      = 1
+    level      = int(prog["nivel_atual"])
     skin_idx   = int(save_data.get("skin_id", 0))
     # 99 = personalizada (último card); persiste entre sessões.
     skin_select.selected = len(SKINS) if skin_idx == 99 else skin_idx
-    skin_select.level    = 1
+    skin_select.level    = level
 
     def _save_dict() -> dict:
         return {
@@ -357,10 +365,9 @@ def main() -> None:
                     action = main_menu.handle_event(event)
                     if action == "play":
                         audio.play("click")
-                        # "Jogar" abre campanha nova no nível 1 (dá pra trocar o nível nas
-                        # setinhas da tela de seleção, se quiser).
-                        level = 1
-                        skin_select.level = 1
+                        # "Jogar" abre a seleção no nível salvo da campanha
+                        # (dá pra trocar nas setinhas/D-E, se quiser).
+                        level = skin_select.level
                         state = STATE_SELECT
                     elif action == "multiplayer":
                         audio.play("click")
@@ -408,6 +415,8 @@ def main() -> None:
                     if action == "confirm":
                         audio.play("click")
                         level = skin_select.level
+                        if progresso.save_nivel(level):
+                            notify_autosave()
                         if session is not None:
                             session.cleanup()
                         session = _safe_session(skin_select.get_skin(), level)
@@ -478,6 +487,8 @@ def main() -> None:
                         # `level` aqui ainda é o nível que foi concluído; o próximo é level+1.
                         level = min(level + 1, skin_select.max_level)
                         skin_select.level = level
+                        if progresso.save_nivel(level, ultimo_nivel_conquistado=level - 1):
+                            notify_autosave()
                         if session is not None:
                             session.cleanup()
                         session = _safe_session(skin_select.get_skin(), level)
@@ -574,11 +585,28 @@ def main() -> None:
                                 break
 
                         if session.finished:
-                            score = session.player.score_percent
-                            new_record = score > high_score and score > 0
+                            # Porcentagem congelada no instante do fim,
+                            # antes de território transferido/limpo virar
+                            # 0.0% na grade (bug do game over zerado).
+                            score = session.final_score_percent
+                            high_score, new_record = progresso.save_recorde(score, {
+                                "nivel": level,
+                                "eliminacoes": session.player.kills,
+                                "mortes": session.player.deaths,
+                                "celulas_conquistadas": session.player.cells_claimed_total,
+                                "vitoria": bool(session.won),
+                            })
+                            new_record = new_record and score > 0
+                            main_menu.high_score = high_score
                             if new_record:
-                                high_score = score
-                                main_menu.high_score = high_score
+                                notify_autosave()
+                            if session.won and not session.is_lan:
+                                # Avanço de nível da campanha: autosave
+                                # imediato, mesmo sem clicar em Próximo.
+                                if progresso.save_nivel(
+                                        min(level + 1, skin_select.max_level),
+                                        ultimo_nivel_conquistado=level):
+                                    notify_autosave()
                             if session.won:
                                 audio.play("victory")
                             else:
@@ -660,6 +688,9 @@ def main() -> None:
                 # Menu/game over têm Desenhar Skin no canto do hint:
                 # ali ele só aparece no flash de mute/volume.
                 _draw_audio_hint(screen)
+
+            # ícone de autosave (disquete) por cima, sem roubar foco
+            draw_autosave_icon(screen)
 
             # flip: manda o frame pronto pro display
             pygame.display.flip()

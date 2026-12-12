@@ -1,4 +1,4 @@
-# Bibliotecas — PAPERWORLDS 1.4.5
+# Bibliotecas — PAPERWORLDS 1.5.0
 
 Dependências declaradas em `requirements.txt`:
 

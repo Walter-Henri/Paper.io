@@ -8,7 +8,7 @@ SCREEN_WIDTH  = 1280
 SCREEN_HEIGHT = 720
 FPS           = 60
 WINDOW_TITLE  = "PAPERWORLD"
-GAME_VERSION  = "1.4.5"
+GAME_VERSION  = "1.5.0"
 
 # mundo: área = 75% de 882x882 (-25% de área); escala linear = sqrt(0.75).
 CELL_SIZE    = 6
@@ -109,5 +109,9 @@ SKINS = [
     {"id": 9, "name": "Lime",    "primary": (160, 255, 50),  "secondary": (90,  160, 20),  "accent": (220, 255, 180)},
 ]
 
-# save: caminho sempre a partir da raiz do projeto, não importa o CWD
+# save: caminho sempre a partir da raiz do projeto, não importa o CWD.
+# territorio_save.json é o registro antigo (tema/volume/skin escolhida e
+# fonte da migração); a memória persistente do progresso — recorde, nível
+# e skin personalizada — vive em progresso/ (src/systems/progresso.py).
 SAVE_FILE = os.path.join(_PROJECT_ROOT, "territorio_save.json")
+PROGRESSO_DIR = os.path.join(_PROJECT_ROOT, "progresso")

@@ -1,8 +1,13 @@
 """
 skin_editor.py — editor da skin personalizada (pixel art 16x16)
 ================================================================
-É aqui que o jogador desenha a própria skin e salva ela em
-assets/sprites/players/custom_skin.png.
+É aqui que o jogador desenha a própria skin. A fonte da verdade é
+progresso/skin_personalizada/custom_skin.png (autosave do editor,
+card PERSONALIZADA e prévia leem de lá). O caminho antigo
+assets/sprites/players/custom_skin.png é só espelho pro
+sprite_manager (sprites.json aponta skin.custom pra lá e o arquivo
+precisa existir pro validate_assets): sincronizado na inicialização
+e a cada salvamento, e fonte da migração de quem já tinha desenho.
 """
 
 from __future__ import annotations
@@ -12,21 +17,19 @@ from typing import Optional
 import pygame
 
 from src.config.game_config import BG_COLOR, CELL_SIZE, GRID_COLOR, PLAYER_RADIUS, TRAIL_WIDTH
+from src.systems import progresso
 from src.systems.sprite_manager import sprite_manager
+from src.ui.autosave import notify_autosave
 from src.ui.ui_theme import draw_panel, draw_button, fit_text, wrap_text
 
 _ROOT = Path(__file__).resolve().parent.parent.parent
-CUSTOM_SKIN_PATH = _ROOT / "assets" / "sprites" / "players" / "custom_skin.png"
+CUSTOM_SKIN_PATH = progresso.skin_path()
+LEGACY_CUSTOM_SKIN_PATH = _ROOT / "assets" / "sprites" / "players" / "custom_skin.png"
 CUSTOM_SKIN_WARNING = "Para usar a skin personalizada, primeiro você precisa desenhá-la!"
 CUSTOM_SKIN_WARNING_MS = 2000
 
 
-def custom_skin_is_drawn(path: Path = CUSTOM_SKIN_PATH) -> bool:
-    """Vê se já tem algum desenho salvo de verdade.
-
-    Só o PNG existir não resolve: se ele estiver vazio, quebrado ou todo
-    transparente, pro jogo é igual a ninguém ter desenhado nada.
-    """
+def _png_is_drawn(path: Path) -> bool:
     try:
         if not path.is_file() or path.stat().st_size == 0:
             return False
@@ -38,6 +41,52 @@ def custom_skin_is_drawn(path: Path = CUSTOM_SKIN_PATH) -> bool:
         for y in range(img.get_height())
         for x in range(img.get_width())
     )
+
+
+def _copy_atomic(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dst.with_name(f".{dst.name}.tmp")
+    tmp.write_bytes(src.read_bytes())
+    tmp.replace(dst)
+
+
+def ensure_custom_skin_migrated() -> bool:
+    """Sincroniza a skin entre progresso/ (verdade) e assets/ (espelho).
+
+    - progresso/ com desenho: espelha pra assets/ se estiver diferente
+      (é de lá que o sprite_manager carrega skin.custom em partida).
+    - progresso/ sem desenho e assets/ com desenho antigo: migra pra
+      progresso/, pra quem já desenhou não perder a skin.
+    Escrita atômica (temporário + replace). Devolve True se copiou.
+    """
+    try:
+        if _png_is_drawn(CUSTOM_SKIN_PATH):
+            if (not LEGACY_CUSTOM_SKIN_PATH.is_file()
+                    or LEGACY_CUSTOM_SKIN_PATH.read_bytes()
+                    != CUSTOM_SKIN_PATH.read_bytes()):
+                _copy_atomic(CUSTOM_SKIN_PATH, LEGACY_CUSTOM_SKIN_PATH)
+                sprite_manager.load_config()
+                return True
+            return False
+        if not _png_is_drawn(LEGACY_CUSTOM_SKIN_PATH):
+            return False
+        _copy_atomic(LEGACY_CUSTOM_SKIN_PATH, CUSTOM_SKIN_PATH)
+        sprite_manager.load_config()
+        return True
+    except OSError:
+        return False
+
+
+def custom_skin_is_drawn(path: Path = CUSTOM_SKIN_PATH) -> bool:
+    """Vê se já tem algum desenho salvo de verdade.
+
+    Só o PNG existir não resolve: se ele estiver vazio, quebrado ou todo
+    transparente, pro jogo é igual a ninguém ter desenhado nada. No
+    caminho padrão, antes migra o desenho antigo de assets/ se preciso.
+    """
+    if Path(path) == CUSTOM_SKIN_PATH:
+        ensure_custom_skin_migrated()
+    return _png_is_drawn(Path(path))
 
 PALETTE = [
     (255, 255, 255), (11, 31, 68),   (245, 200, 75), (214, 69, 69),
@@ -86,6 +135,7 @@ class CustomSkinEditor:
         return now < self._warning_until_ms
 
     def _load_existing(self) -> None:
+        ensure_custom_skin_migrated()
         if CUSTOM_SKIN_PATH.is_file():
             try:
                 img = pygame.image.load(str(CUSTOM_SKIN_PATH))
@@ -182,9 +232,17 @@ class CustomSkinEditor:
         return True
 
     def save(self) -> None:
+        """Autosave da skin em progresso/skin_personalizada/ (atômico)."""
         CUSTOM_SKIN_PATH.parent.mkdir(parents=True, exist_ok=True)
-        pygame.image.save(self.surface, str(CUSTOM_SKIN_PATH))
+        tmp = CUSTOM_SKIN_PATH.with_name(f".{CUSTOM_SKIN_PATH.name}.tmp.png")
+        pygame.image.save(self.surface, str(tmp))
+        tmp.replace(CUSTOM_SKIN_PATH)
+        try:
+            _copy_atomic(CUSTOM_SKIN_PATH, LEGACY_CUSTOM_SKIN_PATH)
+        except OSError:
+            pass  # espelho falhou: progresso/ continua sendo a verdade
         sprite_manager.load_config()
+        notify_autosave()
 
     def _set_tool(self, tool: str) -> None:
         if tool != self.tool:

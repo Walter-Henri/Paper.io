@@ -135,10 +135,11 @@ class MainMenu:
         )
 
     def _draw_record(self, surface: pygame.Surface, center_y: int) -> None:
-        if self.high_score > 0:
-            rec = self.assets.font("small").render(
-                f"Recorde: {self.high_score:.1f}%", True, YELLOW)
-            surface.blit(rec, rec.get_rect(center=(SCREEN_WIDTH // 2, center_y)))
+        # Sempre visível, inclusive 0.0% sem salvamento: recorde é
+        # porcentagem 0–100 (progresso/recorde.json), sem conversão.
+        rec = self.assets.font("small").render(
+            f"Recorde: {min(100.0, max(0.0, self.high_score)):.1f}%", True, YELLOW)
+        surface.blit(rec, rec.get_rect(center=(SCREEN_WIDTH // 2, center_y)))
 
     def handle_event(self, event: pygame.event.Event) -> str:
         if self._editor is not None:
@@ -354,14 +355,13 @@ class MainMenu:
             else:
                 # Botão visível também na Arte (antes clicava invisível)
                 # e recorde legível sobre a arte, com fundo.
-                if self.high_score > 0:
-                    rec = self.assets.font("small").render(
-                        f"Recorde: {self.high_score:.1f}%", True, YELLOW)
-                    pill = pygame.Rect(14, SCREEN_HEIGHT - 56,
-                                       rec.get_width() + 24, 38)
-                    pygame.draw.rect(surface, (15, 20, 32), pill, border_radius=8)
-                    pygame.draw.rect(surface, (245, 200, 75), pill, 1, border_radius=8)
-                    surface.blit(rec, rec.get_rect(center=pill.center))
+                rec = self.assets.font("small").render(
+                    f"Recorde: {min(100.0, max(0.0, self.high_score)):.1f}%", True, YELLOW)
+                pill = pygame.Rect(14, SCREEN_HEIGHT - 56,
+                                   rec.get_width() + 24, 38)
+                pygame.draw.rect(surface, (15, 20, 32), pill, border_radius=8)
+                pygame.draw.rect(surface, (245, 200, 75), pill, 1, border_radius=8)
+                surface.blit(rec, rec.get_rect(center=pill.center))
                 self._draw_skin_button(surface)
             self._btn_rects = []
             if self._editor is not None:

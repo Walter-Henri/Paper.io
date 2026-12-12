@@ -1,4 +1,4 @@
-# Esquema do código — PAPERWORLDS 1.4.5
+# Esquema do código — PAPERWORLDS 1.5.0
 
 Catálogo de constantes, classes e funções. O diagrama correspondente está em [DIAGRAMAS.md](DIAGRAMAS.md).
 

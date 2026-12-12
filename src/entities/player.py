@@ -44,6 +44,11 @@ class Entity:
         self.trail     = Trail(self.id, color)
         self.outside   = False
         self.score_percent        = 0.0
+        # Porcentagem congelada no instante da eliminação definitiva/fim
+        # da partida (0–100). Depois dela o território é transferido ou
+        # limpo, então reler a grade daria 0.0% — é este valor que a
+        # tela de game over, o ranking e o recorde exibem.
+        self.final_score_percent: Optional[float] = None
         self.kills                = 0
         self.cells_claimed_total  = 0
         self.drawing   = False
@@ -158,7 +163,10 @@ class Entity:
     def to_summary(self) -> dict:
         return {"id": self.id, "name": self.name, "kind": self.kind,
                 "alive": self.alive, "permanent_out": self.permanent_out,
-                "score": round(self.score_percent, 1), "kills": self.kills,
+                "score": round(self.final_score_percent
+                               if self.final_score_percent is not None
+                               else self.score_percent, 1),
+                "kills": self.kills,
                 "lives": self.lives, "deaths": self.deaths,
                 "death_reason": self.death_reason, "killer": self.last_killer_name}
 

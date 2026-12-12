@@ -18,3 +18,6 @@ env/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Memória persistente do jogador (recorde, nível, skin) — local
+progresso/

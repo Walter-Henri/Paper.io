@@ -546,6 +546,12 @@ class GameSession:
             self._play_sfx("shield_hit")
             self._shield_snd_cd = 0.25
 
+        # Congela a porcentagem de quem vai sair em definitivo ANTES de
+        # transferir o território — depois da transferência a grade lê
+        # 0.0% e era esse zero que ia pra tela de game over/recorde.
+        for _killer, _victim in kills:
+            if _victim.alive and _victim.lives <= 1:
+                self._freeze_score(_victim)
         for killer, victim in kills:
             if not victim.alive:
                 continue
@@ -580,9 +586,12 @@ class GameSession:
         )
         self.pu_manager.update_bot_effects(dt, self.bots + remote_humans)
 
-        # Placar — a partida só termina quando alguém pinta o estado inteiro
+        # Placar — a partida só termina quando alguém pinta o estado inteiro.
+        # Quem já foi eliminado em definitivo mantém a porcentagem congelada
+        # da eliminação (o território dele já foi transferido/limpo).
         for e in self.entities:
-            e.score_percent = self.world.ownership_percent(e.id)
+            if getattr(e, "final_score_percent", None) is None:
+                e.score_percent = self.world.ownership_percent(e.id)
 
         # Atualiza partículas e notificações
         self.particles.update(dt)
@@ -803,6 +812,7 @@ class GameSession:
                 _effs.clear()
             if entity is self.player:
                 self.pu_manager.clear_active()
+            self._freeze_score(entity)
             self.world.clear_owner(entity.id)
             entity.trail.clear()
             entity.drawing = False
@@ -912,8 +922,34 @@ class GameSession:
                     self.world.set_owner_cell(gx, gy, bot.id)
         self.particles.emit_burst(cx, cy, bot.color, count=20, speed=160, life=0.5)
 
+    def _freeze_score(self, entity) -> float:
+        """Congela a porcentagem real (0–100) da entidade neste instante.
+
+        Chamado antes de transferir/limpar o território de quem sai em
+        definitivo e no _finish pra quem termina a partida. Uma vez
+        congelado, nenhum caminho relê a grade por cima (era o bug do
+        game over sempre em 0.0%).
+        """
+        frozen = getattr(entity, "final_score_percent", None)
+        if frozen is None:
+            frozen = min(100.0, max(0.0, self.world.ownership_percent(entity.id)))
+            entity.final_score_percent = frozen
+        entity.score_percent = frozen
+        return frozen
+
+    @property
+    def final_score_percent(self) -> float:
+        """Porcentagem final do jogador local (congelada no fim)."""
+        frozen = getattr(self.player, "final_score_percent", None)
+        return self.player.score_percent if frozen is None else frozen
+
     def _build_summary(self) -> List[dict]:
-        ranked = sorted(self.entities, key=lambda e: (not e.permanent_out, e.score_percent), reverse=True)
+        def _score(e):
+            frozen = getattr(e, "final_score_percent", None)
+            return e.score_percent if frozen is None else frozen
+        ranked = sorted(self.entities,
+                        key=lambda e: (not e.permanent_out, _score(e)),
+                        reverse=True)
         return [e.to_summary() for e in ranked]
 
     def _finish(self, won: bool, winner_id: Optional[int] = None, end_reason: str = "") -> None:
@@ -934,7 +970,16 @@ class GameSession:
         if end_reason:
             self.end_reason = end_reason
         for e in self.entities:
-            e.score_percent = self.world.ownership_percent(e.id)
+            if getattr(e, "final_score_percent", None) is not None:
+                # Eliminado em definitivo: vale o congelado da eliminação,
+                # não a grade já transferida/limpa (0.0%).
+                e.score_percent = e.final_score_percent
+            elif self.lan_client is not None:
+                # Cliente: o score do snapshot do host é o autoritativo
+                # (a grade local pode estar um diff atrás no fim).
+                e.final_score_percent = min(100.0, max(0.0, e.score_percent))
+            else:
+                self._freeze_score(e)
         self.match_summary = self._build_summary()
         w = next((e for e in self.entities if e.id == self._winner_id), None)
         self.winner_name = w.name if w else ""
@@ -955,6 +1000,8 @@ class GameSession:
         cópias desencontradas desse fluxo (colisão / captura / respawn)."""
         if not victim.alive:
             return 0
+        if victim.lives <= 1:
+            self._freeze_score(victim)
         stolen = 0
         if direct_transfer_to is not None:
             stolen = self.world.transfer_owner(victim.id, direct_transfer_to)
@@ -1111,6 +1158,7 @@ class GameSession:
                 # causa/morte e limpa a trilha; o território volta a ser
                 # neutro. Antes o remoto ficava com território, trilha ativa
                 # e deaths em zero. E não pode renascer: trava o permanent_out.
+                self._freeze_score(ent)
                 self.world.clear_owner(ent.id)
                 self._eliminate(ent, None, "disconnect")
                 ent.permanent_out = True
@@ -1122,6 +1170,7 @@ class GameSession:
                 # personagem renascia zumbi, sem ninguém no controle.
                 # Sem contar morte de novo (a que matou já contou): só
                 # trava o respawn, limpa território/trilha e avisa.
+                self._freeze_score(ent)
                 self.world.clear_owner(ent.id)
                 ent.permanent_out = True
                 ent.death_timer = 0.0
@@ -1186,7 +1235,10 @@ class GameSession:
             self._lan_last_notifs = None
         self._join_pending_claim()  # grid consistente antes de montar o snapshot
         for e in self.entities:
-            e.score_percent = self.world.ownership_percent(e.id)
+            if getattr(e, "final_score_percent", None) is None:
+                e.score_percent = self.world.ownership_percent(e.id)
+            else:
+                e.score_percent = e.final_score_percent
 
         if not self._lan_grid_full_sent:
             grid_patch = self.world.grid_full_patch()
@@ -1437,6 +1489,9 @@ class GameSession:
                         ent.last_killer_name = str(es.get("killer") or "")
                     ent.shield_active = bool(es["shield_active"])
                     ent.score_percent = float(es.get("score", ent.score_percent))
+                    if ent.permanent_out:
+                        ent.final_score_percent = min(
+                            100.0, max(0.0, ent.score_percent))
                     ent.cells_claimed_total = int(es.get("cells", ent.cells_claimed_total))
                     self._apply_fx(ent, es.get("fx", []))
                     if es.get("kind") in ("human", "bot"):
@@ -1471,7 +1526,8 @@ class GameSession:
                             {"text": txt, "color": tuple(n["color"]), "life": 2.5})
                 # Placar local batendo com a grade que chegou
                 for e in self.entities:
-                    if e.id not in {es["id"] for es in st.get("entities", [])}:
+                    if e.id not in {es["id"] for es in st.get("entities", [])} \
+                            and getattr(e, "final_score_percent", None) is None:
                         e.score_percent = self.world.ownership_percent(e.id)
                 if st.get("finished"):
                     self._finish(won=(st.get("winner_id") == self.player.id),

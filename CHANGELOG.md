@@ -1,5 +1,17 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.5.0 (2026-12-12)
+
+### Memória persistente e autosave (progresso/)
+- Nova pasta local `progresso/` (no `.gitignore`, criada na inicialização com arquivos padrão se não existir, escrita atômica, tolerante a arquivo corrompido/ausente): `recorde.json` (recorde de território + estatísticas da partida do recorde — nível, eliminações, mortes, células conquistadas, vitória), `nivel_atual.json` (nível atual e último conquistado da campanha) e `skin_personalizada/custom_skin.png` (desenho do editor, id 99).
+- Recorde atualiza automaticamente ao ser batido; nível salva automaticamente a cada avanço (vitória solo, Próximo Nível e escolha na seleção) e o jogo abre no nível salvo. Ícone clássico de autosave (disquete desenhado com primitivas) no canto inferior direito por ~2 segundos a cada salvamento automático, sem bloquear o gameplay; salvar de novo reinicia o tempo.
+- Compatibilidade: `territorio_save.json` continua válido (tema, volume, skin escolhida) e é a fonte da migração — sem `progresso/`, recorde e nível antigos são aproveitados. A skin antiga em `assets/sprites/players/custom_skin.png` migra para `progresso/skin_personalizada/` (fonte da verdade de editor, card PERSONALIZADA e prévia); o caminho antigo vira espelho sincronizado para o sprite_manager carregar em partida. Sem desenho válido, fallback seguro para a skin padrão.
+
+### Correções: game over 0.0% e recorde preso em 100%
+- Game over/ranque mostravam sempre **0.0%**: a porcentagem era relida da grade depois de o território do eliminado ser transferido/limpo. Agora a porcentagem real (1 casa decimal) é congelada no instante da eliminação definitiva/fim da partida — derrota, vitória/último sobrevivente, solo e LAN (host envia o valor congelado no snapshot; cliente não relê a grade local).
+- Recorde do menu preso em **100%**: o `territorio_save.json` versionado trazia `high_score: 100.0` (todo clone nascia com recorde impossível) e a derrota zerada nunca atualizava. Arquivo corrigido para `0.0`; sem salvamento o recorde começa em **0.0%** e o menu sempre exibe o recorde real salvo. Unidade padronizada em todo o caminho: **porcentagem de 0 a 100** (`ownership_percent`, `score_percent`, `recorde_percent`), sem multiplicar por 100 duas vezes.
+- Verificação: `pytest` **272 passed** (19 novos em `tests/test_progresso_autosave.py`), boot headless de 6 s sem crash, screenshots de menu com recorde real, game over com porcentagem real e ícone de autosave conferidas.
+
 ## 1.4.5 (2026-12-10)
 
 ### Atualização de assets e documentação (2026-12-11)
