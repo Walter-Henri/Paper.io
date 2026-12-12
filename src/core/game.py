@@ -99,7 +99,12 @@ class GameSession:
         self.match_summary: List[dict] = []
         self.winner_name: str = "" 
         self._lan_sync_acc: float = 0.0
-        self._lan_last_dir: Tuple[float, float] = (1.0, 0.0)
+        # última direção que o cliente mandou pro host (None = força reenvio
+        # no próximo passo, ex.: logo depois do snap de respawn)
+        self._lan_last_dir: Optional[Tuple[float, float]] = None
+        self._lan_input_seq: int = 0  # número da virada enviada (fila no host)
+        self._lan_paused: bool = False       # host: partida pausada (vai no snapshot)
+        self._lan_host_paused: bool = False  # cliente: host avisou que pausou
         self._lan_players: Dict[int, Player] = {}
         self._lan_seq: int = 0
         self._lan_last_applied_seq: int = -1  # último seq que o cliente já aplicou
@@ -438,6 +443,13 @@ class GameSession:
         if self._shield_snd_cd > 0.0:
             self._shield_snd_cd = max(0.0, self._shield_snd_cd - dt)
 
+        # Input do remoto ANTES do movimento, igual ao jogador local.
+        # Antes era aplicado no fim do update (_lan_host_step): o remoto
+        # virava um frame depois do anfitrião, sempre.
+        if self.lan_server is not None:
+            self._lan_paused = False
+            self._lan_host_apply_inputs()
+
         # Passa por todas as entidades
         pu_items = self.pu_manager.items  # itens no chão que os bots podem pegar
         for e in self.entities:
@@ -729,6 +741,12 @@ class GameSession:
         entity.trail.clear()
         entity.slide_sign = 0
         entity.direction = random.choice(DIRECTIONS)
+        if self.lan_server is not None:
+            # virada enfileirada de antes da morte não vira o recém-nascido;
+            # a direção que vale é a que o cliente reenviar depois do snap.
+            for cid, ent in self._lan_players.items():
+                if ent is entity and cid != 0:
+                    self.lan_server.clear_client_queue(cid)
         self.world.seed_starting_territory(
             x, y, entity.id,
             radius_cells=RESPAWN_SEED_RADIUS_CELLS,
@@ -982,14 +1000,7 @@ class GameSession:
                 chosen = chosen + [points[-1]]
         return [[round(px, 1), round(py, 1)] for px, py in chosen]
 
-    def _lan_host_step(self, dt: float) -> None:
-        """Host manda no jogo (~20 Hz, transmite sempre — é o heartbeat).
-        Antes só mandava entidade com sig mudada, grade nunca, nome/cor/
-        score nunca, o seq subia mesmo sem broadcast e só transmitia se
-        algo mudasse. O cliente via uns pontinhos andando sobre um
-        território congelado, com cor/nome/placar tudo errado.
-        Agora vai grade em diff RLE (full na 1ª), meta, score, powerups,
-        notificações, finished+winner_id — e o seq só anda no broadcast."""
+    def _lan_process_disconnects(self) -> None:
         assert self.lan_server is not None
         for cid in self.lan_server.pop_disconnected():
             ent = self._lan_players.get(cid)
@@ -1004,13 +1015,44 @@ class GameSession:
                 ent.death_timer = 0.0
                 self._push_notif(f"{ent.name} desconectou.", (255, 160, 80))
 
+    def _lan_host_apply_inputs(self) -> None:
+        """Desconexões e viradas dos remotos, ANTES do movimento do frame
+        (paridade com o handle_input do anfitrião, que roda antes também).
+        Uma virada da fila por update: sequência rápida executa todas, em
+        ordem, em vez de só a última sobrescrever as outras."""
+        assert self.lan_server is not None
+        self._lan_process_disconnects()
+
         for cid, ent in self._lan_players.items():
             if cid == 0 or not ent.alive:
                 continue
-            dx, dy = self.lan_server.get_client_dir(cid)
+            dx, dy = self.lan_server.pop_client_dir(cid)
             if dx != 0.0 or dy != 0.0:
                 ent.direction = (dx, dy)
 
+    def lan_host_heartbeat(self, dt: float, paused: bool = False) -> None:
+        """Host pausado ou na contagem: continua transmitindo snapshot
+        (~20 Hz). Sem isso o cliente ficava 5 s sem estado e caía por
+        timeout de desconexão só porque o anfitrião pausou. Na contagem,
+        o cliente já recebe o spawn de verdade em vez do sorteado local."""
+        if self.lan_server is None:
+            return
+        self._lan_paused = bool(paused)
+        self._lan_host_step(dt)
+
+    def _lan_host_step(self, dt: float) -> None:
+        """Host manda no jogo (~20 Hz, transmite sempre — é o heartbeat).
+        Antes só mandava entidade com sig mudada, grade nunca, nome/cor/
+        score nunca, o seq subia mesmo sem broadcast e só transmitia se
+        algo mudasse. O cliente via uns pontinhos andando sobre um
+        território congelado, com cor/nome/placar tudo errado.
+        Agora vai grade em diff RLE (full na 1ª), meta, score, powerups,
+        notificações, finished+winner_id — e o seq só anda no broadcast."""
+        assert self.lan_server is not None
+        # Desconexão que chegou no meio do frame também elimina aqui
+        # (mundo pausado não: eliminação espera a retomada, igual ao resto).
+        if not self._lan_paused:
+            self._lan_process_disconnects()
         self._lan_sync_acc += dt
         if self._lan_sync_acc < 0.05:
             return
@@ -1068,6 +1110,7 @@ class GameSession:
             "entities": ents_state,
             "grid": grid_patch,
             "finished": self.finished,
+            "paused": self._lan_paused,
             "won": self.won,
             "winner_id": self._winner_id,
             "end_reason": self.end_reason,
@@ -1121,7 +1164,16 @@ class GameSession:
         ent.magnet_active = "MAGNET" in fx
         ent.speed = ent.base_speed * (2.0 if "SPEED" in fx else 1.0)
 
-    def _lan_client_step(self, dt: float, keys) -> None:
+    def lan_frozen_step(self, dt: float, keys) -> None:
+        """Cliente na contagem ou com a partida pausada: interpreta o
+        teclado, manda a direção e aplica snapshot, mas ninguém se move.
+        Sem isso o toque na contagem se perdia (update não roda nela) e,
+        com o host pausado, o cliente ficava prevendo em cima de estado
+        congelado até cair por timeout."""
+        if self.lan_client is not None and not self.finished:
+            self._lan_client_step(dt, keys, frozen=True)
+
+    def _lan_client_step(self, dt: float, keys, frozen: bool = False) -> None:
         """Cliente: manda o input e aplica o snapshot que o host mandou.
         Antes o update() parava aqui, sem colisão/claim/score/powerups e
         sem grade — HUD em 0%, território congelado e a derrota nem chegava.
@@ -1139,27 +1191,38 @@ class GameSession:
             self._finish(won=False, end_reason="disconnect")
             return
 
-        dx, dy = 0.0, 0.0
-        if keys[pygame.K_LEFT] or keys[pygame.K_a]:
-            dx = -1.0
-        elif keys[pygame.K_RIGHT] or keys[pygame.K_d]:
-            dx = 1.0
-        elif keys[pygame.K_UP] or keys[pygame.K_w]:
-            dy = -1.0
-        elif keys[pygame.K_DOWN] or keys[pygame.K_s]:
-            dy = 1.0
-        if (dx != 0.0 or dy != 0.0) and (dx, dy) != self._lan_last_dir:
-            self._lan_last_dir = (dx, dy)
-            self.lan_client.send_input(dx, dy)
+        frozen = frozen or self._lan_host_paused
+
+        # Uma interpretação só de teclado: a direção que o handle_input
+        # aplicou (buffer de toque + tecla do toque vencendo a segurada,
+        # igualzinho ao anfitrião) é a que vai pro host, numerada pra
+        # entrar na fila dele em ordem. Antes o envio tinha cadeia
+        # própria com prioridade invertida entre eixos: segurar uma
+        # horizontal e apertar uma vertical virava na predição e nunca
+        # chegava ao host — e toque rápido solto antes da amostragem
+        # sumia do mesmo jeito.
+        self.player.handle_input(keys)
+        if self.player.alive:
+            dx = float(self.player.direction[0])
+            dy = float(self.player.direction[1])
+            if (dx, dy) != self._lan_last_dir:
+                self._lan_last_dir = (dx, dy)
+                self._lan_input_seq += 1
+                self.lan_client.send_input(dx, dy, seq=self._lan_input_seq)
 
         # Predição local VIA resolve_motion (antes era x+=dir*speed na mão —
         # atravessava parede/contorno e divergia >18px a cada snapshot).
-        if self.player.alive:
-            self.player.handle_input(keys)
+        # Deslizando na barreira vale o mesmo 1.5× do host, senão a
+        # predição ficava pra trás toda vez que encostava na borda.
+        if self.player.alive and not frozen:
+            if self.player.slide_sign != 0:
+                eff_speed = self.player.speed * WALL_SLIDE_SPEED_MULT
+            else:
+                eff_speed = self.player.speed
             self.player.x, self.player.y, self.player.slide_sign = self.world.resolve_motion(
                 self.player.x, self.player.y,
-                self.player.direction[0] * self.player.speed,
-                self.player.direction[1] * self.player.speed,
+                self.player.direction[0] * eff_speed,
+                self.player.direction[1] * eff_speed,
                 dt, self.player.radius, self.player.slide_sign,
             )
 
@@ -1181,6 +1244,13 @@ class GameSession:
                 first_state = self._lan_last_applied_seq < 0
                 self._lan_last_applied_seq = seq
                 self._lan_seq = seq
+                # Pausa do host vem no snapshot: congela predição e
+                # interpolação aqui também, em vez de seguir andando
+                # em cima de um mundo parado.
+                host_paused = bool(st.get("paused", False))
+                if host_paused and not self._lan_host_paused:
+                    self._push_notif("Anfitrião pausou a partida.", (220, 230, 245))
+                self._lan_host_paused = host_paused
                 if st.get("grid"):
                     self.world.apply_grid_patch(st["grid"])
                 by_id = {e.id: e for e in self.entities}
@@ -1193,14 +1263,21 @@ class GameSession:
                         ent.x, ent.y = tx, ty
                         ent._net_target = (tx, ty)
                         ent._net_ts = time.monotonic()
-                        if ent is not self.player:
+                        if ent is self.player:
+                            # direção inicial também sincroniza: força o
+                            # reenvio da direção aplicada no próximo passo
+                            self._lan_last_dir = None
+                        else:
                             ent.direction = (float(es["dx"]), float(es["dy"]))
                     elif ent is self.player:
                         dist = math.hypot(tx - ent.x, ty - ent.y)
                         if dist > 80.0:
                             # Respawn/teleporte do host: snap. A correção aos poucos
                             # fazia a cabeça "voar" pelo mapa, fora do território/
-                            # rastro, até finalmente convergir.
+                            # rastro, até finalmente convergir. E força reenviar a
+                            # direção atual: a de antes da morte não vale mais.
+                            ent.x, ent.y = tx, ty
+                            self._lan_last_dir = None
                             ent.x, ent.y = tx, ty
                         elif dist > 8.0:
                             # Correção mais firme (era >18 px / 35%): a cabeça
@@ -1273,21 +1350,24 @@ class GameSession:
                                  end_reason=str(st.get("end_reason") or ""))
                     return
 
-        interp = min(1.0, dt * 16.0)
-        now = time.monotonic()
-        for ent in self.entities:
-            if ent is not self.player and hasattr(ent, "_net_target"):
-                tx, ty = ent._net_target
-                # Extrapola o alvo pela idade do snapshot (teto de 0,1 s): sem
-                # isso o lerp puro deixava a cabeça ~10 px atrás do fim do
-                # rastro, cortando a esquina nas viradas (a tal da
-                # "cabeça torta" em relação ao rastro).
-                if ent.alive:
-                    age = min(0.1, max(0.0, now - getattr(ent, "_net_ts", now)))
-                    tx += ent.direction[0] * ent.speed * age
-                    ty += ent.direction[1] * ent.speed * age
-                ent.x += (tx - ent.x) * interp
-                ent.y += (ty - ent.y) * interp
+        # Congelado (contagem ou host pausado): remoto não interpola nem
+        # extrapola — o mundo do host tá parado, aqui para junto.
+        if not frozen and not self._lan_host_paused:
+            interp = min(1.0, dt * 16.0)
+            now = time.monotonic()
+            for ent in self.entities:
+                if ent is not self.player and hasattr(ent, "_net_target"):
+                    tx, ty = ent._net_target
+                    # Extrapola o alvo pela idade do snapshot (teto de 0,1 s): sem
+                    # isso o lerp puro deixava a cabeça ~10 px atrás do fim do
+                    # rastro, cortando a esquina nas viradas (a tal da
+                    # "cabeça torta" em relação ao rastro).
+                    if ent.alive:
+                        age = min(0.1, max(0.0, now - getattr(ent, "_net_ts", now)))
+                        tx += ent.direction[0] * ent.speed * age
+                        ty += ent.direction[1] * ent.speed * age
+                    ent.x += (tx - ent.x) * interp
+                    ent.y += (ty - ent.y) * interp
 
         self.camera.follow(self.player.x, self.player.y, lerp=0.25)
         self.particles.update(dt)

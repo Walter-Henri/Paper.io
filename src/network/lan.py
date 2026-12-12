@@ -144,10 +144,16 @@ class LanServer:
         self._next_id = 1
         # client_id -> {"sock": socket, "name": str, "skin_idx": int, "dir": [dx, dy]}  (mapa dos clientes)
         self._clients: Dict[int, Dict[str, Any]] = {}
-        # Nada de _inbox: o loop do cliente já joga o "input" em _clients[cid]["dir"];
+        # Nada de _inbox: o loop do cliente já joga o "input" na fila do
+        # cliente (ou direto no "dir", se for cliente velho sem seq);
         # o _inbox antigo ninguém lia e ele só crescia (vazamento).
         self._disconnected_ids: List[int] = []
         self._resync_requested: set = set()  # quem pediu a grade inteira de novo
+        # último pedido de pausa vindo de um cliente (True/False) e um
+        # contador pra o main saber que chegou pedido novo.
+        self._pause_request: Optional[bool] = None
+        self._pause_request_ver: int = 0
+        self._pause_seen_ver: int = 0
         self._accept_thread: Optional[threading.Thread] = None
 
     def start(self) -> Tuple[bool, str]:
@@ -220,6 +226,10 @@ class LanServer:
                         "name": name,
                         "skin_idx": skin_idx,
                         "dir": [1.0, 0.0],
+                        # fila de viradas numeradas: sem ela, duas viradas
+                        # rápidas entre frames do host viravam só a última.
+                        "queue": [],
+                        "last_seq": -1,
                         "addr": addr[0],
                     }
 
@@ -243,9 +253,36 @@ class LanServer:
                 if mtype == "input":
                     d = msg.get("dir")
                     if isinstance(d, list) and len(d) == 2:
-                        with self._lock:
-                            if cid in self._clients:
-                                self._clients[cid]["dir"] = [float(d[0]), float(d[1])]
+                        try:
+                            dx, dy = float(d[0]), float(d[1])
+                        except (TypeError, ValueError):
+                            dx = dy = 0.0
+                        # só direção cardinal vale: diagonal/zero/lixo não entra
+                        if (abs(dx), abs(dy)) in ((1.0, 0.0), (0.0, 1.0)):
+                            seq = msg.get("seq")
+                            with self._lock:
+                                c = self._clients.get(cid)
+                                if c is not None:
+                                    if isinstance(seq, int) and not isinstance(seq, bool):
+                                        # numerado: entra na fila em ordem;
+                                        # repetido/velho é descartado. Teto de
+                                        # 8: cliente travado que volta despejando
+                                        # virada antiga perde as mais velhas.
+                                        if seq > c["last_seq"]:
+                                            c["last_seq"] = seq
+                                            c["queue"].append((dx, dy))
+                                            del c["queue"][:-8]
+                                    else:
+                                        # cliente velho, sem seq: comportamento
+                                        # antigo, última direção sobrescreve.
+                                        c["dir"] = [dx, dy]
+                                        c["queue"].clear()
+                elif mtype == "pause":
+                    # Convidado pediu pausa/retomada: quem decide é o host
+                    # (main lê via pop_pause_request e ecoa no snapshot).
+                    with self._lock:
+                        self._pause_request = bool(msg.get("paused"))
+                        self._pause_request_ver += 1
                 elif mtype == "resync":
                     # Cliente perdeu diffs da grade: anota pra reenviar
                     # a grade inteira no próximo broadcast do host.
@@ -329,6 +366,36 @@ class LanServer:
             if c:
                 return float(c["dir"][0]), float(c["dir"][1])
         return (0.0, 0.0)
+
+    def pop_client_dir(self, cid: int) -> Tuple[float, float]:
+        """Próxima direção do cliente: tira UMA virada da fila (a mais
+        antiga) e ela vira a direção atual. Fila vazia devolve a atual.
+        Uma por update é o que dá paridade com o anfitrião: virada rápida
+        em sequência executa todas, em ordem, uma por frame."""
+        with self._lock:
+            c = self._clients.get(cid)
+            if c is None:
+                return (0.0, 0.0)
+            if c["queue"]:
+                dx, dy = c["queue"].pop(0)
+                c["dir"] = [dx, dy]
+            return float(c["dir"][0]), float(c["dir"][1])
+
+    def clear_client_queue(self, cid: int) -> None:
+        """Joga fora viradas enfileiradas (respawn: comando de antes da
+        morte não pode virar o personagem recém-nascido)."""
+        with self._lock:
+            c = self._clients.get(cid)
+            if c is not None:
+                c["queue"].clear()
+
+    def pop_pause_request(self) -> Optional[bool]:
+        """Pedido de pausa/retomada novo de algum cliente, ou None."""
+        with self._lock:
+            if self._pause_request_ver == self._pause_seen_ver:
+                return None
+            self._pause_seen_ver = self._pause_request_ver
+            return self._pause_request
 
     def pop_resync_requested(self) -> List[int]:
         """Cids que pediram a grade de novo desde a última leitura."""
@@ -565,11 +632,28 @@ class LanClient:
                 self.connected = False
                 self.error_message = "Conexão perdida com o anfitrião."
 
-    def send_input(self, dx: float, dy: float) -> None:
+    def send_input(self, dx: float, dy: float, seq: Optional[int] = None) -> None:
+        if not self.connected or self._sock is None:
+            return
+        msg: Dict[str, Any] = {"type": "input", "dir": [dx, dy]}
+        if seq is not None:
+            # número da virada: o host enfileira em ordem e descarta
+            # repetida/velha, em vez de uma virada atropelar a outra.
+            msg["seq"] = int(seq)
+        try:
+            _send_msg(self._sock, msg)
+        except Exception:
+            with self._lock:
+                self.connected = False
+                self.error_message = "Conexão perdida com o anfitrião."
+
+    def send_pause_request(self, paused: bool) -> None:
+        """Pede pausa/retomada pro host. Quem manda é ele: o estado que
+        vale volta no snapshot (campo "paused")."""
         if not self.connected or self._sock is None:
             return
         try:
-            _send_msg(self._sock, {"type": "input", "dir": [dx, dy]})
+            _send_msg(self._sock, {"type": "pause", "paused": bool(paused)})
         except Exception:
             with self._lock:
                 self.connected = False

@@ -326,24 +326,24 @@ class Player(Entity):
         self.kind      = "human"
         self.skin_id   = skin["id"]
         self.skin_name = skin["name"]
-        self._buffered_dir: Optional[Tuple[int, int]] = None
-        self._buffered_key: Optional[int] = None
+        # fila de toques de direção (era 1 slot só): dois toques rápidos no
+        # mesmo frame executam os dois, um por update — igual à fila de
+        # comandos que o host guarda pro jogador remoto.
+        self._buffered_dirs: list = []
         # tecla do último toque de direção: enquanto ela tiver segurada,
         # é ela que manda, não as outras que também tão apertadas.
         self._override_key: Optional[int] = None
 
     def handle_keydown(self, key: int) -> None:
         d = self._KEY_DIR_MAP.get(key)
-        if d is not None:
-            self._buffered_dir = d
-            self._buffered_key = key
+        if d is not None and len(self._buffered_dirs) < 8:
+            self._buffered_dirs.append((d, key))
 
     def handle_input(self, keys) -> None:
-        if self._buffered_dir is not None:
-            self.set_direction(*self._buffered_dir)
-            self._override_key = self._buffered_key
-            self._buffered_dir = None
-            self._buffered_key = None
+        if self._buffered_dirs:
+            d, key = self._buffered_dirs.pop(0)
+            self.set_direction(*d)
+            self._override_key = key
             return
         # segurando DIREITA e dando um toque em CIMA: antes o toque só
         # durava 1 frame e a tecla segurada retomava no frame seguinte. Hoje

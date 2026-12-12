@@ -187,6 +187,16 @@ def main() -> None:
     paused                      = False
     countdown                   = 0.0
     _last_cd_n                  = 0
+    _last_host_paused_seen      = False  # última pausa do host que o cliente viu
+
+    def _set_paused(value: bool) -> None:
+        """Pausa/retoma. No LAN quem manda é o host: o convidado pede e o
+        estado que vale volta no snapshot; o anfitrião aplica direto e
+        ecoa pra todo mundo. Solo é só o flag local, como sempre."""
+        nonlocal paused
+        paused = bool(value)
+        if session is not None and session.lan_client is not None:
+            session.lan_client.send_pause_request(paused)
 
     # FPS no título, atualizado de 1 em 1 segundo
     _fps_timer  = 0.0
@@ -348,10 +358,10 @@ def main() -> None:
                 elif state == STATE_PLAYING:
                     hud_action = hud.handle_event(event, paused)
                     if hud_action == "pause":
-                        paused = True
+                        _set_paused(True)
                         audio.play("click2")
                     elif hud_action == "resume":
-                        paused = False
+                        _set_paused(False)
                         audio.play("click")
                     elif hud_action == "menu":
                         audio.play("click2")
@@ -366,7 +376,7 @@ def main() -> None:
                         running = False
                     elif event.type == pygame.KEYDOWN:
                         if event.key in (pygame.K_p, pygame.K_ESCAPE):
-                            paused = not paused
+                            _set_paused(not paused)
                             audio.play("click2")
                         elif not paused and session is not None:
                             session.player.handle_keydown(event.key)
@@ -451,6 +461,26 @@ def main() -> None:
                         state = STATE_PLAYING
 
                 elif state == STATE_PLAYING and session is not None:
+                    # Pausa no LAN tem dono: o host. Pedido do convidado
+                    # vira pausa aqui; no convidado, a pausa que vale é a
+                    # que o host ecoa no snapshot (borda, sem flicker).
+                    if session.lan_server is not None:
+                        _pause_req = session.lan_server.pop_pause_request()
+                        if _pause_req is not None:
+                            paused = _pause_req
+                    elif session.lan_client is not None \
+                            and session._lan_host_paused != _last_host_paused_seen:
+                        _last_host_paused_seen = session._lan_host_paused
+                        paused = session._lan_host_paused
+                    if paused or countdown > 0.0:
+                        # Mundo parado, rede viva: host segue transmitindo
+                        # (senão o cliente cai no timeout de 5 s só porque
+                        # pausaram) e o cliente aplica snapshot e manda a
+                        # direção do toque dado durante a contagem.
+                        if session.lan_server is not None:
+                            session.lan_host_heartbeat(dt, paused=paused)
+                        elif session.lan_client is not None:
+                            session.lan_frozen_step(dt, pygame.key.get_pressed())
                     if not paused:
                         if countdown > 0.0:
                             countdown = max(0.0, countdown - dt)

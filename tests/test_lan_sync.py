@@ -173,3 +173,149 @@ def test_host_spawn_territory_rendered():
         host.cleanup()
     finally:
         srv.stop(); cli.disconnect()
+
+class _HeldKeys:
+    def __init__(self, held=()):
+        self.held = set(held)
+    def __getitem__(self, k):
+        return k in self.held
+
+def _make_host_client(port):
+    srv = LanServer(host_name="Host", skin_idx=0, port=port)
+    ok, err = srv.start()
+    assert ok, err
+    cli = LanClient()
+    ok, err = cli.connect("127.0.0.1", name="Convidado", skin_idx=1, port=port)
+    assert ok, err
+    time.sleep(0.25)
+    srv.start_match()
+    time.sleep(0.15)
+    from src.core.game import GameSession
+    host = GameSession(SKINS[0], 1, lan_server=srv)
+    client = GameSession(SKINS[1], 1, lan_client=cli)
+    for _ in range(6):
+        host.update(1/60, _Keys())
+        client.update(1/60, _Keys())
+        time.sleep(0.01)
+    return srv, cli, host, client, host._lan_players[cli.client_id]
+
+def test_player_buffer_queue_executes_both_taps():
+    """Dois toques rápidos no mesmo frame: os dois executam, um por update
+    (antes o buffer de 1 slot perdia o primeiro — nem o anfitrião tinha)."""
+    from src.entities.player import Player
+    p = Player(0, 0, SKINS[0])
+    p.handle_keydown(pygame.K_UP)
+    p.handle_keydown(pygame.K_LEFT)
+    p.handle_input(_Keys())
+    assert p.direction == (0, -1)
+    p.handle_input(_Keys())
+    assert p.direction == (-1, 0)
+
+def test_remote_input_same_interpretation_as_host():
+    """Segurar DIREITA + toque CIMA tem que virar no host (antes a cadeia
+    de envio tinha prioridade invertida e a virada nunca chegava); toque
+    rápido já solto na amostragem também chega."""
+    srv, cli, host, client, remote = _make_host_client(50565)
+    try:
+        remote.direction = (1, 0)
+        client.player.direction = (1, 0)
+        client.player.handle_keydown(pygame.K_UP)
+        keys = _HeldKeys({pygame.K_RIGHT, pygame.K_UP})
+        for _ in range(10):
+            client.update(1/60, keys)
+            time.sleep(0.005)
+            host.update(1/60, _Keys())
+            if tuple(remote.direction) == (0, -1):
+                break
+        assert tuple(remote.direction) == (0, -1)
+        # toque rápido: keydown e nada segurado
+        client.player.handle_keydown(pygame.K_DOWN)
+        for _ in range(10):
+            client.update(1/60, _Keys())
+            time.sleep(0.005)
+            host.update(1/60, _Keys())
+            if tuple(remote.direction) == (0, 1):
+                break
+        assert tuple(remote.direction) == (0, 1)
+        host.cleanup(); client.cleanup()
+    finally:
+        srv.stop(); cli.disconnect()
+
+def test_remote_input_queue_order_and_cap():
+    """CIMA->ESQUERDA entre frames do host: as duas viradas executam, em
+    ordem (antes só a última existia). Fila tem teto e seq velho cai."""
+    srv, cli, host, client, remote = _make_host_client(50568)
+    try:
+        remote.direction = (1, 0)
+        client.player.direction = (1, 0)
+        client.player.handle_keydown(pygame.K_UP)
+        client.update(1/60, _HeldKeys({pygame.K_UP}))
+        time.sleep(0.01)
+        client.player.handle_keydown(pygame.K_LEFT)
+        client.update(1/60, _HeldKeys({pygame.K_LEFT}))
+        time.sleep(0.01)
+        seen = []
+        for _ in range(6):
+            host.update(1/60, _Keys())
+            d = tuple(remote.direction)
+            if not seen or seen[-1] != d:
+                seen.append(d)
+        assert seen == [(0.0, -1.0), (-1.0, 0.0)], seen
+        # teto da fila + seq repetido/velho descartado
+        for i in range(20):
+            cli.send_input(1.0, 0.0, seq=1000 + i)
+        cli.send_input(0.0, 1.0, seq=1005)  # velho: não entra
+        time.sleep(0.1)
+        with srv._lock:
+            queue = list(srv._clients[cli.client_id]["queue"])
+        assert len(queue) <= 8
+        assert (0.0, 1.0) not in queue
+        host.cleanup(); client.cleanup()
+    finally:
+        srv.stop(); cli.disconnect()
+
+def test_host_paused_heartbeat_and_pause_request():
+    """Host pausado segue transmitindo: cliente não cai no timeout de 5 s
+    e sabe que pausou. Pedido de pausa do convidado chega ao host."""
+    srv, cli, host, client, remote = _make_host_client(50571)
+    try:
+        cli.send_pause_request(True)
+        time.sleep(0.1)
+        assert srv.pop_pause_request() is True
+        assert srv.pop_pause_request() is None
+        # simula 6 s sem estado e o host pausado mandando heartbeat
+        cli._last_state_ts = time.monotonic() - 6.0
+        for _ in range(10):
+            host.lan_host_heartbeat(0.05, paused=True)
+            time.sleep(0.03)
+            client.lan_frozen_step(1/60, _Keys())
+        assert not client.finished
+        assert client._lan_host_paused is True
+        assert cli.last_state_age() < 1.0
+        # retomada ecoa no snapshot e o cliente descongela
+        for _ in range(10):
+            host.lan_host_heartbeat(0.05, paused=False)
+            time.sleep(0.03)
+            client.lan_frozen_step(1/60, _Keys())
+            if not client._lan_host_paused:
+                break
+        assert client._lan_host_paused is False
+        host.cleanup(); client.cleanup()
+    finally:
+        srv.stop(); cli.disconnect()
+
+def test_prediction_slide_speed_matches_host():
+    """Deslizando na barreira, a predição anda a 1.5x igual ao host
+    (antes andava na velocidade pura e ficava pra trás na borda)."""
+    srv, cli, host, client, remote = _make_host_client(50574)
+    try:
+        p = client.player
+        p.direction = (1, 0)
+        p.slide_sign = 1
+        x0 = p.x
+        client.update(1/60, _HeldKeys({pygame.K_RIGHT}))
+        esperado = p.speed * 1.5 / 60.0
+        assert abs((p.x - x0) - esperado) < 0.05, (p.x - x0, esperado)
+        host.cleanup(); client.cleanup()
+    finally:
+        srv.stop(); cli.disconnect()
