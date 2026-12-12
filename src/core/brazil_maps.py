@@ -163,7 +163,7 @@ def project_polygon(polygon: List[Point],
 _DP_MIN_SEG_PX:        float = 10.0  # px — micro-segmento menor que isso é removido
 _CHAMFER_ANGLE_THRESH: float = 30.0  # ° — abaixo desse ângulo, entra o chanfro
 _CHAMFER_SETBACK_PX:   float = 24.0  # px — recuo de cada lado do vértice agudo
-_PLAYER_RADIUS_PX:     float = 9.0   # px — é o raio do personagem
+_PLAYER_RADIUS_PX:     float = 11.0  # px — é o raio do personagem (PLAYER_RADIUS)
 
 
 def _simplify_ring(ring: List[Point]) -> List[Point]:

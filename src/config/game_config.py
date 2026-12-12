@@ -27,10 +27,11 @@ PU_MIN_SEPARATION = 88.0
 PU_SPAWN_MARGIN   = 72.0
 PU_SPAWN_ATTEMPTS = 16
 
-# jogador
+# jogador — raio 11 (era 9): personagem um pouco maior pra skin ficar
+# legível em partida; colisão, KILL_RADIUS e Expansão (x2) derivam daqui.
 PLAYER_SPEED      = 155.0
-PLAYER_RADIUS     = 9
-TRAIL_WIDTH       = 5
+PLAYER_RADIUS     = 11
+TRAIL_WIDTH       = 6
 TRAIL_SAMPLE_DIST = 3.5
 MIN_CLAIM_POINTS  = 10
 CLOSE_THRESHOLD   = 22.0

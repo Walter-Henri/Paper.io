@@ -229,7 +229,7 @@ class CustomSkinEditor:
         w, h = size
         scene = pygame.Surface((w, h), pygame.SRCALPHA)
         scene.fill(BG_COLOR)
-        scale = 2.6  # ampliação da prévia em relação à partida (1x)
+        scale = 2.2  # ampliação da prévia em relação à partida (1x)
         step = max(12, int(CELL_SIZE * 4 * scale))
         for gx in range(0, w, step):
             pygame.draw.line(scene, GRID_COLOR, (gx, 0), (gx, h))
@@ -260,8 +260,9 @@ class CustomSkinEditor:
         pygame.draw.lines(scene, core, False, trail_pts,
                           max(1, round((TRAIL_WIDTH - 2) * scale)))
 
-        # Cabeça: mesmo recorte circular do jogo (BLEND_RGBA_MIN).
-        diam = max(4, int(PLAYER_RADIUS * 2 * scale))
+        # Cabeça: mesmo recorte circular e mesmo diâmetro do jogo
+        # (PLAYER_RADIUS*2+6, igual ao sprite padrão), só ampliado.
+        diam = max(4, int((PLAYER_RADIUS * 2 + 6) * scale))
         scaled = pygame.transform.smoothscale(self.surface, (diam, diam))
         circ = pygame.Surface((diam, diam), pygame.SRCALPHA)
         pygame.draw.circle(circ, (255, 255, 255, 255), (diam // 2, diam // 2), diam // 2)

@@ -250,7 +250,9 @@ class Entity:
 
         # tenta o sprite SVG de verdade, tingido com a cor da skin e girado; se não rolar, desenha na mão
         if getattr(self, "skin_name", "") == "Personalizada" and sprite_manager.is_real("skin.custom"):
-            diam = max(4, int(self.radius * 2))
+            # mesmo diâmetro do sprite padrão (r*2+6): antes era r*2 e a
+            # skin desenhada aparecia menor que todas as outras.
+            diam = max(4, int(r * 2 + 6))
             scaled = sprite_manager.get_scaled("skin.custom", diam, diam)
             circ = pygame.Surface((diam, diam), pygame.SRCALPHA)
             pygame.draw.circle(circ, (255, 255, 255, 255), (diam // 2, diam // 2), diam // 2)

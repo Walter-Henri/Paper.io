@@ -652,6 +652,8 @@ class SkinSelect:
         self._back_rect: Optional[pygame.Rect]     = None
         self._pulse         = 0.0
         self._pending_dt    = 0.0
+        # desenho personalizado do card, em cache por (mtime, tamanho, diâmetro)
+        self._custom_card_cache: dict = {}
 
         self._bg_surf = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
         self._bg_surf.fill((14, 16, 26))
@@ -824,6 +826,47 @@ class SkinSelect:
         })
         return base
 
+    def _custom_card_surf(self, diam: int) -> Optional[pygame.Surface]:
+        """Desenho personalizado recortado em círculo pro card PERSONALIZADA.
+
+        Mesma receita da cabeça em partida (escala + máscara circular
+        BLEND_RGBA_MIN), com vizinho mais próximo pra não borrar o pixel
+        art 16x16 e um anel dourado pra leitura sobre o fundo do card.
+        Sem desenho (ausente/vazio/transparente/quebrado) devolve None e
+        o card mantém o ícone genérico de sempre. Cache por
+        (mtime, tamanho, diâmetro): voltar do editor depois de salvar ou
+        limpar reflete na hora, sem reler o PNG a cada frame.
+        """
+        try:
+            st = CUSTOM_SKIN_PATH.stat()
+        except OSError:
+            return None
+        key = (st.st_mtime_ns, st.st_size, diam)
+        if key in self._custom_card_cache:
+            return self._custom_card_cache[key]
+        surf: Optional[pygame.Surface] = None
+        try:
+            img = pygame.image.load(str(CUSTOM_SKIN_PATH))
+        except (OSError, pygame.error):
+            img = None
+        if img is not None and any(
+            img.get_at((x, y)).a > 0
+            for y in range(img.get_height())
+            for x in range(img.get_width())
+        ):
+            scaled = pygame.transform.scale(img, (diam, diam))
+            circ = pygame.Surface((diam, diam), pygame.SRCALPHA)
+            pygame.draw.circle(circ, (255, 255, 255, 255),
+                               (diam // 2, diam // 2), diam // 2)
+            surf = scaled.copy()
+            surf.blit(circ, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+            pygame.draw.circle(surf, (245, 200, 75),
+                               (diam // 2, diam // 2), diam // 2 - 1, 2)
+        if len(self._custom_card_cache) >= 8:
+            self._custom_card_cache.clear()
+        self._custom_card_cache[key] = surf
+        return surf
+
     def get_skin(self) -> dict:
         skins = self._visible_skins()
         idx = min(self.selected, len(skins) - 1)
@@ -921,7 +964,14 @@ class SkinSelect:
             cx = rect.centerx
             cy = rect.y + (55 if rows <= 2 else 46)
             r_out = 30 if sel else 26
-            if sprite_manager.is_real("player.default"):
+            # PERSONALIZADA com desenho salvo mostra o desenho de verdade,
+            # no mesmo tamanho/centro do ícone das outras skins.
+            custom_surf = (self._custom_card_surf(r_out * 2 + 6)
+                           if skin.get("custom") else None)
+            if custom_surf is not None:
+                surface.blit(custom_surf, (cx - custom_surf.get_width() // 2,
+                                           cy - custom_surf.get_height() // 2))
+            elif sprite_manager.is_real("player.default"):
                 diam = r_out * 2 + 6
                 sp = sprite_manager.get_tinted_rotated("player.default", skin["primary"], diam, diam, 0)
                 surface.blit(sp, (cx - diam // 2, cy - diam // 2))
