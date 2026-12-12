@@ -102,7 +102,10 @@ class GameSession:
         # última direção que o cliente mandou pro host (None = força reenvio
         # no próximo passo, ex.: logo depois do snap de respawn)
         self._lan_last_dir: Optional[Tuple[float, float]] = None
-        self._lan_input_seq: int = 0  # número da virada enviada (fila no host)
+        # número da virada enviada (fila no host); continua de onde a
+        # sessão anterior parou (revanche com host velho, que não zera
+        # o last_seq, continua jogável; host novo zera e aceita qualquer um)
+        self._lan_input_seq: int = int(getattr(lan_client, "input_seq", 0) or 0)
         self._lan_paused: bool = False       # host: partida pausada (vai no snapshot)
         self._lan_host_paused: bool = False  # cliente: host avisou que pausou
         self._lan_players: Dict[int, Player] = {}
@@ -116,6 +119,7 @@ class GameSession:
         self._lan_last_notifs: Optional[tuple] = None
         self._winner_id: Optional[int] = None
         self._in_finish_broadcast: bool = False
+        self._lan_disconnected_cids: set = set()  # quedas já processadas nesta sessão
         self._lan_last_fx: set = set()  # fx do jogador local que já foram vistos (pra contar coleta)
         level = max(1, min(int(level), len(STATE_ORDER)))
         self.level = level  # badge/HUD leem daqui: sem clamp, nível fora da faixa vazava
@@ -144,6 +148,11 @@ class GameSession:
         self.bots:      List[Bot]    = self._spawn_bots()
         if self.lan_server is not None or self.lan_client is not None:
             self._init_lan_players()
+        if self.lan_client is not None:
+            # Timeout de 5 s conta da criação da sessão, não da largada:
+            # revanche com host já jogando/host velho sem heartbeat na
+            # contagem não pode cair antes do primeiro snapshot.
+            self.lan_client.note_session_started()
 
         # Cor de cada um (entity.id → color), pra pintar o território
         self._color_map: dict = {e.id: e.color for e in self.entities}
@@ -185,6 +194,8 @@ class GameSession:
         self._shield_vfx_surf = None
         self.entities.clear()
         self.bots.clear()
+        self._lan_paused = False
+        self._lan_host_paused = False
         if not keep_lan:
             if self.lan_server is not None:
                 self.lan_server.stop()
@@ -274,21 +285,31 @@ class GameSession:
                 return tx, ty
         return best
 
+    def _lan_roster_info(self) -> list:
+        """Roster da largada: congelado no start_match dos dois lados.
+
+        Host lê o roster congelado do servidor; cliente prefere o campo
+        "entities" do start_match (host velho não manda: cai no
+        "players" da largada). Ler a sala viva aqui divergia os IDs de
+        entidade se alguém saía logo no início da partida."""
+        try:
+            if self.lan_server is not None:
+                return self.lan_server.get_players_info()
+            if self.lan_client is not None:
+                roster = getattr(self.lan_client, "match_roster", None)
+                return list(roster) if roster else list(self.lan_client.lobby_players)
+        except Exception:
+            pass
+        return []
+
     def _lan_human_skin_ids(self) -> set:
         """Skins que os humanos do LAN já pegaram (host + clientes).
 
         Serve pra bot nunca nascer com a cor de um humano. Antes do
-        _init_lan_players (bots criados no __init__) lê a sala; depois,
+        _init_lan_players (bots criados no __init__) lê o roster; depois,
         olha os jogadores já registrados."""
         ids = set()
-        infos = []
-        try:
-            if self.lan_server is not None:
-                infos = self.lan_server.get_players_info()
-            elif self.lan_client is not None:
-                infos = list(self.lan_client.lobby_players)
-        except Exception:
-            infos = []
+        infos = self._lan_roster_info()
         for p in infos:
             try:
                 ids.add(SKINS[int(p.get("skin_idx", 0)) % len(SKINS)]["id"])
@@ -902,6 +923,12 @@ class GameSession:
         if self.finished:
             return
         self.finished = True
+        # Fim de partida sai da pausa: cliente pausado que recebia o
+        # finished ficava preso (o main só trata finished fora da pausa,
+        # e a pausa dele espelha este flag). Snapshot final também sai
+        # com paused=False pro outro lado destravar junto.
+        self._lan_paused = False
+        self._lan_host_paused = False
         self.won      = won
         self._winner_id = winner_id if winner_id is not None else (self.player.id if won else None)
         if end_reason:
@@ -961,12 +988,13 @@ class GameSession:
 
     # Desenho na tela
     def _init_lan_players(self) -> None:
-        """Cadastra os jogadores remotos do LAN na partida (host ou cliente)."""
-        players_info = (
-            self.lan_server.get_players_info()
-            if self.lan_server is not None
-            else (self.lan_client.lobby_players if self.lan_client is not None else [])
-        )
+        """Cadastra os jogadores remotos do LAN na partida (host ou cliente).
+
+        A lista é o roster congelado na largada, não quem continua
+        conectado: quem saiu no início ainda nasce aqui (e é eliminado
+        pela desconexão), pra ordem/contagem — e os IDs — baterem nos
+        dois lados."""
+        players_info = self._lan_roster_info()
         # Última trava anti-duplicata ao criar as entidades: se a sala mandar
         # a mesma cor duas vezes (servidor velho), o segundo jogador pega a
         # primeira cor livre — duplicar, nunca. Olha só a lista da sala, não
@@ -1072,8 +1100,13 @@ class GameSession:
     def _lan_process_disconnects(self) -> None:
         assert self.lan_server is not None
         for cid in self.lan_server.pop_disconnected():
+            if cid in self._lan_disconnected_cids:
+                continue
+            self._lan_disconnected_cids.add(cid)
             ent = self._lan_players.get(cid)
-            if ent is not None and ent.alive:
+            if ent is None or ent.permanent_out:
+                continue
+            if ent.alive:
                 # Desconectar é eliminação de verdade: o _eliminate anota
                 # causa/morte e limpa a trilha; o território volta a ser
                 # neutro. Antes o remoto ficava com território, trilha ativa
@@ -1082,6 +1115,20 @@ class GameSession:
                 self._eliminate(ent, None, "disconnect")
                 ent.permanent_out = True
                 ent.death_timer = 0.0
+                self._push_notif(f"{ent.name} desconectou.", (255, 160, 80))
+            else:
+                # Desconectou durante a morte (esperando respawn): antes
+                # a queda era ignorada porque ent.alive era False e o
+                # personagem renascia zumbi, sem ninguém no controle.
+                # Sem contar morte de novo (a que matou já contou): só
+                # trava o respawn, limpa território/trilha e avisa.
+                self.world.clear_owner(ent.id)
+                ent.permanent_out = True
+                ent.death_timer = 0.0
+                ent.death_reason = "disconnect"
+                ent.trail.clear()
+                ent.drawing = False
+                ent.outside = False
                 self._push_notif(f"{ent.name} desconectou.", (255, 160, 80))
 
     def _lan_host_apply_inputs(self) -> None:
@@ -1126,9 +1173,17 @@ class GameSession:
         if self._lan_sync_acc < 0.05:
             return
         self._lan_sync_acc = 0.0
-        # Cliente perdeu diffs (pausa/engasgo): manda a grade completa de novo.
+        # Cliente perdeu diffs (pausa/engasgo): resync completo — grade
+        # inteira E meta de todas as entidades, powerups e notificações.
+        # Antes só a grade voltava: entidade que parou de mudar (morta,
+        # pausada) nunca era reenviada e ficava apagada/velha na tela
+        # do cliente, igual powerup/notificação do delta perdido.
         if self.lan_server.pop_resync_requested():
             self._lan_grid_full_sent = False
+            self._lan_last_ents.clear()
+            self._lan_meta_sent.clear()
+            self._lan_last_pus = None
+            self._lan_last_notifs = None
         self._join_pending_claim()  # grid consistente antes de montar o snapshot
         for e in self.entities:
             e.score_percent = self.world.ownership_percent(e.id)
@@ -1183,10 +1238,11 @@ class GameSession:
             "won": self.won,
             "winner_id": self._winner_id,
             "end_reason": self.end_reason,
+            # Powerups vão sempre: delta perdido apagava os itens da
+            # tela do cliente até o próximo spawn/coletar mudar a lista.
+            "powerups": pus_state,
         }
-        if pus_state != self._lan_last_pus:
-            self._lan_last_pus = pus_state
-            payload["powerups"] = pus_state
+        self._lan_last_pus = pus_state
         notifs = tuple((n["text"], tuple(n["color"])) for n in self.notifications)
         if notifs != self._lan_last_notifs:
             self._lan_last_notifs = notifs
@@ -1255,7 +1311,10 @@ class GameSession:
         # Queda silenciosa: host parou sem fechar o socket (o SO_KEEPALIVE
         # padrão leva ~2 h). Ficou 5 s sem estado, a partida acaba por
         # desconexão, em vez de ficar prevendo em cima de estado congelado.
-        if self._lan_last_applied_seq >= 0 and self.lan_client.last_state_age() > 5.0:
+        # Vale mesmo sem primeiro snapshot: host que morre na largada
+        # deixava o cliente esperando pra sempre (o relógio começa na
+        # criação da sessão, ver note_session_started).
+        if self.lan_client.last_state_age() > 5.0:
             self._push_notif("Conexão perdida com o anfitrião.", (255, 90, 90))
             self._finish(won=False, end_reason="disconnect")
             return
@@ -1277,6 +1336,7 @@ class GameSession:
             if (dx, dy) != self._lan_last_dir:
                 self._lan_last_dir = (dx, dy)
                 self._lan_input_seq += 1
+                self.lan_client.input_seq = self._lan_input_seq
                 self.lan_client.send_input(dx, dy, seq=self._lan_input_seq)
 
         # Predição local VIA resolve_motion (antes era x+=dir*speed na mão —

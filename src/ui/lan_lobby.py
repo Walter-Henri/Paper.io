@@ -55,13 +55,15 @@ class LanLobbyScreen:
     def reset(self, skin_idx: int = 0, keep_lan: bool = False) -> None:
         # Revanche: com keep_lan=True, reaproveita servidor/cliente que já estão vivos — sem
         # fechar socket e sem derrubar quem já está conectado.
-        if keep_lan and self.server is not None:
+        if keep_lan and self.server is not None and self.server.running:
             # Revanche: a cor escolhida na sala continua (não volta pro skin_idx
             # padrão da seleção solo, porque isso resetaria a cor do host).
+            # Servidor parado (voltou ao menu no meio da partida) não é
+            # revanche: cai no cleanup abaixo e cria sala nova depois.
             self.mode = "host"; self.error_msg = ""; self.skin_idx = self.server.host_skin_idx
             self.server.reset_match()
             return
-        if keep_lan and self.client is not None:
+        if keep_lan and self.client is not None and self.client.connected:
             self.client.reset_match_state()
             self.mode = "client_wait"; self.error_msg = ""; self.skin_idx = self.client.skin_idx
             return
@@ -73,7 +75,7 @@ class LanLobbyScreen:
 
     def reuse_for_rematch(self) -> bool:
         """Volta pro lobby na mesma sala. Devolve False se não tiver conexão viva."""
-        if self.server is not None:
+        if self.server is not None and self.server.running:
             self.reset(keep_lan=True); return True
         if self.client is not None and self.client.connected:
             self.reset(keep_lan=True); return True
@@ -252,14 +254,18 @@ class LanLobbyScreen:
             # Cor que o host confirmou (welcome/lobby_state): sem pegar ela, o
             # cliente começaria a partida com a cor que pediu, não a que foi dada.
             self.skin_idx = normalize_skin_idx(self.client.skin_idx)
-            if self.client.match_started:
-                self.level_idx = self.client.level_idx
-                return "start_client"
             if not self.client.connected:
+                # Desconectado manda mais que match_started velho: sem
+                # isso largava sessão morta em vez de voltar pra tela
+                # de entrar na sala.
                 self.error_msg = self.client.error_message or "Conexão perdida com o servidor."
+                self.client.disconnect()
                 self.client = None
                 self.mode = "join"
                 self._color_rects = []
+            elif self.client.match_started:
+                self.level_idx = self.client.level_idx
+                return "start_client"
         return ""
 
     def handle_event(self, event: pygame.event.Event) -> str:
