@@ -13,6 +13,8 @@
 
 > 🗺️ **Arquitetura interativa do projeto:** https://arvore-paper.vercel.app/
 
+> **Projeto em evolução:** sempre que tiver um tempinho livre, estarei fazendo alguma melhoria no jogo — corrigindo bugs, ajustando detalhes e adicionando recursos que não deram para entrar dentro dos prazos. Reportes de bugs, dicas de melhorias, ideias de novos recursos e críticas são muito bem-vindos: é só abrir uma issue aqui no GitHub.
+
 ## Equipe — Grupo 9 (CIn/UFPE)
 
 **PaperWorld** é o projeto do **Grupo 9** do Centro de Informática da UFPE (CIn/UFPE). A divisão de trabalho está na seção [5. Divisão de trabalho dentro do grupo (quem fez o quê)](#5-divisão-de-trabalho-dentro-do-grupo-quem-fez-o-quê).
