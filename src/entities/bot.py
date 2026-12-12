@@ -62,12 +62,12 @@ class Bot(Entity):
 
     # Ordem de preferência dos power-ups em cada estado (o perfil pode sobrescrever)
     _DEFAULT_PU_PRIORITY = {
-        "expand":     ["BOMB", "SPEED", "SIZE_UP", "SHIELD", "EAGLE"],
-        "hunt":       ["SPEED", "SIZE_UP", "BOMB",  "SHIELD", "EAGLE"],
-        "intercept":  ["SPEED", "BOMB",   "SIZE_UP","SHIELD", "EAGLE"],
-        "evade":      ["SHIELD","SPEED",  "EAGLE",  "BOMB",   "SIZE_UP"],
-        "return":     ["SHIELD","SPEED",  "EAGLE",  "BOMB",   "SIZE_UP"],
-        "collect_pu": ["BOMB",  "SPEED",  "SIZE_UP","SHIELD", "EAGLE"],
+        "expand":     ["BOMB", "SPEED", "SIZE_UP", "SHIELD", "MAGNET", "EAGLE"],
+        "hunt":       ["SPEED", "SIZE_UP", "BOMB",  "SHIELD", "MAGNET", "EAGLE"],
+        "intercept":  ["SPEED", "BOMB",   "SIZE_UP","SHIELD", "MAGNET", "EAGLE"],
+        "evade":      ["SHIELD","SPEED",  "MAGNET", "EAGLE",  "BOMB",   "SIZE_UP"],
+        "return":     ["SHIELD","SPEED",  "MAGNET", "EAGLE",  "BOMB",   "SIZE_UP"],
+        "collect_pu": ["BOMB",  "SPEED",  "SIZE_UP","SHIELD", "MAGNET", "EAGLE"],
     }
 
     def __init__(
@@ -106,6 +106,17 @@ class Bot(Entity):
         self._stuck_timer    = 0.0
         self._pu_target: Optional[Any] = None
         self.bot_effects: dict = {}     # power-ups fazendo efeito agora
+        # Anti-trava do collect_pu: relógio próprio, blacklist temporária
+        # de item inalcançável e âncora de progresso (melhor distância +
+        # ponto de onde saiu). Sem isso o bot congelava 88 s num item.
+        self._ai_clock       = 0.0
+        self._pu_blacklist: dict = {}   # item -> instante em que libera
+        self._pu_track: Optional[Any] = None
+        self._pu_best_dist   = float("inf")
+        self._pu_no_progress = 0.0
+        self._pu_track_time  = 0.0
+        self._pu_anchor      = (x, y)
+        self._pu_anchor_left = False
 
     # ---
     # Acesso ao perfil
@@ -140,6 +151,7 @@ class Bot(Entity):
         """
         if not self.alive:
             return
+        self._ai_clock += dt
 
         self._think_timer -= dt
         if self._think_timer > 0:
@@ -154,6 +166,11 @@ class Bot(Entity):
             if self._stuck_timer > 1.5:
                 self._force_unstick(world)
                 self._stuck_timer = 0.0
+                self._last_pos = (self.x, self.y)
+                # A virada do anti-stuck vale neste think: antes a FSM
+                # rodava logo em seguida e desfazia o destrave no mesmo
+                # frame — o bot seguia empurrando a parede.
+                return
         else:
             self._stuck_timer = 0.0
         self._last_pos = (self.x, self.y)
@@ -177,11 +194,13 @@ class Bot(Entity):
         # 3º Collect: vale desviar pra pegar power-up?
         if powerup_items:
             best_pu = self._best_powerup(powerup_items, entities)
-            if best_pu is not None:
+            if best_pu is not None and self._track_powerup(best_pu):
                 self._pu_target = best_pu
                 self.state = "collect_pu"
                 self._steer_to(best_pu.x, best_pu.y)
                 return
+            # Timeout/blacklist no _track_powerup: cai pros próximos
+            # estados neste think em vez de insistir no item.
         self._pu_target = None
 
         # 4º Intercept: dá pra prever e cortar alguém?
@@ -219,23 +238,40 @@ class Bot(Entity):
         patience  = int(6 + 12 * self._profile.max_trail_factor)
         turn_prob = max(0.04, 0.28 - 0.10 * self._profile.max_trail_factor)
         if self._wander_steps >= patience or random.random() < turn_prob:
-            self._strategic_turn(world)
+            # Sem reversão 180° também expandindo: voltar por cima da
+            # própria trilha degenera o claim e inflava as reversões.
+            self._strategic_turn(world, allow_reverse=False)
             self._wander_steps = 0
 
     def _do_return(self, world) -> None:
         """
-        Volta pro próprio território pelo caminho mais curto que achar.
+        Volta pra casa mirando o INÍCIO da própria trilha.
 
-        Olha pra frente nas 4 direções candidatas (lookahead), punindo borda
-        e preferindo o caminho que entra no próprio território logo.
+        Antes mirava qualquer célula própria em linha reta (lookahead):
+        em mapa côncavo ou com terra inimiga no caminho, o bot oscilava
+        entre direções, preferia célula inimiga e o return durava até
+        88 s com trilha de 1.449 pts. O início da trilha é a âncora
+        certa: fechar o loop ali é o claim. Histerese: direção que já
+        aproxima razoavelmente se mantém (sem flip-flop a cada think) e
+        reversão de 180° nunca entra (_steer_to já exclui).
         """
+        pts = self.trail.points
+        if pts:
+            ax, ay = pts[0]
+            dx, dy = ax - self.x, ay - self.y
+            dist = math.hypot(dx, dy)
+            if dist > 24.0:
+                if (self.direction[0] * dx + self.direction[1] * dy) / dist > 0.35:
+                    return  # já está indo bem na direção da âncora
+                self._steer_to(ax, ay)
+                return
         best = self._best_direction_toward_own(world, lookahead=28)
         if best:
             self.set_direction(*best)
         else:
             # Nenhuma reta chega em casa (mapa côncavo, né): vira mirando o
-            # próprio território, sem inventar de expandir com a trilha exposta.
-            self._strategic_turn(world, prefer_own=True)
+            # próprio território, sem reversão e sem preferir célula inimiga.
+            self._strategic_turn(world, prefer_own=True, allow_reverse=False)
 
     def _do_evade(self, world, entities: List[Entity]) -> None:
         """
@@ -285,14 +321,25 @@ class Bot(Entity):
         if trail_len > 55 or self._assess_danger(entities):
             return None
 
-        priority: List[str] = self._profile.priority_types or list(
+        priority: List[str] = list(self._profile.priority_types) or list(
             self._DEFAULT_PU_PRIORITY.get(self.state, [])
         )
+        # Ímã vale mais que Visão pro bot (puxa item, fecha loop mais
+        # fácil); a lista do perfil não tinha MAGNET e ele perdia sempre.
+        if "MAGNET" not in priority:
+            priority.insert(priority.index("EAGLE") if "EAGLE" in priority
+                            else len(priority), "MAGNET")
         max_dist   = self._profile.powerup_max_dist
         best_score = 0.20          # abaixo disso o desvio não compensa
         best_item  = None
 
         for item in items:
+            # Item que já travou o bot fica de castigo por um tempo.
+            until = self._pu_blacklist.get(item)
+            if until is not None:
+                if self._ai_clock < until:
+                    continue
+                del self._pu_blacklist[item]
             dist = math.hypot(item.x - self.x, item.y - self.y)
             if dist > max_dist:
                 continue
@@ -314,6 +361,46 @@ class Bot(Entity):
                 best_item  = item
 
         return best_item
+
+    def _track_powerup(self, item) -> bool:
+        """
+        Acompanha a perseguição ao item; False = desistir (blacklist).
+
+        Âncora anti-oscilação: guarda a melhor distância já alcançada e o
+        ponto onde ela foi marcada. Sem melhorar a distância por 3 s, ou
+        voltando pra perto da âncora depois de ter saído dela (oscilou),
+        ou perseguindo por 7 s no total, o item entra na blacklist por
+        20 s. Antes não havia timeout nenhum: item inalcançável (do outro
+        lado do contorno) congelava o bot no collect_pu por 88 s.
+        """
+        dist = math.hypot(item.x - self.x, item.y - self.y)
+        if self._pu_track is not item:
+            self._pu_track = item
+            self._pu_best_dist = dist
+            self._pu_no_progress = 0.0
+            self._pu_track_time = 0.0
+            self._pu_anchor = (self.x, self.y)
+            self._pu_anchor_left = False
+            return True
+        step = self._profile.think_interval
+        self._pu_track_time += step
+        if dist < self._pu_best_dist - 4.0:
+            self._pu_best_dist = dist
+            self._pu_no_progress = 0.0
+            self._pu_anchor = (self.x, self.y)
+            self._pu_anchor_left = False
+        else:
+            self._pu_no_progress += step
+        anchor_dist = math.hypot(self.x - self._pu_anchor[0],
+                                 self.y - self._pu_anchor[1])
+        if anchor_dist > 70.0:
+            self._pu_anchor_left = True
+        oscillated = self._pu_anchor_left and anchor_dist < 20.0
+        if oscillated or self._pu_no_progress > 3.0 or self._pu_track_time > 7.0:
+            self._pu_blacklist[item] = self._ai_clock + 20.0
+            self._pu_track = None
+            return False
+        return True
 
     # ---
     # Procurando quem atacar
@@ -477,7 +564,8 @@ class Bot(Entity):
         best_dir = max(candidates, key=lambda d: d[0] * nx + d[1] * ny)
         self.set_direction(*best_dir)
 
-    def _strategic_turn(self, world, prefer_own: bool = False) -> None:
+    def _strategic_turn(self, world, prefer_own: bool = False,
+                        allow_reverse: bool = True) -> None:
         """
         Dá uma nota pra cada direção candidata juntando vários critérios.
 
@@ -496,6 +584,9 @@ class Bot(Entity):
             prefer_own — True quando ele precisa voltar pro próprio território
         """
         candidates = list(DIRECTIONS)
+        if not allow_reverse:
+            rev = (-self.direction[0], -self.direction[1])
+            candidates = [d for d in candidates if d != rev]
         scored = []
         for d in candidates:
             score = random.uniform(0.0, 0.08)
@@ -515,7 +606,9 @@ class Bot(Entity):
                 if owner == 0:
                     score += (-0.10 if prefer_own else 0.50) / step
                 elif owner != self.id:
-                    score += 0.30 / step
+                    # Voltando pra casa, célula inimiga é caminho ruim,
+                    # não captura oportunista.
+                    score += (-0.30 if prefer_own else 0.30) / step
                 else:
                     score += (0.50 if prefer_own else -0.10) / step
             if blocked and score < 0.0:
@@ -540,7 +633,10 @@ class Bot(Entity):
         Devolve:
             A tupla (dx, dy) da melhor direção, ou None se não achar nenhuma.
         """
-        candidates = list(DIRECTIONS)
+        # Reversão de 180° fora: voltar por cima da própria trilha
+        # degenera o polígono do claim e era fonte de oscilação no return.
+        rev = (-self.direction[0], -self.direction[1])
+        candidates = [d for d in DIRECTIONS if d != rev]
         best_dir, best_steps = None, lookahead + 1
         step_size = CELL_SIZE * 2
 

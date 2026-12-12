@@ -285,6 +285,16 @@ class World:
             if far_enough:
                 slide_sign = 0
 
+        # Reversão de input ao longo do contorno atualiza o slide_sign
+        # mesmo quando o passo é livre: sem isso o sinal velho mandava no
+        # próximo deslize (e no bônus de velocidade) contra o comando.
+        if slide_sign != 0 and self.has_mask and len(self.outline) >= 3:
+            _seg, _along, tx, ty, _ix, _iy, qx, qy = self._outline_hit(x, y)
+            if math.hypot(x - qx, y - qy) < SLIDE_RELEASE_PX:
+                ux, uy = vx / speed, vy / speed
+                if (ux * tx + uy * ty) * slide_sign < -0.5:
+                    slide_sign = -slide_sign
+
         # confere também o meio do passo: testando só o destino, a
         # entidade atravessava uma fenda não-jogável mais fina que o
         # passo (~3 px) sem ninguém perceber. O raio do corpo segue sem
@@ -324,6 +334,10 @@ class World:
                 return x + ux * dist, y + uy * dist, 0
         if slide_sign == 0:
             prefer = 1 if ux * tx + uy * ty >= 0.0 else -1
+        elif abs(ux * tx + uy * ty) > 0.5:
+            # Input forte ao longo da parede (tx já alinhada a ele acima):
+            # a reversão manda, não o slide_sign velho.
+            prefer = 1
         else:
             prefer = slide_sign
         m, fx, fy = self._walk_safe(x, y, tx * prefer, ty * prefer, dist)
@@ -351,6 +365,11 @@ class World:
             prefer = 1 if (ux * tx + uy * ty) >= 0.0 else -1
         else:
             prefer = 1 if slide_sign > 0 else -1
+            # Reversão de input ao longo da borda vence a histerese do
+            # slide_sign: antes, deslizando pra leste e apertando oeste,
+            # o personagem seguia pra leste contra o comando.
+            if (ux * tx + uy * ty) * prefer < -0.5:
+                prefer = -prefer
         fx, fy = self._outline_travel(seg, along, prefer * dist)
         _s, _a, _tx, _ty, ix, iy, qx, qy = self._outline_hit(fx, fy)
         inset = 8.0
@@ -772,7 +791,8 @@ class World:
                     return False
         return True
 
-    def random_unowned_point(self, rng, attempts: int = 80, occupied=None):
+    def random_unowned_point(self, rng, attempts: int = 80, occupied=None,
+                             avoid=None):
         span_x = self.cols * self.cell
         span_y = self.rows * self.cell
         radius = RESPAWN_CLEAR_RADIUS_CELLS
@@ -790,7 +810,9 @@ class World:
             cx, cy = self.world_to_cell(x, y)
             px = (cx + 0.5) * self.cell
             py = (cy + 0.5) * self.cell
-            if self.has_clear_respawn_space(cx, cy, radius) and far_from_others(px, py):
+            if (self.has_clear_respawn_space(cx, cy, radius)
+                    and far_from_others(px, py)
+                    and (avoid is None or avoid(px, py))):
                 return px, py
         # varre todas as células vazias e jogáveis (numpy): o lattice
         # antigo (passo 4) deixava passar bolsinhos fora da grade e o
@@ -803,15 +825,20 @@ class World:
                 continue
             px = (cx + 0.5) * self.cell
             py = (cy + 0.5) * self.cell
-            if far_from_others(px, py):
+            if far_from_others(px, py) and (avoid is None or avoid(px, py)):
                 return px, py
         return None
 
     def clear_owner(self, owner_id: int) -> None:
+        if owner_id == 0:
+            return
         mask = self._grid_np == owner_id
         ys, xs = np.nonzero(mask)
         if ys.size:
             self._grid_np[mask] = 0
+            # As células voltam pro neutro na contagem também: sem isso o
+            # _counts[0] ficava curto pra sempre e a soma divergia do grid.
+            self._counts[0] = self._counts.get(0, 0) + int(ys.size)
             self._mark_dirty(int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max()))
         self._counts[owner_id] = 0
 

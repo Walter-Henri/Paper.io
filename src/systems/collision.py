@@ -118,8 +118,9 @@ def check_collisions(
                     shield_blocks_out.append(trail_owner)
                 continue   # Dono protegido, então pula esse corte e segue pras outras trilhas
 
+            # Sem break: cabeça que corta DUAS trilhas no mesmo frame mata
+            # os dois donos. Antes só o primeiro da lista morria.
             kills.append((head, trail_owner))
-            break   # Achou uma colisão pra essa cabeça? Já basta neste frame
 
     # Tira vítima repetida da lista: ninguém morre duas vezes no mesmo frame
     seen:   set  = set()

@@ -259,7 +259,8 @@ class PowerUpManager:
                world=None,
                on_player_collect: Optional[Callable[[str], None]] = None,
                collectors: Optional[list] = None,
-               collector_bomb_callback: Optional[Callable] = None) -> None:
+               collector_bomb_callback: Optional[Callable] = None,
+               player_alive: bool = True) -> None:
         """
         bots                – entidades Bot da lista (pra IA também coletar)
         bot_bomb_callback   – função(ent, cx, cy, radius) chamada quando um bot pega bomba
@@ -296,7 +297,10 @@ class PowerUpManager:
                     item.x, item.y = nx, ny
         mag_range = 240.0
         mag_speed = 190.0 * dt
-        if self.magnet_active:
+        # Morto não atrai: sem o player_alive, o cadáver puxava item,
+        # coletava e estourava bomba — território de graça até a vitória
+        # por pintura com o jogador morto.
+        if self.magnet_active and player_alive:
             _mag_pull(player_x, player_y)
         if bots:
             for bot in bots:
@@ -315,9 +319,12 @@ class PowerUpManager:
             dx = player_x - item.x
             dy = player_y - item.y
             r_sum = pickup_r_pad + item.radius
-            if dx * dx + dy * dy < r_sum * r_sum:
+            if player_alive and dx * dx + dy * dy < r_sum * r_sum:
                 collected_by_player.append(item)
 
+        # Combo Expansão+Bomba no mesmo tick independe da ordem dos itens
+        # no chão: a Expansão aplica primeiro, a bomba já sai ampliada.
+        collected_by_player.sort(key=lambda it: 0 if it.kind == PU_SIZE_UP else 1)
         for item in collected_by_player:
             if item not in self.items:
                 continue
@@ -418,6 +425,8 @@ class PowerUpManager:
         """Aplica o efeito do power-up num bot ou humano remoto.
         EAGLE não ganha flag na entidade (é efeito de câmera do dono) — só
         anota a duração, pro snapshot sincronizar o fx."""
+        if not getattr(ent, "alive", True):
+            return  # morto não coleta nem estoura bomba
         if not hasattr(ent, "bot_effects") or ent.bot_effects is None:
             ent.bot_effects = {}
 
@@ -439,7 +448,9 @@ class PowerUpManager:
             ent.magnet_active = True
 
         if kind == PU_BOMB and bomb_callback:
-            bomb_r = 90.0
+            # Combo Expansão+Bomba vale pra bot e remoto também, não só
+            # pro jogador local (antes o raio aqui era fixo em 90).
+            bomb_r = 90.0 * getattr(ent, "size_multiplier", 1.0)
             bomb_callback(ent, ent.x, ent.y, bomb_r)
             self.bomb_anims.append({
                 "cx": ent.x, "cy": ent.y,
@@ -456,7 +467,10 @@ class PowerUpManager:
     def update_bot_effects(self, dt: float, bots: list) -> None:
         """Atualiza os efeitos temporários dos bots e desfaz quando expiram."""
         for bot in bots:
-            if not bot.alive or not hasattr(bot, "bot_effects") or not bot.bot_effects:
+            # Efeito expira mesmo morto: pular o morto congelava o timer e
+            # o efeito voltava junto no respawn por qualquer caminho que
+            # não passasse pelo kill().
+            if not hasattr(bot, "bot_effects") or not bot.bot_effects:
                 continue
             expired = []
             for kind, eff in bot.bot_effects.items():

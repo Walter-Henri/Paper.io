@@ -16,7 +16,7 @@ from src.config.game_config import (
     SKINS, NUM_BOTS, BOT_NAMES, PLAYER_RADIUS, PLAYER_SPEED,
     CAMERA_LERP, TRAIL_WIDTH, DIRECTIONS,
     MIN_CLAIM_POINTS, CLOSE_THRESHOLD, TRAIL_SAMPLE_DIST,
-    MATCH_FORMATS, DEFAULT_MATCH_FORMAT, WIN_PERCENT,
+    MATCH_FORMATS, DEFAULT_MATCH_FORMAT, WIN_PERCENT, KILL_RADIUS,
 )
 from src.entities.world     import World, WALL_SLIDE_SPEED_MULT
 from src.entities.player    import Player, Entity
@@ -380,7 +380,15 @@ class GameSession:
         e = self._claim_pending_entity
         if e is None:
             return
+        # Limpa o pendente ANTES de creditar/combater: kill de captura que
+        # fecha a partida reentrava aqui (broadcast final do LAN dentro do
+        # _finish) e o mesmo claim era creditado em dobro.
+        self._claim_pending_entity = None
         claimed = self._claim_task.join()
+        if self.finished:
+            # Partida encerrada não processa claim tardio: nada de crédito,
+            # partícula, som ou kill depois do fim.
+            return
         if claimed > 0:
             e.cells_claimed_total += claimed
             e.just_claimed = True
@@ -394,7 +402,6 @@ class GameSession:
                 self._check_capture_kills(e, self._claim_pos_snapshot)
             else:
                 self._pending_capture_killer = e
-        self._claim_pending_entity = None
 
     def _async_claim(self, e, trail_points) -> None:
         """
@@ -534,12 +541,13 @@ class GameSession:
         # o remoto passava por cima do item e no host não acontecia nada.
         remote_humans = [e for e in self.entities
                          if e is not self.player and e.kind == "human" and e.alive]
-        on_edge = self._player_on_edge()
+        on_edge = self.player.alive and self._player_on_edge()
         self.pu_manager.update(
             dt,
             self.player.x, self.player.y,
             PLAYER_RADIUS * self.pu_manager.size_multiplier,
             on_edge,
+            player_alive=self.player.alive,
             claim_bomb_callback=self._bomb_claim,
             bots=self.bots,
             bot_bomb_callback=self._bot_bomb_claim,
@@ -579,7 +587,9 @@ class GameSession:
             self._finish(won=False, end_reason=self.player.death_reason or "elimination")
             return
         arena = self.world.arena_cells or self.world.total_cells
-        win_cells = max(1, int(arena * WIN_PERCENT / 100.0))
+        # ceil: com int() o limiar truncava e a vitória saía com menos de
+        # 99,5% de verdade (ex.: arena 999 → 994 células = 99,499%).
+        win_cells = max(1, math.ceil(arena * WIN_PERCENT / 100.0))
         for e in self.entities:
             if self.world.count_owned(e.id) >= win_cells:
                 self._finish(won=(e is self.player), winner_id=e.id, end_reason="paint")
@@ -696,6 +706,45 @@ class GameSession:
     def _should_claim_async(trail_points) -> bool:
         return len(trail_points) >= GameSession._ASYNC_CLAIM_THRESHOLD
 
+    def _respawn_avoid_trails(self, entity):
+        """Predicado pro random_unowned_point: ponto longe de rastro inimigo.
+
+        Antes o respawn só olhava célula sem dono e distância das cabeças:
+        nascia em cima do rastro de outro e matava o dono do rastro no
+        frame seguinte, sem ter feito nada.
+        """
+        trails = [
+            (o.trail, o.trail.points)
+            for o in self.entities
+            if o is not entity and o.alive and o.drawing
+            and len(o.trail.points) >= 2
+        ]
+        if not trails:
+            return None
+        safe = KILL_RADIUS + entity.radius + 6.0
+        safe2 = safe * safe
+
+        def clear(x: float, y: float) -> bool:
+            for trail, pts in trails:
+                if (x < trail.min_x - safe or x > trail.max_x + safe
+                        or y < trail.min_y - safe or y > trail.max_y + safe):
+                    continue
+                ax, ay = pts[0]
+                for bx, by in pts[1:]:
+                    abx, aby = bx - ax, by - ay
+                    apx, apy = x - ax, y - ay
+                    len2 = abx * abx + aby * aby
+                    t = 0.0 if len2 < 1e-6 else max(
+                        0.0, min(1.0, (apx * abx + apy * aby) / len2))
+                    dx = x - (ax + t * abx)
+                    dy = y - (ay + t * aby)
+                    if dx * dx + dy * dy < safe2:
+                        return False
+                    ax, ay = bx, by
+            return True
+
+        return clear
+
     def _respawn(self, entity) -> None:
         # Só renasce se tiver um espacinho livre mínimo; senão é game over só pra ele.
         if getattr(entity, "permanent_out", False):
@@ -707,6 +756,7 @@ class GameSession:
                 for o in self.entities
                 if o is not entity and o.alive and not getattr(o, "permanent_out", False)
             ],
+            avoid=self._respawn_avoid_trails(entity),
         )
         if spot is None:
             entity.alive = False
@@ -717,6 +767,20 @@ class GameSession:
             # mútua) e a morte entra na conta — antes o eliminado continuava
             # com o território no placar e o deaths ficava em zero.
             entity.deaths += 1
+            # Eliminação definitiva limpa vidas e efeitos igual ao kill():
+            # antes sobravam vidas no placar e ímã/tamanho/efeitos ativos
+            # num eliminado permanente.
+            entity.lives = 0
+            entity.size_multiplier = 1.0
+            entity.shield_active = False
+            entity.magnet_active = False
+            entity.speed = entity.base_speed
+            entity.slide_sign = 0
+            _effs = getattr(entity, "bot_effects", None)
+            if _effs is not None:
+                _effs.clear()
+            if entity is self.player:
+                self.pu_manager.clear_active()
             self.world.clear_owner(entity.id)
             entity.trail.clear()
             entity.drawing = False
@@ -791,6 +855,8 @@ class GameSession:
                 y <= m or y >= WORLD_HEIGHT - m)
 
     def _bomb_claim(self, cx: float, cy: float, radius: float) -> None:
+        if not self.player.alive:
+            return  # morto não estoura bomba
         min_gx = max(0,            int((cx - radius) / CELL_SIZE))
         max_gx = min(WORLD_COLS-1, int((cx + radius) / CELL_SIZE) + 1)
         min_gy = max(0,            int((cy - radius) / CELL_SIZE))
@@ -809,6 +875,8 @@ class GameSession:
 
     def _bot_bomb_claim(self, bot, cx: float, cy: float, radius: float) -> None:
         """Bomba de tinta que um bot estourou: a área vai pro bot."""
+        if not bot.alive:
+            return  # morto não estoura bomba
         min_gx = max(0,            int((cx - radius) / CELL_SIZE))
         max_gx = min(WORLD_COLS-1, int((cx + radius) / CELL_SIZE) + 1)
         min_gy = max(0,            int((cy - radius) / CELL_SIZE))
