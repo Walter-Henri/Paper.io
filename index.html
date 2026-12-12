@@ -206,12 +206,12 @@ code{font-family:monospace;color:var(--accent);font-size:.95em}
   <!-- OVERVIEW -->
   <div class="view on" id="view-overview">
     <div class="sgrid">
-      <div class="scard"><div class="sv">32</div><div class="sl">Módulos Python</div></div>
+      <div class="scard"><div class="sv">35</div><div class="sl">Módulos Python</div></div>
       <div class="scard"><div class="sv">27</div><div class="sl">Classes</div></div>
       <div class="scard"><div class="sv">60</div><div class="sl">FPS estáveis</div></div>
       <div class="scard"><div class="sv">27</div><div class="sl">Mapas (estados BR)</div></div>
       <div class="scard"><div class="sv">8</div><div class="sl">Bots por partida</div></div>
-      <div class="scard"><div class="sv">165</div><div class="sl">Testes automatizados</div></div>
+      <div class="scard"><div class="sv">286</div><div class="sl">Testes automatizados</div></div>
       <div class="scard"><div class="sv">8×</div><div class="sl">ganho claim (37→4ms)</div></div>
       <div class="scard"><div class="sv">764²</div><div class="sl">Células do mundo</div></div>
     </div>
@@ -232,7 +232,7 @@ code{font-family:monospace;color:var(--accent);font-size:.95em}
       <div class="tc2"><div class="tn2">socket</div><div class="tv">stdlib</div><div class="td2">Multiplayer LAN: TCP do LanServer/LanClient (porta 50555)</div></div>
       <div class="tc2"><div class="tn2">threading</div><div class="tv">stdlib</div><div class="td2">Claims assíncronos em thread daemon (_ClaimTask)</div></div>
       <div class="tc2"><div class="tn2">math</div><div class="tv">stdlib</div><div class="td2">Geometria, scanline, projeção lon/lat→px</div></div>
-      <div class="tc2"><div class="tn2">json</div><div class="tv">stdlib</div><div class="td2">Saves (territorio_save.json) e config de sprites</div></div>
+      <div class="tc2"><div class="tn2">json</div><div class="tv">stdlib</div><div class="td2">Progresso persistente (progresso/: recorde, nível, skin), territorio_save.json e config de sprites</div></div>
       <div class="tc2"><div class="tn2">collections.deque</div><div class="tv">stdlib</div><div class="td2">Flood fill no sistema de conquista de território</div></div>
     </div>
 
@@ -250,6 +250,10 @@ code{font-family:monospace;color:var(--accent);font-size:.95em}
       <div class="lcard"><div class="lt" style="color:var(--acc,#38bdf8);color:var(--accent);font-size:11px">Wall-Slide</div><div class="lc" style="font-size:10px">1.5× velocidade ao encostar no contorno. Histerese de 10px evita oscilação. Suave em todos os 27 estados.</div></div>
       <div class="lcard"><div class="lt" style="color:var(--trg);font-size:11px">Ressurreição</div><div class="lc" style="font-size:10px">Disco de r=4 células livre e jogável. Sem disco → Game Over individual. Partida continua para os demais.</div></div>
       <div class="lcard"><div class="lt" style="color:var(--pkg);font-size:11px">IA Adaptativa</div><div class="lc" style="font-size:10px">FSM de 6 estados. Perfil único Difícil (~7×/s no nível 1), que evolui a cada fase. Decisões, não velocidade artificial.</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--ast);font-size:11px">Progresso e Autosave</div><div class="lc" style="font-size:10px">Pasta progresso/ guarda recorde, nível da campanha e skin personalizada, com escrita atômica e ícone de disquete por ~2 s a cada salvamento automático.</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--evt);font-size:11px">Editor de Skins</div><div class="lc" style="font-size:10px">Pixel art 16×16 com pincel, balde de tinta e prévia em partida. Rastro e território herdam as cores mais frequentes do desenho.</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--sys);font-size:11px">Multiplayer LAN</div><div class="lc" style="font-size:10px">Host autoritativo em TCP (porta 50555): entre 2 computadores pelo IP do anfitrião ou na mesma máquina, com duas instâncias via 127.0.0.1.</div></div>
+      <div class="lcard"><div class="lt" style="color:var(--mth);font-size:11px">Créditos e Atualização</div><div class="lc" style="font-size:10px">Botão quadrado de Créditos com pulso nos 5 s iniciais e modal da equipe. Scripts de início verificam atualização e preservam o progresso.</div></div>
     </div>
   </div>
 
@@ -404,9 +408,9 @@ hud      = HUD()`},
         hud.draw(screen, session, paused)
 
     pygame.display.flip()`},
-     {id:'main_ev_quit',name:'QUIT / Alt+F4',type:'event',file:'main.py',description:'_write_save() → _quit() → sys.exit(0). Salva progresso antes de fechar.'},
+     {id:'main_ev_quit',name:'QUIT / Alt+F4',type:'event',file:'main.py',description:'_write_save() → _quit() → sys.exit(0). Salva o progresso (progresso/) antes de fechar.'},
      {id:'main_ev_mute',name:'K_m → audio.toggle()',type:'event',file:'main.py',description:'Alterna mute em qualquer estado da aplicação.'},
-     {id:'main_save',name:'_write_save()',type:'method',file:'main.py',description:'Persiste recorde, skin e nível em territorio_save.json.'},
+     {id:'main_save',name:'_write_save()',type:'method',file:'main.py',description:'Persiste o progresso: recorde, nível e skin personalizada em progresso/ (systems/progresso.py), com territorio_save.json como registro de tema/volume/skin e fonte de migração.'},
    ]},
   {id:'game_py',name:'core/game.py',type:'module',file:'src/core/game.py',
    description:'Núcleo da partida. GameSession + _ClaimTask. Orquestra todos os subsistemas frame a frame.',
@@ -609,6 +613,11 @@ children:[
      children:[
        {id:'ast_cls',name:'Assets',type:'class',file:'src/systems/assets.py',description:'Carrega Kenney Future.ttf e Kenney Future Narrow.ttf. Fallback automático para pygame.font.SysFont.'},
      ]},
+    {id:'sys_fill',name:'systems/territory_fill.py',type:'module',file:'src/systems/territory_fill.py',
+     description:'Preenchimento do território conquistado: flood por fora a partir da borda do bbox, com a trilha espessada e o território próprio como parede; o que o flood não alcança vira área conquistada.'},
+    {id:'sys_prog',name:'systems/progresso.py',type:'module',file:'src/systems/progresso.py',
+     description:'Memória persistente do jogador na pasta progresso/: recorde.json, nivel_atual.json e skin_personalizada/custom_skin.png. Escrita atômica, tolerante a arquivo ausente/corrompido e migração do territorio_save.json antigo.',
+     details:{Recorde:'porcentagem 0–100 + stats da partida',Nivel:'atual + último conquistado',Skin:'fonte da verdade do desenho (id 99)'}},
    ]},
 
   // ui
@@ -627,17 +636,24 @@ children:[
    description:'Interface do usuário: menus e HUD.',
    children:[
     {id:'ui_menus',name:'ui/menus.py',type:'module',file:'src/ui/menus.py',
-     description:'5 telas de interface: Menu principal, seleção de skin, pausa, game over e vitória.',
+     description:'Telas de interface: menu principal (com botão quadrado de Créditos), seleção de skin, pausa, game over e vitória.',
      children:[
-       {id:'cls_menu',name:'MainMenu',type:'class',file:'src/ui/menus.py',description:'Tela inicial. Exibe versão, opções de jogo e navega para SkinSelect.'},
+       {id:'cls_menu',name:'MainMenu',type:'class',file:'src/ui/menus.py',description:'Tela inicial. Exibe versão e opções de jogo, guarda o início da sessão (pulso do botão de Créditos só nos 5 s iniciais) e navega para SkinSelect.'},
        {id:'cls_skin',name:'SkinSelect',type:'class',file:'src/ui/menus.py',description:'Seleção de skin antes de iniciar a partida.'},
        {id:'cls_go',name:'GameOverScreen',type:'class',file:'src/ui/menus.py',description:'Exibida ao jogador sem espaço para renascer. A partida continua para os demais.'},
        {id:'cls_pause',name:'PauseMenu',type:'class',file:'src/ui/menus.py',description:'Sobreposição de pausa (tecla P). Continuar, reiniciar ou sair.'},
        {id:'cls_win',name:'WinScreen',type:'class',file:'src/ui/menus.py',description:'Exibida ao atingir ≥ 99,5% do território ou ser o último sobrevivente. Mostra estatísticas da partida.'},
-       {id:'cls_skin_ed',name:'CustomSkinEditor',type:'class',file:'src/ui/skin_editor.py',description:'Editor de pixel art 16×16 com paleta de 12 cores e borracha. Salva em assets/sprites/players/custom_skin.png e aparece como skin id 99 (Personalizada). Fora do lobby LAN.',details:{Grade:'16×16',Cores:'12',Arquivo:'custom_skin.png',Id:'99 (Personalizada)'}},
+       {id:'cls_skin_ed',name:'CustomSkinEditor',type:'class',file:'src/ui/skin_editor.py',description:'Editor de pixel art 16×16 com paleta de 12 cores, pincel, balde de tinta, borracha e prévia em partida. Salva em progresso/skin_personalizada/custom_skin.png (id 99, Personalizada); rastro e território herdam as cores mais frequentes do desenho. Fora do lobby LAN.',details:{Grade:'16×16',Cores:'12',Ferramentas:'Pincel (P), Balde (B), borracha, Ctrl+Z',Arquivo:'progresso/skin_personalizada/custom_skin.png',Id:'99 (Personalizada)'}},
      ]},
+    {id:'ui_credits',name:'ui/credits.py',type:'module',file:'src/ui/credits.py',
+     description:'Botão quadrado de Créditos (56×56, moldura dourada em camadas e rebites) com pulso de coração só nos 5 s iniciais da sessão e brilho sutil persistente; modal com desenvolvedor principal, equipe do Grupo 9 (CIn/UFPE), apresentação e última atualização. ESC, clique fora ou X fecha e bloqueia os botões de trás.',
+     details:{Botao:'quadrado 56×56, canto inferior direito',Pulso:'5 s iniciais da sessão'}},
+    {id:'ui_autosave',name:'ui/autosave.py',type:'module',file:'src/ui/autosave.py',
+     description:'Ícone clássico de disquete desenhado com primitivas no canto inferior direito por ~2 s a cada salvamento automático (recorde, nível ou skin), sem bloquear o gameplay; salvar de novo reinicia o tempo.'},
+    {id:'ui_theme',name:'ui/ui_theme.py',type:'module',file:'src/ui/ui_theme.py',
+     description:'Visual compartilhado dos menus e pop-ups: azul-marinho, creme e dourado, painéis/botões e a neve do Tema Natalino (45 flocos).'},
     {id:'ui_lobby',name:'ui/lan_lobby.py',type:'module',file:'src/ui/lan_lobby.py',
-     description:'Lobby LAN: criar/entrar em sala por IP, formatos 1v1/2v2/4v4, Com Bots/Só PvP e seleção exclusiva de cores (10 cores, skin_idx 0–9).',
+     description:'Lobby LAN: criar/entrar em sala por IP (2 computadores na mesma rede ou duas instâncias na mesma máquina via 127.0.0.1), formatos 1v1/2v2/4v4, Com Bots/Só PvP e seleção exclusiva de cores (10 cores, skin_idx 0–9).',
      details:{Formatos:'1v1 (2), 2v2 (4), 4v4 (8)',Maximo:'8 jogadores (humanos + bots)',Teclas:'F = formato, B = bots'}},
     {id:'ui_hud',name:'ui/hud.py',type:'module',file:'src/ui/hud.py',
      description:'HUD em overlay: barra superior, ranking, minimapa, power-ups e badge Predador.',
@@ -682,11 +698,16 @@ const MODS=[
   {n:'systems/powerups.py',t:'module',r:'Spawn (até 26 itens, 2,6 s), coleta, 6 efeitos, bomba, renderização',d:'pygame, game_config, sprite_manager, particles'},
   {n:'systems/sprite_manager.py',t:'module',r:'JSON + cache + fallback + escalonamento + animações',d:'pygame, json, sprite_config, game_config'},
   {n:'ui/hud.py',t:'module',r:'Barra superior, ranking, minimapa, badge Predador, notificações',d:'pygame, game_config, assets, powerups'},
-  {n:'ui/menus.py',t:'module',r:'5 telas: MainMenu, SkinSelect, Pause, GameOver, WinScreen; temas de interface (4 opções)',d:'pygame, game_config, assets, sprite_manager, audio, theme_manager'},
+  {n:'ui/menus.py',t:'module',r:'MainMenu (com Créditos), SkinSelect, Pause, GameOver, WinScreen; temas de interface (4 opções)',d:'pygame, game_config, assets, sprite_manager, audio, theme_manager'},
   {n:'network/lan.py',t:'module',r:'LanServer/LanClient: TCP 50555, snapshot ~20 Hz diff RLE, resync, heartbeat 5 s, cores exclusivas',d:'socket, threading, json, game_config'},
-  {n:'ui/lan_lobby.py',t:'module',r:'Lobby LAN: criar/entrar, formatos 1v1/2v2/4v4, bots, cores exclusivas',d:'pygame, lan, game_config'},
+  {n:'ui/lan_lobby.py',t:'module',r:'Lobby LAN: criar/entrar por IP ou 127.0.0.1 na mesma máquina, formatos 1v1/2v2/4v4, bots, cores exclusivas',d:'pygame, lan, game_config'},
   {n:'systems/theme_manager.py',t:'module',r:'4 temas de interface (Padrão, Arte, Arte GIF, Natalino), Observer, persistência',d:'game_config'},
-  {n:'ui/skin_editor.py',t:'module',r:'Editor de skin personalizada 16×16, 12 cores, salva custom_skin.png (id 99)',d:'pygame, sprite_manager, ui_theme'},
+  {n:'ui/skin_editor.py',t:'module',r:'Editor de skin 16×16, 12 cores, pincel/balde/prévia em partida, cores dominantes do desenho (id 99)',d:'pygame, progresso, sprite_manager, autosave, ui_theme'},
+  {n:'systems/territory_fill.py',t:'module',r:'Flood externo do claim: trilha + território como parede, interior vira conquista',d:'numpy, collections.deque'},
+  {n:'systems/progresso.py',t:'module',r:'Memória persistente em progresso/: recorde, nível e skin, escrita atômica e migração do save antigo',d:'json, os, game_config'},
+  {n:'ui/credits.py',t:'module',r:'Botão quadrado de Créditos com pulso inicial e modal da equipe',d:'pygame, game_config, ui_theme'},
+  {n:'ui/autosave.py',t:'module',r:'Ícone de disquete por ~2 s a cada salvamento automático',d:'pygame'},
+  {n:'ui/ui_theme.py',t:'module',r:'Visual compartilhado dos menus/pop-ups e neve do Tema Natalino',d:'pygame, theme_manager'},
 ];
 
 // ════════════════════════════════════════════════════════════
@@ -837,7 +858,7 @@ function renderMods(){
 function renderFlow(){
   const steps=[
     {title:'1. Inicialização',desc:'python main.py → configure_logging → pygame.init() → Assets → AudioManager → sprite_manager.preload → instanciar todas as telas',type:'module'},
-    {title:'2. MainMenu → SkinSelect',desc:'Usuário navega pelo menu, escolhe o tema de interface e a skin do personagem (10 cores + Personalizada).',type:'event'},
+    {title:'2. MainMenu → SkinSelect',desc:'Usuário navega pelo menu (Créditos no botão quadrado), escolhe o tema de interface e a skin do personagem (10 cores + Personalizada, desenhável no editor).',type:'event'},
     {title:'3. GameSession(skin, level)',desc:'World (764×764), Camera, ParticleSystem, PowerUpManager, Player + 8 bots (perfil Difícil) no solo — na LAN, humanos + bots até os slots do formato — instanciados e posicionados no mapa.',type:'class'},
     {title:'4. Contagem regressiva (3s)',desc:'Estado do mapa exibido com contagem antes da partida iniciar.',type:'trigger'},
     {title:'5. Loop Principal — 60 FPS (por frame)',desc:'dt = clock.tick_busy_loop(60). Sequência de update executada a cada frame.',type:'method',subs:[
@@ -858,7 +879,7 @@ function renderFlow(){
       {l:'≥ 99,5% ou último sobrevivente → Vitória',d:'count_owned ≥ 99,5% das células jogáveis ou demais permanent_out → _finish() → WinScreen com estatísticas.'},
       {l:'Game Over individual',d:'Sem disco livre (r=4 células) → GameOverScreen. Os demais continuam a partida.'},
       {l:'Bot permanent_out',d:'Bot sem espaço para renascer → permanent_out=True. Sem updates de IA ou posição.'},
-      {l:'ESC / Pausa / Sair',d:'_write_save() persiste recorde. Volta ao menu ou sys.exit(0).'},
+      {l:'ESC / Pausa / Sair',d:'_write_save() persiste o progresso em progresso/. Volta ao menu ou sys.exit(0).'},
     ]},
   ];
   document.getElementById('flowcnt').innerHTML=steps.map((s,i,a)=>{
@@ -981,6 +1002,11 @@ function renderDeps(){
     {s:'lan_lobby',ts:['main']},
     {s:'theme_manager',ts:['menus','game']},
     {s:'skin_editor',ts:['menus']},
+    {s:'territory_fill',ts:['world']},
+    {s:'progresso',ts:['main','skin_editor']},
+    {s:'credits',ts:['menus']},
+    {s:'autosave',ts:['main','skin_editor']},
+    {s:'ui_theme',ts:['menus','credits','skin_editor','lan_lobby','hud']},
   ];
   const pipe=[
     {l:'assets/data/sprites.json',d:'Fonte primária (JSON externo)',c:'#34d399'},
