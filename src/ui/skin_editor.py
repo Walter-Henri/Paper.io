@@ -6,10 +6,12 @@ assets/sprites/players/custom_skin.png.
 """
 
 from __future__ import annotations
+from collections import deque
 from pathlib import Path
 from typing import Optional
 import pygame
 
+from src.config.game_config import BG_COLOR, CELL_SIZE, GRID_COLOR, PLAYER_RADIUS, TRAIL_WIDTH
 from src.systems.sprite_manager import sprite_manager
 from src.ui.ui_theme import draw_panel, draw_button, fit_text, wrap_text
 
@@ -54,6 +56,9 @@ class CustomSkinEditor:
         self.cell_px = 20
         self.selected_color = PALETTE[2]
         self.eraser = False
+        # Ferramenta ativa: "brush" pinta célula a célula (com arrasto),
+        # "bucket" é o balde de tinta que preenche a região conectada.
+        self.tool = "brush"
         self.surface = pygame.Surface((self.grid_size, self.grid_size), pygame.SRCALPHA)
         self._load_existing()
 
@@ -64,6 +69,12 @@ class CustomSkinEditor:
         self._undo_stack: list[pygame.Surface] = []
         self._last_cell: Optional[tuple[int, int]] = None
         self._stroke_erase = False
+        # Versão do desenho: sobe a cada pincelada/balde/desfazer/limpar.
+        # A prévia em partida usa isso pra saber quando precisa remontar
+        # a cena, em vez de recalcular cor média e sprite a cada frame.
+        self._version = 0
+        self._preview_cache: Optional[tuple[int, tuple[int, int], pygame.Surface]] = None
+        self._preview_rect = pygame.Rect(0, 0, 0, 0)
 
     def show_warning(self) -> None:
         # Aqui só anota o prazo; quem desenha fica de olho no relógio a cada frame.
@@ -97,6 +108,39 @@ class CustomSkinEditor:
     def _paint_cell(self, cell: tuple[int, int], erase: bool = False) -> None:
         col = (0, 0, 0, 0) if (erase or self.eraser) else (*self.selected_color, 255)
         self.surface.set_at(cell, col)
+        self._version += 1
+
+    def _flood_fill(self, cell: tuple[int, int], erase: bool = False) -> bool:
+        """Balde de tinta: preenche a região conectada da mesma cor.
+
+        Só vizinhos ortogonais (cima/baixo/esquerda/direita), igual ao
+        Paint. Iterativo com deque: a grade é só 16x16, mas recursão
+        aqui seria pedir pra estourar a pilha numa região grande.
+        Cor alvo igual à nova não faz nada — nem entra no Ctrl+Z.
+        Devolve True se preencheu alguma coisa.
+        """
+        target = self.surface.get_at(cell)
+        new = (0, 0, 0, 0) if (erase or self.eraser) else (*self.selected_color, 255)
+        if tuple(target) == new:
+            return False
+        # Um passo só no histórico: desfazer volta o preenchimento inteiro.
+        self._push_undo()
+        stack = deque([cell])
+        while stack:
+            x, y = stack.pop()
+            if self.surface.get_at((x, y)) != target:
+                continue
+            self.surface.set_at((x, y), new)
+            if x > 0:
+                stack.append((x - 1, y))
+            if x < self.grid_size - 1:
+                stack.append((x + 1, y))
+            if y > 0:
+                stack.append((x, y - 1))
+            if y < self.grid_size - 1:
+                stack.append((x, y + 1))
+        self._version += 1
+        return True
 
     def _paint_at(self, pos: tuple[int, int], erase: bool = False) -> None:
         cell = self._cell_at(pos)
@@ -134,6 +178,7 @@ class CustomSkinEditor:
             return False
         self.surface = self._undo_stack.pop()
         self._last_cell = None
+        self._version += 1
         return True
 
     def save(self) -> None:
@@ -141,12 +186,113 @@ class CustomSkinEditor:
         pygame.image.save(self.surface, str(CUSTOM_SKIN_PATH))
         sprite_manager.load_config()
 
+    def _set_tool(self, tool: str) -> None:
+        if tool != self.tool:
+            self.tool = tool
+            self._last_cell = None
+            if self.audio:
+                self.audio.play("tap")
+
+    def _primary_color(self) -> tuple[tuple[int, int, int], bool]:
+        """Cor que o jogo usa pra território/rastro da skin personalizada.
+
+        É a média dos pixels pintados (alfa > 20), igualzinho ao que a
+        seleção de skins calcula em menus._visible_skins; sem nada
+        pintado cai no azul padrão. Devolve (cor, tem_desenho).
+        """
+        rs = gs = bs = cnt = 0
+        for y in range(self.grid_size):
+            for x in range(self.grid_size):
+                c = self.surface.get_at((x, y))
+                if c.a > 20:
+                    rs += c.r
+                    gs += c.g
+                    bs += c.b
+                    cnt += 1
+        if cnt == 0:
+            return (70, 170, 255), False
+        return (rs // cnt, gs // cnt, bs // cnt), True
+
+    def _preview_scene(self, size: tuple[int, int]) -> pygame.Surface:
+        """Monta a ceninha da prévia: território, rastro e cabeça.
+
+        Mesma receita do jogo, só ampliada: fundo BG_COLOR com grade,
+        território na cor primária escurecida (-35, igual ao overlay),
+        rastro em 3 passadas (secundária -50, primária, núcleo +50) e
+        cabeça = sprite recortado em círculo, igual ao Entity.draw.
+        Fica em cache por versão do desenho: editar qualquer célula
+        remonta a cena no frame seguinte.
+        """
+        cached = self._preview_cache
+        if cached is not None and cached[0] == self._version and cached[1] == size:
+            return cached[2]
+        w, h = size
+        scene = pygame.Surface((w, h), pygame.SRCALPHA)
+        scene.fill(BG_COLOR)
+        scale = 2.6  # ampliação da prévia em relação à partida (1x)
+        step = max(12, int(CELL_SIZE * 4 * scale))
+        for gx in range(0, w, step):
+            pygame.draw.line(scene, GRID_COLOR, (gx, 0), (gx, h))
+        for gy in range(0, h, step):
+            pygame.draw.line(scene, GRID_COLOR, (0, gy), (w, gy))
+
+        prim, has_drawing = self._primary_color()
+        territory = tuple(max(0, c - 35) for c in prim)
+        secondary = tuple(max(0, c - 50) for c in prim)
+        core = tuple(min(255, c + 50) for c in prim)
+
+        cy = h // 2
+        # Área conquistada à esquerda, rastro saindo dela até a cabeça.
+        terr = pygame.Rect(16, cy - 32, 196, 64)
+        pygame.draw.rect(scene, territory, terr, border_radius=16)
+        head_c = (min(w - 44, 452), cy - 6)
+        trail_pts = [
+            (terr.right - 16, cy + 16),
+            (300, cy + 16),
+            (348, cy + 16),
+            (380, head_c[1]),
+            head_c,
+        ]
+        pygame.draw.lines(scene, secondary, False, trail_pts,
+                          max(2, round((TRAIL_WIDTH + 4) * scale)))
+        pygame.draw.lines(scene, prim, False, trail_pts,
+                          max(2, round(TRAIL_WIDTH * scale)))
+        pygame.draw.lines(scene, core, False, trail_pts,
+                          max(1, round((TRAIL_WIDTH - 2) * scale)))
+
+        # Cabeça: mesmo recorte circular do jogo (BLEND_RGBA_MIN).
+        diam = max(4, int(PLAYER_RADIUS * 2 * scale))
+        scaled = pygame.transform.smoothscale(self.surface, (diam, diam))
+        circ = pygame.Surface((diam, diam), pygame.SRCALPHA)
+        pygame.draw.circle(circ, (255, 255, 255, 255), (diam // 2, diam // 2), diam // 2)
+        masked = scaled.copy()
+        masked.blit(circ, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        scene.blit(masked, (head_c[0] - diam // 2, head_c[1] - diam // 2))
+        if not has_drawing:
+            # Nada pintado: na partida a cabeça ficaria invisível, então
+            # a prévia mostra só o contorno de onde ela vai ficar.
+            pygame.draw.circle(scene, (90, 105, 140), head_c, diam // 2, 2)
+
+        # Cantos arredondados da ceninha, mesmo truque da máscara.
+        mask = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(mask, (255, 255, 255, 255), (0, 0, w, h), border_radius=8)
+        scene.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+
+        self._preview_cache = (self._version, size, scene)
+        return scene
+
     def handle_event(self, event: pygame.event.Event) -> Optional[str]:
         if event.type == pygame.KEYDOWN:
             mods = getattr(event, "mod", 0) or pygame.key.get_mods()
             if event.key == pygame.K_z and (mods & pygame.KMOD_CTRL):
                 if self.undo() and self.audio:
                     self.audio.play("tap")
+                return None
+            if event.key == pygame.K_p:
+                self._set_tool("brush")
+                return None
+            if event.key == pygame.K_b:
+                self._set_tool("bucket")
                 return None
             if event.key == pygame.K_ESCAPE:
                 return "close"
@@ -161,13 +307,18 @@ class CustomSkinEditor:
                         return None
                 for action, rect in self._btn_rects.items():
                     if rect.collidepoint(event.pos):
-                        if action == "eraser":
+                        if action == "brush":
+                            self._set_tool("brush")
+                        elif action == "bucket":
+                            self._set_tool("bucket")
+                        elif action == "eraser":
                             self.eraser = not self.eraser
                             if self.audio:
                                 self.audio.play("tap")
                         elif action == "clear":
                             self._push_undo()
                             self.surface.fill((0, 0, 0, 0))
+                            self._version += 1
                             if self.audio:
                                 self.audio.play("click2")
                         elif action == "save":
@@ -180,17 +331,31 @@ class CustomSkinEditor:
                                 self.audio.play("click2")
                             return "close"
                         return None
-                if self._cell_at(event.pos) is not None:
-                    self._push_undo()
-                    self._stroke_erase = False
-                    self._last_cell = None
-                    self._paint_line(event.pos, erase=False)
+                cell = self._cell_at(event.pos)
+                if cell is not None:
+                    if self.tool == "bucket":
+                        # Balde é clique único, sem arrasto: não arma
+                        # _last_cell, então o MOUSEMOTION não pinta depois.
+                        if self._flood_fill(cell, erase=False) and self.audio:
+                            self.audio.play("tap")
+                    else:
+                        self._push_undo()
+                        self._stroke_erase = False
+                        self._last_cell = None
+                        self._paint_line(event.pos, erase=False)
             elif event.button == 3:
-                if self._cell_at(event.pos) is not None:
-                    self._push_undo()
-                    self._stroke_erase = True
-                    self._last_cell = None
-                    self._paint_line(event.pos, erase=True)
+                cell = self._cell_at(event.pos)
+                if cell is not None:
+                    if self.tool == "bucket":
+                        # Botão direito com balde apaga a região inteira,
+                        # igual ao pincel com botão direito apaga célula.
+                        if self._flood_fill(cell, erase=True) and self.audio:
+                            self.audio.play("tap")
+                    else:
+                        self._push_undo()
+                        self._stroke_erase = True
+                        self._last_cell = None
+                        self._paint_line(event.pos, erase=True)
         elif event.type == pygame.MOUSEBUTTONUP and event.button in (1, 3):
             self._last_cell = None
         elif event.type == pygame.MOUSEMOTION:
@@ -207,8 +372,8 @@ class CustomSkinEditor:
         overlay.fill((6, 14, 30, 190))
         surface.blit(overlay, (0, 0))
 
-        pw = min(580, max(360, sw - 48))
-        ph = min(460, max(360, sh - 48))
+        pw = min(640, max(560, sw - 48))
+        ph = min(560, max(500, sh - 48))
         card = pygame.Rect((sw - pw) // 2, (sh - ph) // 2, pw, ph)
         draw_panel(surface, card, radius=16)
 
@@ -245,17 +410,24 @@ class CustomSkinEditor:
             pygame.draw.rect(surface, bd, pr, 3 if bd == (245, 200, 75) else 1, border_radius=6)
 
         bw = max(120, card.right - rx - 24)
-        by = ry + 132
+        by = ry + 128
+        tool_w = (bw - 8) // 2
         self._btn_rects = {
-            "eraser": pygame.Rect(rx, by, bw, 38),
-            "clear":  pygame.Rect(rx, by + 48, bw, 38),
-            "save":   pygame.Rect(rx, by + 104, bw, 42),
-            "cancel": pygame.Rect(rx, by + 154, bw, 38),
+            "brush":  pygame.Rect(rx, by, tool_w, 38),
+            "bucket": pygame.Rect(rx + tool_w + 8, by, bw - tool_w - 8, 38),
+            "eraser": pygame.Rect(rx, by + 48, bw, 38),
+            "clear":  pygame.Rect(rx, by + 96, bw, 38),
+            "save":   pygame.Rect(rx, by + 152, bw, 42),
+            "cancel": pygame.Rect(rx, by + 204, bw, 38),
         }
         mouse = pygame.mouse.get_pos()
         down = pygame.mouse.get_pressed()[0]
         font_s = self.assets.font("small")
+        # Ferramenta ativa ganha borda dourada, igual à cor selecionada
+        # na paleta: dá pra ver de longe qual tá valendo.
         btns = [
+            ("brush",  "Pincel (P)", (55, 68, 102), (245, 200, 75) if self.tool == "brush" else (150, 165, 200)),
+            ("bucket", "Balde (B)",  (55, 68, 102), (245, 200, 75) if self.tool == "bucket" else (150, 165, 200)),
             ("eraser", "Borracha" + (" (ON)" if self.eraser else ""), (55, 68, 102), (245, 200, 75)),
             ("clear",  "Limpar",                                     (95, 55, 65),  (220, 110, 120)),
             ("save",   "Salvar Skin",                                (34, 128, 76), (72, 204, 134)),
@@ -265,6 +437,15 @@ class CustomSkinEditor:
             r = self._btn_rects[key]
             hov = r.collidepoint(mouse)
             draw_button(surface, r, txt, font_s, bg=bg, border=bd, hovered=hov, pressed=hov and down, radius=8)
+
+        # Prévia em partida: território + rastro + cabeça, atualizando
+        # a cada edição (a cena remonta quando a versão do desenho muda).
+        label = fit_text(font_s, "Prévia em partida", (247, 238, 214), pw - 56)
+        surface.blit(label, (card.x + 28, card.y + 402))
+        self._preview_rect = pygame.Rect(card.x + 28, card.bottom - 116, pw - 56, 92)
+        surface.blit(self._preview_scene(self._preview_rect.size),
+                     self._preview_rect.topleft)
+        pygame.draw.rect(surface, (45, 70, 115), self._preview_rect, 1, border_radius=8)
 
         if self.warning_visible():
             self._draw_warning(surface)

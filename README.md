@@ -30,19 +30,19 @@
 
 ## Índice
 
-1. [✨ Destaques do Jogo](#-destaques-do-jogo)
-2. [🚀 Como Executar](#-como-executar)
-3. [🎮 Como Jogar](#-como-jogar)
-4. [🖼️ Telas do Jogo](#️-telas-do-jogo)
-5. [🎁 Itens Coletáveis](#-itens-coletáveis)
-6. [🗺️ As 27 Fases](#️-as-27-fases)
-7. [🌐 Multiplayer (LAN)](#-multiplayer-lan)
-8. [🏗️ Arquitetura do Projeto](#️-arquitetura-do-projeto)
-9. [📚 Tecnologias e Bibliotecas](#-tecnologias-e-bibliotecas)
-10. [📖 Documentação Completa](#-documentação-completa)
-11. [🗺️ Diagramas e Detalhes por Módulo](#️-diagramas-e-detalhes-por-módulo)
-12. [📜 Histórico Recente (Changelog)](#-histórico-recente-changelog)
-13. [👥 Equipe — Grupo 9 (CIn/UFPE)](#-equipe--grupo-9-cinufpe)
+1. [Destaques do Jogo](#destaques-do-jogo)
+2. [Como Executar](#como-executar)
+3. [Como Jogar](#como-jogar)
+4. [Telas do Jogo](#telas-do-jogo)
+5. [Itens Coletáveis](#itens-coletáveis)
+6. [As 27 Fases](#as-27-fases)
+7. [Multiplayer (LAN)](#multiplayer-lan)
+8. [Arquitetura do Projeto](#arquitetura-do-projeto)
+9. [Tecnologias e Bibliotecas](#tecnologias-e-bibliotecas)
+10. [Documentação Completa](#documentação-completa)
+11. [Diagramas e Detalhes por Módulo](#diagramas-e-detalhes-por-módulo)
+12. [Histórico Recente (Changelog)](#histórico-recente-changelog)
+13. [Equipe — Grupo 9 (CIn/UFPE)](#equipe--grupo-9-cinufpe)
 14. [5. Divisão de trabalho dentro do grupo (quem fez o quê)](#5-divisão-de-trabalho-dentro-do-grupo-quem-fez-o-quê)
 15. [6. Conceitos da disciplina aplicados no projeto](#6-conceitos-da-disciplina-aplicados-no-projeto)
 16. [7. Desafios, erros enfrentados e lições aprendidas](#7-desafios-erros-enfrentados-e-lições-aprendidas)
@@ -59,7 +59,7 @@
 - 🤖 **IA Progressiva:** Todos os bots usam o perfil máximo (`dificil`) com `evolve_for_level()`: a cada nível a IA reage mais rápido, caça mais longe e aceita trilhas mais longas — sem bônus artificial de velocidade.
 - 🛡️ **Deslize na Barreira:** Mecânica de *wall-slide* suave a 1,5× de velocidade, seguindo o polígono vetorial do estado via `_outline_segs` pré-computados, com histerese (`SLIDE_RELEASE_PX = 10 px`) para eliminar o efeito serrote.
 - ❤️ **Sistema de Vidas:** Cada entidade começa com 4 vidas (`STARTING_LIVES`). Mortes consomem uma vida; chegar a 0 resulta em eliminação permanente (`permanent_out`).
-- 🧲 **6 Power-ups:** `EXPANSÃO`, `TURBO`, `BOMBA`, `ESCUDO`, `VISÃO` e o **`ÍMÃ`** — veja a tabela completa com efeitos e durações em [🎁 Itens Coletáveis](#-itens-coletáveis).
+- 🧲 **6 Power-ups:** `EXPANSÃO`, `TURBO`, `BOMBA`, `ESCUDO`, `VISÃO` e o **`ÍMÃ`** — veja a tabela completa com efeitos e durações em [Itens Coletáveis](#itens-coletáveis).
 - 🌐 **Multiplayer (LAN):** até **8 jogadores simultâneos** em rede local, formatos **1v1 (2), 2v2 (4) e 4v4 (8)**, todos contra todos (FFA, sem times), com host autoritativo e sincronização da grade de território em tempo real.
 - 🗺️ **Campanha solo em 27 níveis:** mapas dos estados em ordem crescente de área geográfica real (1 Distrito Federal → 27 Amazonas), com tela de vitória e "Próximo Nível".
 - 🎨 **Temas de Interface:** Tema Padrão (padrão inicial, sem sprites de fundo), Arte (mapa do Brasil em papel), Arte (GIF) (a mesma arte animada) e Tema Natalino (backgrounds natalinos com neve), em Configurações → Configurações de Interface.
@@ -125,7 +125,7 @@
 
 5. **Combate:** Cortar a trilha de um inimigo o elimina (consome uma das suas vidas) e transfere todo o seu território para você. Passar sobre o **próprio rastro não mata** (regra do Paper.io) — só morre quem tem o rastro cortado por outro jogador ou bot.
 
-6. **Power-ups:** 6 tipos de itens espalhados pelo mapa, com efeitos e durações em [🎁 Itens Coletáveis](#-itens-coletáveis).
+6. **Power-ups:** 6 tipos de itens espalhados pelo mapa, com efeitos e durações em [Itens Coletáveis](#itens-coletáveis).
 
 ### Condições de Vitória
 

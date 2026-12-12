@@ -13,6 +13,14 @@ from src.core.brazil_maps import STATE_ORDER
 from src.network.lan import DEFAULT_LAN_PORT, LanClient, LanServer, sanitize_nickname, normalize_skin_idx
 from src.ui.ui_theme import draw_button, draw_panel, draw_snow, fit_text
 
+# Segurar o BACKSPACE apaga sem parar, igual campo de texto de verdade:
+# primeiro apaga um na hora (KEYDOWN), espera um pouquinho e depois
+# repete rapidinho enquanto a tecla tiver segurada. Temporizador
+# próprio em vez de pygame.key.set_repeat porque o set_repeat é global
+# e ia fazer KEYDOWN repetir no jogo inteiro (direção, atalhos, tudo).
+_BS_REPEAT_DELAY = 0.40    # s segurando antes de começar a repetir
+_BS_REPEAT_INTERVAL = 0.045  # s entre um apagar e outro na repetição
+
 
 class LanLobbyScreen:
     """Cuida do caminho todo: escolher, criar a sala (Host) e entrar nela (Cliente) via LAN."""
@@ -51,8 +59,48 @@ class LanLobbyScreen:
         # Fileira de cores (SKINS): guarda (rect, skin_idx) e é refeita a cada draw.
         self._color_rects: list = []
         self._pending_dt: float = 0.0
+        # Estado do apagar contínuo (segurar BACKSPACE no nickname/IP).
+        self._bs_held: bool = False
+        self._bs_timer: float = 0.0
+
+    def _delete_active_char(self) -> None:
+        """Apaga um caractere do campo focado (nickname ou IP)."""
+        if self.mode == "choice":
+            self.player_name = self.player_name[:-1]
+        elif self.mode == "join":
+            if self.active_field == "ip":
+                self.ip_text = self.ip_text[:-1]
+            else:
+                self.player_name = self.player_name[:-1]
+
+    def _stop_backspace_repeat(self) -> None:
+        self._bs_held = False
+        self._bs_timer = 0.0
+
+    def _tick_backspace_repeat(self, dt: float) -> None:
+        """Repete o apagar enquanto o BACKSPACE tiver segurado.
+
+        Só vale nos modos com campo de texto; saiu deles (criou sala,
+        voltou, perdeu o foco), para na hora — nada de apagar sozinho
+        ao voltar pra tela com a tecla já solta.
+        """
+        if not self._bs_held:
+            return
+        if self.mode not in ("choice", "join"):
+            self._stop_backspace_repeat()
+            return
+        self._bs_timer -= dt
+        guard = 0
+        while self._bs_timer <= 0 and guard < 8:
+            self._delete_active_char()
+            self._bs_timer += _BS_REPEAT_INTERVAL
+            guard += 1
+        if self._bs_timer < 0:
+            # dt gigante (hitch): não acumula dívida de apagar pra depois.
+            self._bs_timer = 0.0
 
     def reset(self, skin_idx: int = 0, keep_lan: bool = False) -> None:
+        self._stop_backspace_repeat()
         # Revanche: com keep_lan=True, reaproveita servidor/cliente que já estão vivos — sem
         # fechar socket e sem derrubar quem já está conectado.
         if keep_lan and self.server is not None and self.server.running:
@@ -203,6 +251,7 @@ class LanLobbyScreen:
                 pygame.draw.rect(surface, (70, 80, 110), r, 1, border_radius=6)
 
     def cleanup(self) -> None:
+        self._stop_backspace_repeat()
         if self.server is not None:
             self.server.stop()
             self.server = None
@@ -248,6 +297,7 @@ class LanLobbyScreen:
     def update(self, dt: float) -> str:
         """Atualiza o lobby; devolve 'start_client' quando o host der a largada."""
         self._pending_dt += dt
+        self._tick_backspace_repeat(dt)
         if self.mode == "client_wait" and self.client is not None:
             self.format_key = self.client.format_key
             self.bots_enabled = self.client.bots_enabled
@@ -269,6 +319,15 @@ class LanLobbyScreen:
         return ""
 
     def handle_event(self, event: pygame.event.Event) -> str:
+        # Soltou o BACKSPACE (ou a janela perdeu o foco com ele segurado,
+        # que é quando o KEYUP se perde): para a repetição na hora.
+        if event.type == pygame.KEYUP and event.key == pygame.K_BACKSPACE:
+            self._stop_backspace_repeat()
+            return ""
+        if event.type == pygame.WINDOWFOCUSLOST or (
+                event.type == pygame.ACTIVEEVENT and not event.gain):
+            self._stop_backspace_repeat()
+            return ""
         if event.type == pygame.KEYDOWN:
             if event.key == pygame.K_ESCAPE:
                 self._play_click()
@@ -287,7 +346,9 @@ class LanLobbyScreen:
 
             if self.mode == "choice":
                 if event.key == pygame.K_BACKSPACE:
-                    self.player_name = self.player_name[:-1]
+                    self._delete_active_char()
+                    self._bs_held = True
+                    self._bs_timer = _BS_REPEAT_DELAY
                     return ""
                 if event.unicode and event.unicode.isprintable() and len(self.player_name) < 16:
                     self.player_name += event.unicode
@@ -295,6 +356,9 @@ class LanLobbyScreen:
 
             if self.mode == "join":
                 if event.key == pygame.K_TAB:
+                    # Trocou de campo segurando o BACKSPACE: para a
+                    # repetição pra não apagar o outro campo sem querer.
+                    self._stop_backspace_repeat()
                     self.active_field = "name" if self.active_field == "ip" else "ip"
                     return ""
                 if event.key == pygame.K_RETURN:
@@ -302,10 +366,9 @@ class LanLobbyScreen:
                     self._try_connect()
                     return ""
                 if event.key == pygame.K_BACKSPACE:
-                    if self.active_field == "ip":
-                        self.ip_text = self.ip_text[:-1]
-                    else:
-                        self.player_name = self.player_name[:-1]
+                    self._delete_active_char()
+                    self._bs_held = True
+                    self._bs_timer = _BS_REPEAT_DELAY
                     return ""
                 if event.unicode and event.unicode.isprintable():
                     if self.active_field == "ip" and len(self.ip_text) < 21:
