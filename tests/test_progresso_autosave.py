@@ -281,5 +281,5 @@ def test_autosave_icon_shows_two_seconds_and_restarts():
 def test_version_1_6_2_everywhere():
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     with open(os.path.join(root, "VERSION"), encoding="utf-8") as f:
-        assert f.read().strip() == "1.6.2"
-    assert GAME_VERSION == "1.6.2"
+        assert f.read().strip() == "1.6.4"
+    assert GAME_VERSION == "1.6.4"

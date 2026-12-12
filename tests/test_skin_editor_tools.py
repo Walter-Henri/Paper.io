@@ -168,15 +168,17 @@ def test_bucket_click_fills_and_drag_does_not_paint():
     assert _px(editor, 5, 5) == TRANSPARENT
 
 
-def test_primary_color_is_average_of_painted_pixels():
+def test_skin_colors_are_dominant_real_colors():
     editor = _editor()
-    prim, has = editor._primary_color()
+    prim, sec, has = editor._skin_colors()
     assert prim == (70, 170, 255) and has is False  # azul padrão, sem desenho
 
+    # Vermelho + verde-escuro empatados: primária é a mais saturada
+    # (cor real do desenho, não a média (100, 50, 25) de antes).
     editor.surface.set_at((0, 0), (200, 0, 0, 255))
     editor.surface.set_at((1, 0), (0, 100, 50, 255))
-    prim, has = editor._primary_color()
-    assert prim == (100, 50, 25) and has is True
+    prim, sec, has = editor._skin_colors()
+    assert prim == (200, 0, 0) and sec == (0, 100, 50) and has is True
 
 
 def test_preview_shows_territory_trail_and_head():

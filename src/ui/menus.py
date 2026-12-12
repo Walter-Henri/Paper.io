@@ -19,7 +19,10 @@ from src.ui.credits import (
     credits_button_rect, credits_close_rect, credits_panel_rect,
     draw_credits_button, draw_credits_modal, pulse_active,
 )
-from src.ui.skin_editor import CustomSkinEditor, CUSTOM_SKIN_PATH, custom_skin_is_drawn
+from src.ui.skin_editor import (
+    CustomSkinEditor, CUSTOM_SKIN_PATH, CUSTOM_SKIN_FALLBACK,
+    custom_skin_is_drawn, dominant_skin_colors,
+)
 
 # A ordem dos níveis mora num lugar só: src/core/brazil_maps.py (ordenada por área).
 # O fallback antigo repetia a ordem de antes da correção (SP em 1º) e ia
@@ -851,24 +854,25 @@ class SkinSelect:
         return ""
 
     def _visible_skins(self) -> list[dict]:
-        """Monta a lista que aparece na tela, com a Personalizada sempre por último."""
+        """Monta a lista que aparece na tela, com a Personalizada sempre por último.
+
+        As cores da Personalizada são as dominantes reais do desenho
+        (dominant_skin_colors): primária é a mais frequente e
+        secundária a segunda — rastro e território herdam essas cores
+        em partida. Lido do arquivo a cada chamada, então redesenhar
+        e jogar de novo já usa a cor nova, sem reiniciar o jogo.
+        """
         base = list(SKINS)
-        prim = (70, 170, 255)
+        prim = CUSTOM_SKIN_FALLBACK
+        sec = tuple(max(0, c - 50) for c in prim)
         if CUSTOM_SKIN_PATH.is_file():
             try:
-                img = pygame.image.load(str(CUSTOM_SKIN_PATH))
-                rs, gs, bs, cnt = 0, 0, 0, 0
-                w, h = img.get_size()
-                for y in range(h):
-                    for x in range(w):
-                        c = img.get_at((x, y))
-                        if c.a > 20:
-                            rs += c.r; gs += c.g; bs += c.b; cnt += 1
-                if cnt > 0:
-                    prim = (rs // cnt, gs // cnt, bs // cnt)
+                colors = dominant_skin_colors(
+                    pygame.image.load(str(CUSTOM_SKIN_PATH)))
             except pygame.error:
-                pass
-        sec = (max(0, prim[0] - 50), max(0, prim[1] - 50), max(0, prim[2] - 50))
+                colors = None
+            if colors is not None:
+                prim, sec = colors
         base.append({
             "id": 99,
             "name": "Personalizada",

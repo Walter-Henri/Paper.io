@@ -1,5 +1,12 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.6.4 (2026-12-12)
+
+### Rastro e território herdam as cores da skin personalizada
+- A cor do jogador com skin personalizada era a **média** dos pixels pintados: desenho vermelho + roxo virava rosa-choque no rastro e no território, uma cor que não existe no personagem. Agora primária é a cor **mais frequente** do desenho e secundária a **segunda mais frequente** (`dominant_skin_colors` em `src/ui/skin_editor.py`, reusado pela seleção de skins e pela prévia do editor, que continua fiel à partida): território na primária escurecida (-35), rastro em 3 passadas (secundária do desenho, primária, núcleo +50), minimapa/ranque/HUD na mesma cor da entidade. Empate de frequência desempata pela cor mais saturada; desenho de uma cor só mantém secundária = primária -50. Redesenhar e jogar de novo já usa a cor nova (a seleção relê o arquivo), sem reiniciar o jogo. Bots, skins padrão e LAN inalterados.
+- Versão 1.6.2 → **1.6.4** (correção/melhoria de comportamento: PATCH +2, pela regra de versionamento).
+- Verificação: `pytest` **286 passed** (6 novos em `tests/test_custom_skin_colors.py`), boot headless de 6 s sem crash, screenshots antes/depois em partida com desenho vermelho/roxo conferidas.
+
 ## 1.6.2 (2026-12-12)
 
 ### Botão de Créditos redesenhado no padrão visual do jogo

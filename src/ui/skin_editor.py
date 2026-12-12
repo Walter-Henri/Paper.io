@@ -27,6 +27,47 @@ CUSTOM_SKIN_PATH = progresso.skin_path()
 LEGACY_CUSTOM_SKIN_PATH = _ROOT / "assets" / "sprites" / "players" / "custom_skin.png"
 CUSTOM_SKIN_WARNING = "Para usar a skin personalizada, primeiro você precisa desenhá-la!"
 CUSTOM_SKIN_WARNING_MS = 2000
+# Azul de sempre quando ainda não há desenho (card/prévia sem pintura).
+CUSTOM_SKIN_FALLBACK = (70, 170, 255)
+
+
+def dominant_skin_colors(surface: pygame.Surface):
+    """Cores reais do desenho: (primária, secundária) ou None.
+
+    Primária é a cor pintada mais frequente (alfa > 20) e secundária a
+    segunda mais frequente — são essas que rastro e território herdam
+    em partida. Antes era a média dos pixels, que inventava uma cor
+    que não existe no desenho (vermelho + roxo virava rosa-choque).
+    Empate de frequência desempata pela cor mais saturada e depois
+    pela primeira na varredura, pra ser determinístico. Desenho de uma
+    cor só: secundária é a primária escurecida (-50), como nas skins
+    padrão. Sem nada pintado devolve None.
+    """
+    counts: dict[tuple[int, int, int], list[int]] = {}
+    order = 0
+    for y in range(surface.get_height()):
+        for x in range(surface.get_width()):
+            c = surface.get_at((x, y))
+            if c.a > 20:
+                key = (c.r, c.g, c.b)
+                entry = counts.get(key)
+                if entry is None:
+                    counts[key] = [1, order]
+                    order += 1
+                else:
+                    entry[0] += 1
+    if not counts:
+        return None
+    ranked = sorted(
+        counts.items(),
+        key=lambda kv: (-kv[1][0], -(max(kv[0]) - min(kv[0])), kv[1][1]),
+    )
+    primary = ranked[0][0]
+    if len(ranked) > 1:
+        secondary = ranked[1][0]
+    else:
+        secondary = tuple(max(0, c - 50) for c in primary)
+    return primary, secondary
 
 
 def _png_is_drawn(path: Path) -> bool:
@@ -251,33 +292,28 @@ class CustomSkinEditor:
             if self.audio:
                 self.audio.play("tap")
 
-    def _primary_color(self) -> tuple[tuple[int, int, int], bool]:
-        """Cor que o jogo usa pra território/rastro da skin personalizada.
+    def _skin_colors(self):
+        """(primária, secundária, tem_desenho) do desenho atual.
 
-        É a média dos pixels pintados (alfa > 20), igualzinho ao que a
-        seleção de skins calcula em menus._visible_skins; sem nada
-        pintado cai no azul padrão. Devolve (cor, tem_desenho).
+        Cores dominantes reais do desenho (dominant_skin_colors),
+        igualzinho ao que a seleção de skins calcula em
+        menus._visible_skins — é o que rastro e território herdam em
+        partida. Sem nada pintado cai no azul padrão.
         """
-        rs = gs = bs = cnt = 0
-        for y in range(self.grid_size):
-            for x in range(self.grid_size):
-                c = self.surface.get_at((x, y))
-                if c.a > 20:
-                    rs += c.r
-                    gs += c.g
-                    bs += c.b
-                    cnt += 1
-        if cnt == 0:
-            return (70, 170, 255), False
-        return (rs // cnt, gs // cnt, bs // cnt), True
+        colors = dominant_skin_colors(self.surface)
+        if colors is None:
+            fallback = CUSTOM_SKIN_FALLBACK
+            return fallback, tuple(max(0, c - 50) for c in fallback), False
+        return colors[0], colors[1], True
 
     def _preview_scene(self, size: tuple[int, int]) -> pygame.Surface:
         """Monta a ceninha da prévia: território, rastro e cabeça.
 
         Mesma receita do jogo, só ampliada: fundo BG_COLOR com grade,
         território na cor primária escurecida (-35, igual ao overlay),
-        rastro em 3 passadas (secundária -50, primária, núcleo +50) e
-        cabeça = sprite recortado em círculo, igual ao Entity.draw.
+        rastro em 3 passadas (secundária do desenho, primária, núcleo
+        +50) e cabeça = sprite recortado em círculo, igual ao
+        Entity.draw.
         Fica em cache por versão do desenho: editar qualquer célula
         remonta a cena no frame seguinte.
         """
@@ -294,9 +330,8 @@ class CustomSkinEditor:
         for gy in range(0, h, step):
             pygame.draw.line(scene, GRID_COLOR, (0, gy), (w, gy))
 
-        prim, has_drawing = self._primary_color()
+        prim, secondary, has_drawing = self._skin_colors()
         territory = tuple(max(0, c - 35) for c in prim)
-        secondary = tuple(max(0, c - 50) for c in prim)
         core = tuple(min(255, c + 50) for c in prim)
 
         cy = h // 2
