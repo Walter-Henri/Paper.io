@@ -1,6 +1,6 @@
 # PAPERWORLDS — Documentação
 
-**Versão:** 1.6.0 (`VERSION` e `GAME_VERSION`)
+**Versão:** 1.6.2 (`VERSION` e `GAME_VERSION`)
 
 Índice: [README.md](README.md) · [CHANGELOG.md](CHANGELOG.md) · [docs/ARQUITETURA.md](docs/ARQUITETURA.md) · [docs/BIBLIOTECAS.md](docs/BIBLIOTECAS.md) · [docs/ESQUEMA.md](docs/ESQUEMA.md) · [docs/DIAGRAMAS.md](docs/DIAGRAMAS.md)
 

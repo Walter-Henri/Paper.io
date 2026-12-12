@@ -27,8 +27,9 @@ def test_menu_labels_fit_inside_buttons():
 
 def test_no_stray_draw_skin_text_top_left():
     menu, surf = _menu()
-    # retângulo de verdade no canto inferior direito (antes vinha (0,0,0,0))
-    assert menu._draw_btn_rect.width > 0 and menu._draw_btn_rect.x > 1000
+    # retângulo de verdade no canto inferior direito (antes vinha (0,0,0,0));
+    # deslocado pra esquerda pra caber o botão de Créditos à direita dele
+    assert menu._draw_btn_rect.width > 0 and menu._draw_btn_rect.x > 800
     assert menu._draw_btn_rect.y > 600
     # rect vazio no draw_button não pode desenhar nada
     s = pygame.Surface((1280, 720))

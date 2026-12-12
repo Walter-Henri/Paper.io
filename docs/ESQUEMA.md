@@ -1,4 +1,4 @@
-# Esquema do código — PAPERWORLDS 1.6.0
+# Esquema do código — PAPERWORLDS 1.6.2
 
 Catálogo de constantes, classes e funções. O diagrama correspondente está em [DIAGRAMAS.md](DIAGRAMAS.md).
 
@@ -24,7 +24,7 @@ Catálogo de constantes, classes e funções. O diagrama correspondente está em
 | `SCREEN_WIDTH` / `SCREEN_HEIGHT` | 1280 / 720 |
 | `FPS` | 60 |
 | `WINDOW_TITLE` | PAPERWORLDS |
-| `GAME_VERSION` | 1.6.0 |
+| `GAME_VERSION` | 1.6.2 |
 | `CELL_SIZE` | 6 |
 | `WORLD_COLS` / `WORLD_ROWS` | 764 / 764 |
 | `WORLD_WIDTH` / `WORLD_HEIGHT` | 4584 / 4584 |

@@ -1,5 +1,13 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.6.2 (2026-12-12)
+
+### Botão de Créditos redesenhado no padrão visual do jogo
+- O botão circular "?" parecia um selo genérico fora da identidade visual. Agora é o botão retangular **"? CRÉDITOS"** (172×40) no canto inferior direito, alinhado na fileira do Desenhar Skin (que deslocou-se para a esquerda; ícone de autosave segue logo acima, sem sobreposição nem no pico do pulso), reusando o sistema visual existente: sprite amarelo do UI Pack (`ui.btn_yellow`/`ui.btn_yellow_hover`, o mesmo do "Como Jogar" — informação/ajuda), sombra e rótulo com sombrinha igual aos botões principais, gloss e leve subida no hover, afundamento ao clicar; sem o sprite, cai para o `draw_button` azul-marinho/dourado do Desenhar Skin.
+- Comportamento preservado: pulso de coração só nos primeiros 5 segundos da sessão (escalando o botão inteiro sem distorcer), brilho dourado sutil persistente no formato retangular, modal de Créditos intacto (conteúdo, ESC/clique fora/X, bloqueio dos botões de trás) e botão inerte com painel aberto. Legível nos 4 temas de interface.
+- Versão 1.6.0 → **1.6.2** (correção de design: PATCH +2, pela regra de versionamento).
+- Verificação: `pytest` **280 passed** (geometria do botão atualizada em `tests/test_credits.py`), boot headless de 6 s sem crash, screenshots antes/depois do menu (pulso e repouso com autosave), do modal e dos temas Natalino e Arte conferidas.
+
 ## 1.6.0 (2026-12-12)
 
 ### Botão de Créditos na tela inicial

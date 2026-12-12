@@ -1,6 +1,6 @@
 # PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.6.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.6.2-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
 [![Tests](https://img.shields.io/badge/Tests-280%20passed-brightgreen)](tests/)
