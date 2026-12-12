@@ -1,11 +1,12 @@
 """credits.py — botão de Créditos e modal de Créditos da tela inicial.
 
-Botão retangular "? CRÉDITOS" no canto inferior direito do menu
-principal, no mesmo sistema visual dos demais botões do jogo: sprite
-amarelo do UI Pack (ui.btn_yellow / ui.btn_yellow_hover, o mesmo do
-"Como Jogar" — informação/ajuda), sombra e rótulo com sombrinha,
-alinhado na fileira do botão Desenhar Skin. Sem o sprite, cai pro
-draw_button azul-marinho/dourado do Desenhar Skin.
+Botão quadrado com ícone "?" no canto inferior direito do menu
+principal: placa própria, desenhada só pra ele — moldura dourada em
+camadas (borda grossa + filete interno + rebites nos cantos),
+gradiente azul-marinho com faixa de brilho no topo, sombra e o "?"
+grande com sombrinha, no acabamento dos demais elementos do jogo
+sem copiar o formato de nenhum botão do menu. Alinhado na fileira
+do botão Desenhar Skin, abaixo do ícone de autosave.
 
 Dois efeitos coexistem sem brigar:
 - pulso de coração TEMPORÁRIO: só nos primeiros segundos da sessão
@@ -30,8 +31,7 @@ from typing import Optional
 import pygame
 
 from src.config.game_config import GAME_VERSION, LAST_UPDATE_DATE, WHITE, YELLOW
-from src.systems.sprite_manager import sprite_manager
-from src.ui.ui_theme import draw_button, draw_panel, fit_text
+from src.ui.ui_theme import draw_panel, fit_text
 
 # ---------------------------------------------------------------------------
 # Conteúdo dos créditos — EDITE AQUI.
@@ -65,35 +65,37 @@ CREDITS_PULSE_MS = 5000
 _PULSE_CYCLE_MS = 1000   # um batimento (tum-tum) por segundo
 _GLOW_PERIOD_MS = 2400   # respiração do brilho persistente
 
-# Mesmo formato da família do Desenhar Skin (184×38): retangular de
-# cantos arredondados, altura parecida, base alinhada com a dele.
-BUTTON_W = 172
-BUTTON_H = 40
+# Placa quadrada: lado um pouco maior que a altura dos botões
+# vizinhos (38) pro "?" respirar e o quadro ter presença própria,
+# com a base alinhada à do Desenhar Skin.
+BUTTON_SIZE = 56
 BUTTON_MARGIN = 14
 BUTTON_BOTTOM = 18   # mesma base do Desenhar Skin (H-56 + 38)
-BUTTON_LABEL = "? CRÉDITOS"
+BUTTON_RADIUS = 12
 
 _GOLD = (245, 200, 75)
+_GOLD_BRIGHT = (255, 222, 125)
 _BG = (34, 68, 128)
 _BG_HOVER = (52, 96, 168)
-# Sprite do botão: o amarelo do "Como Jogar" (informação/ajuda),
-# gradiente no normal e gloss no hover, igual aos botões principais.
-_SPRITE_NORMAL = "ui.btn_yellow"
-_SPRITE_HOVER = "ui.btn_yellow_hover"
+# Gradiente da placa (topo → base) por estado.
+_PLATE_TOP = (46, 82, 146)
+_PLATE_BOTTOM = (17, 32, 62)
+_PLATE_TOP_HOVER = (62, 104, 176)
+_PLATE_BOTTOM_HOVER = (23, 44, 86)
 _face_cache: dict = {}
 
 
 def credits_button_rect(screen_w: int, screen_h: int) -> pygame.Rect:
     """Rect do botão de Créditos no canto inferior direito.
 
-    Alinhado na fileira do Desenhar Skin (mesma base, à direita dele
-    com folga) e abaixo do ícone de autosave (y de H-104 a H-64,
-    mesma borda direita) — nenhum dos três se sobrepõe, nem no pico
-    do pulso inicial.
+    Quadro quadrado alinhado na fileira do Desenhar Skin (mesma
+    base, à direita dele com folga) e abaixo do ícone de autosave
+    (y de H-132 a H-92, mesma borda direita) — nenhum dos três se
+    sobrepõe, nem no pico do pulso inicial.
     """
-    return pygame.Rect(screen_w - BUTTON_MARGIN - BUTTON_W,
-                       screen_h - BUTTON_BOTTOM - BUTTON_H,
-                       BUTTON_W, BUTTON_H)
+    return pygame.Rect(screen_w - BUTTON_MARGIN - BUTTON_SIZE,
+                       screen_h - BUTTON_BOTTOM - BUTTON_SIZE,
+                       BUTTON_SIZE, BUTTON_SIZE)
 
 
 def pulse_active(elapsed_ms: int) -> bool:
@@ -123,35 +125,63 @@ def glow_alpha(now_ms: int) -> int:
     return int(55 + 35 * (0.5 + 0.5 * math.sin(t * 2 * math.pi)))
 
 
-def _button_face(assets, hovered: bool, pressed: bool) -> pygame.Surface:
-    """Face do botão no tamanho base (cacheada por estado).
+def _lerp_color(a: tuple, b: tuple, t: float) -> tuple:
+    return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
-    Sprite amarelo do UI Pack + rótulo com sombrinha, igual aos
-    botões principais; sem o sprite, o draw_button azul-marinho/
-    dourado do Desenhar Skin.
+
+def _button_face(assets, hovered: bool, pressed: bool) -> pygame.Surface:
+    """Face da placa quadrada no tamanho base (cacheada por estado).
+
+    Desenho próprio, com primitivas: gradiente azul-marinho com
+    faixa de brilho no topo (recortados nos cantos arredondados,
+    como a cabeça do personagem), moldura dourada grossa, filete
+    interno, rebites dourados nos cantos e o "?" grande com
+    sombrinha — o acabamento do jogo numa peça só dele.
     """
     key = (hovered, pressed)
     face = _face_cache.get(key)
     if face is not None:
         return face
-    face = pygame.Surface((BUTTON_W, BUTTON_H), pygame.SRCALPHA)
-    sprite_key = _SPRITE_HOVER if hovered and not pressed else _SPRITE_NORMAL
-    if sprite_manager.is_real(sprite_key):
-        face.blit(sprite_manager.get_scaled(sprite_key, BUTTON_W, BUTTON_H),
-                  (0, 0))
-        # Rótulo igual ao dos botões principais: branco com sombrinha
-        # escura deslocada, centralizado um pouco acima do meio.
-        font = assets.font("small")
-        lbl = fit_text(font, BUTTON_LABEL, WHITE, BUTTON_W - 24)
-        slbl = fit_text(font, BUTTON_LABEL, (15, 20, 30), BUTTON_W - 24)
-        lr = lbl.get_rect(center=(BUTTON_W // 2, BUTTON_H // 2 - 1))
-        face.blit(slbl, (lr.x + 1, lr.y + 2))
-        face.blit(lbl, lr)
-    else:
-        draw_button(face, pygame.Rect(0, 0, BUTTON_W, BUTTON_H),
-                    BUTTON_LABEL, assets.font("small"),
-                    bg=_BG, border=_GOLD,
-                    hovered=hovered, pressed=pressed, radius=8)
+    s = BUTTON_SIZE
+    top = _PLATE_TOP_HOVER if hovered else _PLATE_TOP
+    bottom = _PLATE_BOTTOM_HOVER if hovered else _PLATE_BOTTOM
+    if pressed:
+        top = _lerp_color(top, (0, 0, 0), 0.18)
+        bottom = _lerp_color(bottom, (0, 0, 0), 0.18)
+
+    # Gradiente vertical + brilho no topo, recortados no quadro.
+    plate = pygame.Surface((s, s), pygame.SRCALPHA)
+    for yy in range(s):
+        pygame.draw.line(plate, _lerp_color(top, bottom, yy / (s - 1)),
+                         (0, yy), (s, yy))
+    gloss_h = int(s * 0.46)
+    for yy in range(gloss_h):
+        alpha = int((64 if hovered else 46) * (1 - yy / gloss_h))
+        pygame.draw.line(plate, (255, 255, 255, alpha), (0, yy), (s, yy))
+    mask = pygame.Surface((s, s), pygame.SRCALPHA)
+    pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(),
+                     border_radius=BUTTON_RADIUS)
+    plate.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+
+    face = pygame.Surface((s, s), pygame.SRCALPHA)
+    face.blit(plate, (0, 0))
+    # Moldura: borda dourada grossa + filete interno translúcido.
+    frame = _GOLD_BRIGHT if hovered else _GOLD
+    pygame.draw.rect(face, frame, face.get_rect(), 3,
+                     border_radius=BUTTON_RADIUS)
+    pygame.draw.rect(face, (*_GOLD, 150), face.get_rect().inflate(-10, -10),
+                     1, border_radius=BUTTON_RADIUS - 4)
+    # Rebites nos cantos, dentro do filete: cara de placa fixada.
+    for cx, cy in ((9, 9), (s - 10, 9), (9, s - 10), (s - 10, s - 10)):
+        pygame.draw.circle(face, (*frame, 210), (cx, cy), 2)
+    # "?" grande e centralizado, branco com sombrinha escura igual
+    # aos rótulos dos botões do menu.
+    font = assets.font("title_sm")
+    glyph = font.render("?", True, WHITE)
+    shadow = font.render("?", True, (10, 14, 24))
+    gr = glyph.get_rect(center=(s // 2, s // 2 - 1))
+    face.blit(shadow, (gr.x + 1, gr.y + 2))
+    face.blit(glyph, gr)
     _face_cache[key] = face
     return face
 
@@ -162,9 +192,10 @@ def draw_credits_button(surface: pygame.Surface, assets,
                         pressed: Optional[bool] = None) -> pygame.Rect:
     """Desenha o botão de Créditos (brilho + pulso inicial + hover/clique).
 
-    Hover e clique seguem o padrão dos outros botões: gloss no hover
-    com leve subida, afundamento ao pressionar. O pulso de coração
-    escala o botão inteiro em volta do centro, sem distorcer o desenho.
+    Hover e clique seguem o padrão dos outros botões: placa mais
+    clara e moldura acesa no hover com leve subida, afundamento ao
+    pressionar. O pulso de coração escala o quadro inteiro em volta
+    do centro, sem distorcer o desenho.
     Devolve o rect clicável (tamanho base, sem a escala do pulso).
     """
     now = pygame.time.get_ticks() if now_ms is None else int(now_ms)
@@ -175,19 +206,18 @@ def draw_credits_button(surface: pygame.Surface, assets,
         pressed = hovered and pygame.mouse.get_pressed()[0]
 
     scale = pulse_scale(elapsed_ms)
-    w = max(8, int(BUTTON_W * scale))
-    h = max(8, int(BUTTON_H * scale))
+    w = h = max(8, int(BUTTON_SIZE * scale))
     draw_rect = pygame.Rect(0, 0, w, h)
     draw_rect.center = rect.center
     if pressed:
         draw_rect.y += 2
     elif hovered:
         draw_rect.y -= 1
-    radius = max(4, int(10 * scale))
+    radius = max(4, int(BUTTON_RADIUS * scale))
 
-    # Brilho persistente: halo dourado suave atrás do botão, no mesmo
-    # formato retangular. Durante o pulso inicial ele acompanha a
-    # escala e ganha um pouco de força.
+    # Brilho persistente: halo dourado suave atrás do quadro, no
+    # mesmo formato quadrado. Durante o pulso inicial ele acompanha
+    # a escala e ganha um pouco de força.
     alpha = glow_alpha(now)
     if pulse_active(elapsed_ms):
         alpha = min(160, alpha + int(70 * (scale - 1.0) / 0.16))
@@ -206,7 +236,7 @@ def draw_credits_button(surface: pygame.Surface, assets,
     surface.blit(shadow, (draw_rect.x, draw_rect.y + 3))
 
     face = _button_face(assets, hovered, pressed)
-    if (w, h) != (BUTTON_W, BUTTON_H):
+    if (w, h) != (BUTTON_SIZE, BUTTON_SIZE):
         face = pygame.transform.smoothscale(face, (w, h))
     surface.blit(face, draw_rect.topleft)
     return rect

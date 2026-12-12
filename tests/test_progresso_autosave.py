@@ -268,11 +268,12 @@ def test_autosave_icon_shows_two_seconds_and_restarts():
     autosave.notify_autosave(now_ms=2500)
     assert autosave.autosave_visible(now_ms=4499)
     assert not autosave.autosave_visible(now_ms=4500)
-    # Desenho de verdade no canto inferior direito.
+    # Desenho de verdade no canto inferior direito (acima do quadro
+    # de Créditos: ícone de 40 em y de H-132 a H-92).
     autosave.notify_autosave(now_ms=5000)
-    before = surf.get_at((1280 - 34, 720 - 84))[:3]
+    before = surf.get_at((1280 - 34, 720 - 112))[:3]
     assert autosave.draw_autosave_icon(surf, now_ms=5000)
-    assert surf.get_at((1280 - 34, 720 - 84))[:3] != before
+    assert surf.get_at((1280 - 34, 720 - 112))[:3] != before
     autosave.reset_autosave()
 
 
@@ -281,5 +282,5 @@ def test_autosave_icon_shows_two_seconds_and_restarts():
 def test_version_1_6_2_everywhere():
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     with open(os.path.join(root, "VERSION"), encoding="utf-8") as f:
-        assert f.read().strip() == "1.6.4"
-    assert GAME_VERSION == "1.6.4"
+        assert f.read().strip() == "1.6.6"
+    assert GAME_VERSION == "1.6.6"

@@ -1,5 +1,13 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.6.6 (2026-12-12)
+
+### Botão de Créditos quadrado, com design próprio
+- O botão de Créditos virou um **quadro quadrado** (56×56) com design único e personalizado no canto inferior direito: placa de gradiente azul-marinho com faixa de brilho no topo, moldura dourada em camadas (borda grossa, filete interno e rebites nos cantos), sombra e o ícone "?" grande e centralizado com sombrinha — peça desenhada para o jogo, sem copiar o formato circular original nem o retangular dos botões do menu. O Desenhar Skin voltou para perto dele (mesma base, folga de 16 px) e o ícone de autosave subiu para não encostar no quadro; nenhum dos três se sobrepõe, nem no pico do pulso.
+- Comportamento preservado: pulso de coração só nos primeiros 5 segundos da sessão (escalando o quadro inteiro sem distorcer), brilho dourado sutil persistente atrás do quadro, hover com placa mais clara e moldura acesa, afundamento ao clicar, modal de Créditos intacto (conteúdo, ESC/clique fora/X, bloqueio dos botões de trás) e botão inerte com painel aberto. Legível nos 4 temas de interface.
+- Versão 1.6.4 → **1.6.6** (correção de design: PATCH +2, pela regra de versionamento).
+- Verificação: `pytest` **286 passed** (geometria do botão atualizada em `tests/test_credits.py`), boot headless de 6 s sem crash, screenshots do menu (repouso com brilho e autosave, pico do pulso), do modal e de tema alternativo conferidas.
+
 ## 1.6.4 (2026-12-12)
 
 ### Rastro e território herdam as cores da skin personalizada

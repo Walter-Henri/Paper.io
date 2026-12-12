@@ -39,10 +39,11 @@ def draw_autosave_icon(surface: pygame.Surface,
     """Desenha o disquete se estiver no prazo; devolve se desenhou."""
     if not autosave_visible(now_ms):
         return False
-    # Canto inferior direito, acima da dica de áudio/botão Desenhar Skin.
+    # Canto inferior direito, acima do quadro de Créditos (56 de
+    # lado, base em H-18) e do botão Desenhar Skin.
     size = 40
     x = surface.get_width() - size - 14
-    y = surface.get_height() - size - 64
+    y = surface.get_height() - size - 92
     pill = pygame.Surface((size, size), pygame.SRCALPHA)
     pygame.draw.rect(pill, (15, 20, 32, 190), (0, 0, size, size), border_radius=9)
     pygame.draw.rect(pill, (90, 120, 170, 200), (0, 0, size, size), 1, border_radius=9)

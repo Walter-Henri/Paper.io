@@ -69,11 +69,11 @@ class MainMenu:
             })
         self._selected  = 0
         self._editor    = None
-        # Desenhar Skin deslocado pra esquerda: o canto inferior
-        # direito é do botão de Créditos ("? CRÉDITOS", alinhado na
-        # mesma fileira), com o ícone de autosave logo acima dele —
-        # nenhum dos três se sobrepõe, nem no pico do pulso inicial.
-        self._draw_btn_rect = pygame.Rect(SCREEN_WIDTH - 386, SCREEN_HEIGHT - 56, 184, 38)
+        # Desenhar Skin à esquerda do quadro de Créditos (placa
+        # quadrada de 56 no canto, mesma base, folga de 16), com o
+        # ícone de autosave logo acima do quadro — nenhum dos três
+        # se sobrepõe, nem no pico do pulso inicial.
+        self._draw_btn_rect = pygame.Rect(SCREEN_WIDTH - 270, SCREEN_HEIGHT - 56, 184, 38)
         # Créditos: o MainMenu nasce uma vez por sessão (main.py), então
         # guardar o início aqui faz o pulso de coração rodar só na
         # abertura do jogo e nunca voltar ao retornar de uma partida.

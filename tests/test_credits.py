@@ -32,17 +32,17 @@ def test_credits_button_bottom_right_without_overlap():
     rect = menu._credits_btn_rect
     assert rect.right <= 1280 - 10 and rect.bottom <= 720 - 10
     assert rect.x > 1000 and rect.y > 600  # canto inferior direito
-    # retangular no padrão dos botões do menu, alinhado com o
-    # Desenhar Skin (mesma base) e com o rótulo cabendo com folga
-    assert rect.w > rect.h * 3
+    # quadro quadrado com design próprio, base alinhada com o
+    # Desenhar Skin e folga entre os dois
+    assert rect.w == rect.h == credits.BUTTON_SIZE
     assert rect.bottom == menu._draw_btn_rect.bottom
     assert rect.x >= menu._draw_btn_rect.right + 12
     # não sobrepõe Desenhar Skin nem os botões principais
     assert not rect.colliderect(menu._draw_btn_rect)
     for btn in menu._btn_rects:
         assert not rect.colliderect(btn)
-    # nem a faixa do ícone de autosave (acima do botão, mesma borda)
-    autosave = pygame.Rect(1280 - 40 - 14, 720 - 40 - 64, 40, 40)
+    # nem a faixa do ícone de autosave (acima do quadro, mesma borda)
+    autosave = pygame.Rect(1280 - 40 - 14, 720 - 40 - 92, 40, 40)
     assert not rect.colliderect(autosave)
 
 
@@ -132,4 +132,4 @@ def test_credits_content_and_dates():
                      "Gabriel Rocha Oliveira",
                      "Landson Ferrer de Albuquerque"):
         assert expected in names
-    assert GAME_VERSION == "1.6.4"
+    assert GAME_VERSION == "1.6.6"
