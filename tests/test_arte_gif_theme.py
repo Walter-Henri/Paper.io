@@ -1,8 +1,8 @@
 """Arte (GIF): registro do tema, renomeação do Atual, selo v1.4.5 e assets.
 
 O foco é a versão 1.4.5: a quarta opção de Configurações de Interface
-("Arte (GIF) - mapa do Brasil em papel, arte única"), o rótulo do tema
-"atual" que virou "Arte - mapa do Brasil em papel, arte única", o
+("Arte (GIF)"), o rótulo do tema
+"atual" que virou "Arte", o
 GIF animado (bg.menu_gif) caindo pro JPG estático quando falta e o selo de
 versão refeito nas duas imagens.
 """
@@ -19,8 +19,8 @@ from src.systems.assets import Assets
 from src.systems.sprite_manager import sprite_manager
 from src.ui.menus import MainMenu
 
-ATUAL_LABEL = "Arte - mapa do Brasil em papel, arte única"
-ARTE_GIF_LABEL = "Arte (GIF) - mapa do Brasil em papel, arte única"
+ATUAL_LABEL = "Arte"
+ARTE_GIF_LABEL = "Arte (GIF)"
 
 
 def test_arte_gif_registered():

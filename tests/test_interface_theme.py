@@ -26,7 +26,7 @@ def test_atual_enables_bg_sprites():
     tm = ThemeManager()
     tm.set_interface_theme("atual")
     assert tm.interface_theme == "atual" and tm.show_bg is True
-    assert tm.label() == "Arte - mapa do Brasil em papel, arte única"
+    assert tm.label() == "Arte"
     assert tm.toggle_bg() is False  # e volta direto pro padrao
     assert tm.interface_theme == "padrao"
 

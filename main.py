@@ -23,7 +23,7 @@ from src.config.game_config  import (
 from src.systems.assets         import Assets
 from src.systems.audio          import AudioManager
 from src.systems.sprite_manager import sprite_manager
-from src.systems.theme_manager  import theme_manager
+from src.systems.theme_manager  import theme_manager, normalize_interface_theme
 from src.core.game              import GameSession
 from src.ui.hud                 import HUD
 from src.ui.menus               import MainMenu, SkinSelect, GameOverScreen
@@ -42,22 +42,86 @@ MAX_DT    = TARGET_DT * 5   # teto do acúmulo: ~5 frames de lag, passou disso d
 
 
 # save: ler e gravar
+def _coerce_float(value, default: float) -> float:
+    if isinstance(value, bool):
+        return default
+    try:
+        out = float(value)
+    except (TypeError, ValueError):
+        return default
+    return out if math.isfinite(out) else default
+
+
+def _coerce_int(value, default: int) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        return int(float(value)) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _validate_save(raw) -> dict:
+    """Save com tipo errado não derruba mais o boot: coage/clampa cada
+    campo conhecido e preserva o resto (chave antiga "theme" inclusa).
+    Não inventa chave ausente — o fallback theme/interface_theme do
+    boot depende de saber o que realmente estava salvo."""
+    if not isinstance(raw, dict):
+        return {}
+    data = dict(raw)
+    if "high_score" in data:
+        data["high_score"] = min(100.0, max(0.0, _coerce_float(data["high_score"], 0.0)))
+    if "skin_id" in data:
+        skin_id = _coerce_int(data["skin_id"], 0)
+        # 99 = personalizada; fora de 0-9/99 volta pra primeira cor.
+        data["skin_id"] = skin_id if (0 <= skin_id < len(SKINS) or skin_id == 99) else 0
+    if "level" in data:
+        data["level"] = min(27, max(1, _coerce_int(data["level"], 1)))
+    for key in ("interface_theme", "theme"):
+        if key in data:
+            data[key] = normalize_interface_theme(data[key])
+    if "music_volume" in data:
+        data["music_volume"] = min(1.0, max(0.0, _coerce_float(data["music_volume"], 0.15)))
+    if "volume" in data:
+        data["volume"] = min(1.0, max(0.0, _coerce_float(data["volume"], 0.55)))
+    if "muted" in data:
+        v = data["muted"]
+        data["muted"] = v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "sim")
+    return data
+
+
 def _load_save() -> dict:
     try:
         if os.path.isfile(SAVE_FILE):
             with open(SAVE_FILE, encoding="utf-8") as f:
-                return json.load(f)
-    except (OSError, json.JSONDecodeError) as exc:
+                return _validate_save(json.load(f))
+    except (OSError, ValueError) as exc:
         logger.warning("Falha ao ler save %s: %s", SAVE_FILE, exc)
     return {}
 
 
 def _write_save(data: dict) -> None:
+    """Escrita atômica: grava em temporário no mesmo diretório e troca
+    com os.replace — crash no meio não deixa save truncado pra trás."""
+    tmp_path = None
     try:
-        with open(SAVE_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-    except OSError as exc:
+        directory = os.path.dirname(os.path.abspath(SAVE_FILE))
+        os.makedirs(directory, exist_ok=True)
+        tmp_path = os.path.join(directory, f".{os.path.basename(SAVE_FILE)}.tmp")
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(_validate_save(data), f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, SAVE_FILE)
+        tmp_path = None
+    except (OSError, TypeError, ValueError) as exc:
         logger.warning("Falha ao gravar save %s: %s", SAVE_FILE, exc)
+    finally:
+        if tmp_path is not None:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
 
 
 # desligar sem deixar sujeira pra trás
@@ -103,6 +167,13 @@ def main() -> None:
     # sistemas que todo mundo compartilha
     assets = Assets()
     audio  = AudioManager()
+    save_data = _load_save()
+    # Volume/mute persistem: aplica antes da primeira trilha.
+    audio.apply_settings(
+        save_data.get("music_volume", audio.music_volume),
+        save_data.get("volume", audio.volume),
+        bool(save_data.get("muted", False)),
+    )
     audio.play_track("music_menu.ogg")
 
     # já carrega os sprites mais usados pra não dar hitch no meio do jogo
@@ -166,19 +237,31 @@ def main() -> None:
         y = SCREEN_HEIGHT - _audio_hint_surf.get_height() - 12
         target.blit(_audio_hint_surf, (x, y))
 
-    save_data  = _load_save()
     # tema de abertura: sem preferência salva (ou com valor inválido) vai de "padrao".
     # a chave atual é "interface_theme"; a antiga "theme" só entra como fallback.
     theme_manager.set_interface_theme(
         save_data.get("interface_theme") or save_data.get("theme") or "padrao")
     save_data["interface_theme"] = theme_manager.interface_theme
     high_score = float(save_data.get("high_score", 0))
+    main_menu.high_score = high_score
     # campanha solo sempre arranca no nível 1 (Distrito Federal); o save só
     # guarda o progresso como registro, não manda onde a partida começa.
     level      = 1
     skin_idx   = int(save_data.get("skin_id", 0))
-    skin_select.selected = skin_idx if 0 <= skin_idx < len(SKINS) else 0
+    # 99 = personalizada (último card); persiste entre sessões.
+    skin_select.selected = len(SKINS) if skin_idx == 99 else skin_idx
     skin_select.level    = 1
+
+    def _save_dict() -> dict:
+        return {
+            "high_score": high_score,
+            "skin_id": 99 if skin_select.selected >= len(SKINS) else skin_select.selected,
+            "level": level,
+            "interface_theme": theme_manager.interface_theme,
+            "music_volume": audio.music_volume,
+            "volume": audio.volume,
+            "muted": not audio.enabled,
+        }
 
     # onde a máquina de telas está agora
     state:   str                = STATE_MENU
@@ -241,37 +324,32 @@ def main() -> None:
             # fila de eventos
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
-                    _write_save({
-                        "high_score": high_score,
-                        "skin_id":    skin_select.selected,
-                        "level":      level,
-                        "interface_theme": theme_manager.interface_theme,
-                    })
+                    _write_save(_save_dict())
                     _quit(session)
 
-                # atalhos globais: mute, fullscreen e Alt+F4
+                # atalhos globais: mute, fullscreen e Alt+F4. Digitando no
+                # lobby (nickname/IP), M/-/+ são texto, não atalho.
                 if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_m:
+                    _typing = state == STATE_LAN_LOBBY and lan_lobby.is_typing()
+                    if not _typing and event.key == pygame.K_m:
                         audio.toggle()
                         _audio_flash_timer = 1.5
-                    elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
+                        _write_save(_save_dict())
+                    elif not _typing and event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
                         audio.set_music_volume(audio.music_volume - 0.05)
                         _audio_flash_timer = 1.5
-                    elif event.key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS):
+                        _write_save(_save_dict())
+                    elif not _typing and event.key in (pygame.K_EQUALS, pygame.K_PLUS, pygame.K_KP_PLUS):
                         audio.set_music_volume(audio.music_volume + 0.05)
                         _audio_flash_timer = 1.5
+                        _write_save(_save_dict())
                     if event.key == pygame.K_F11 or (
                             event.key == pygame.K_RETURN
                             and (pygame.key.get_mods() & pygame.KMOD_ALT)):
                         screen = _toggle_fullscreen()
                     if event.key == pygame.K_F4 and (
                             pygame.key.get_mods() & pygame.KMOD_ALT):
-                        _write_save({
-                            "high_score": high_score,
-                            "skin_id":    skin_select.selected,
-                            "level":      level,
-                            "interface_theme": theme_manager.interface_theme,
-                        })
+                        _write_save(_save_dict())
                         _quit(session)
 
                 # menu principal
@@ -293,14 +371,9 @@ def main() -> None:
                         screen = _toggle_fullscreen()
                     elif action == "save_theme":
                         save_data["interface_theme"] = theme_manager.interface_theme
-                        _write_save(save_data)
+                        _write_save(_save_dict())
                     elif action == "quit":
-                        _write_save({
-                            "high_score": high_score,
-                            "skin_id":    skin_select.selected,
-                            "level":      level,
-                            "interface_theme": theme_manager.interface_theme,
-                        })
+                        _write_save(_save_dict())
                         _quit(session)
 
                 # lobby do multiplayer LAN
@@ -313,6 +386,7 @@ def main() -> None:
                         if session is not None:
                             session.cleanup()
                         lvl = lan_lobby.level_idx + 1
+                        level = lvl  # game over/save/título usam o nível da sala
                         session = _safe_session(
                             SKINS[lan_lobby.skin_idx % len(SKINS)], lvl,
                             lan_server=lan_lobby.server,
@@ -420,12 +494,7 @@ def main() -> None:
             # não resetam a escolha: theme_manager é singleton).
             if save_data.get("interface_theme") != theme_manager.interface_theme:
                 save_data["interface_theme"] = theme_manager.interface_theme
-                _write_save({
-                    "high_score": high_score,
-                    "skin_id":    skin_select.selected,
-                    "level":      level,
-                    "interface_theme": theme_manager.interface_theme,
-                })
+                _write_save(_save_dict())
 
             # simulação em passo fixo de 1/60s
             while _sim_acc >= TARGET_DT:
@@ -444,6 +513,7 @@ def main() -> None:
                         if session is not None:
                             session.cleanup()
                         lvl = lan_lobby.level_idx + 1
+                        level = lvl  # game over/save/título usam o nível da sala
                         session = _safe_session(
                             SKINS[lan_lobby.skin_idx % len(SKINS)], lvl,
                             lan_client=lan_lobby.client,
@@ -499,13 +569,16 @@ def main() -> None:
                                 logger.exception("Erro no update da partida: %s", exc)
                                 session.cleanup()
                                 session = None
+                                audio.play_track("music_menu.ogg")
                                 state = STATE_MENU
                                 break
 
                         if session.finished:
                             score = session.player.score_percent
-                            if score > high_score:
+                            new_record = score > high_score and score > 0
+                            if new_record:
                                 high_score = score
+                                main_menu.high_score = high_score
                             if session.won:
                                 audio.play("victory")
                             else:
@@ -534,13 +607,10 @@ def main() -> None:
                                 placement=placement,
                                 end_reason=session.end_reason,
                                 is_lan=session.is_lan,
+                                high_score=high_score,
+                                new_record=new_record,
                             )
-                            _write_save({
-                                "high_score": high_score,
-                                "skin_id":    skin_select.selected,
-                                "level":      level,
-                                "interface_theme": theme_manager.interface_theme,
-                            })
+                            _write_save(_save_dict())
                             session.cleanup(keep_lan=session.is_lan)
                             session = None
                             state = STATE_GAMEOVER
@@ -567,6 +637,7 @@ def main() -> None:
                     logger.exception("Erro no draw da partida: %s", exc)
                     session.cleanup()
                     session = None
+                    audio.play_track("music_menu.ogg")
                     state = STATE_MENU
                 if countdown > 0.0:
                     n = min(3, max(1, math.ceil(countdown)))
@@ -580,7 +651,14 @@ def main() -> None:
 
             if _audio_flash_timer > 0.0:
                 _audio_flash_timer = max(0.0, _audio_flash_timer - frame_dt)
-            if state != STATE_SELECT:
+            _editor_open = (
+                (state == STATE_MENU and main_menu._editor is not None)
+                or (state == STATE_GAMEOVER and gameover_scr._editor is not None))
+            if state not in (STATE_SELECT,) and not _editor_open and (
+                    state not in (STATE_MENU, STATE_GAMEOVER)
+                    or _audio_flash_timer > 0.0):
+                # Menu/game over têm Desenhar Skin no canto do hint:
+                # ali ele só aparece no flash de mute/volume.
                 _draw_audio_hint(screen)
 
             # flip: manda o frame pronto pro display

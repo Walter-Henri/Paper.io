@@ -61,6 +61,9 @@ class CustomSkinEditor:
         self._palette_rects: list[tuple[pygame.Rect, tuple[int, int, int]]] = []
         self._btn_rects: dict[str, pygame.Rect] = {}
         self._warning_until_ms = 0
+        self._undo_stack: list[pygame.Surface] = []
+        self._last_cell: Optional[tuple[int, int]] = None
+        self._stroke_erase = False
 
     def show_warning(self) -> None:
         # Aqui só anota o prazo; quem desenha fica de olho no relógio a cada frame.
@@ -84,14 +87,54 @@ class CustomSkinEditor:
         pygame.draw.rect(self.surface, (11, 31, 68, 255), (5, 5, 2, 3))
         pygame.draw.rect(self.surface, (11, 31, 68, 255), (9, 5, 2, 3))
 
-    def _paint_at(self, pos: tuple[int, int], erase: bool = False) -> None:
-        if not self._grid_rect.collidepoint(pos):
-            return
+    def _cell_at(self, pos: tuple[int, int]) -> Optional[tuple[int, int]]:
         gx = (pos[0] - self._grid_rect.x) // self.cell_px
         gy = (pos[1] - self._grid_rect.y) // self.cell_px
         if 0 <= gx < self.grid_size and 0 <= gy < self.grid_size:
-            col = (0, 0, 0, 0) if (erase or self.eraser) else (*self.selected_color, 255)
-            self.surface.set_at((gx, gy), col)
+            return (int(gx), int(gy))
+        return None
+
+    def _paint_cell(self, cell: tuple[int, int], erase: bool = False) -> None:
+        col = (0, 0, 0, 0) if (erase or self.eraser) else (*self.selected_color, 255)
+        self.surface.set_at(cell, col)
+
+    def _paint_at(self, pos: tuple[int, int], erase: bool = False) -> None:
+        cell = self._cell_at(pos)
+        if cell is not None:
+            self._paint_cell(cell, erase)
+
+    def _paint_line(self, pos: tuple[int, int], erase: bool = False) -> None:
+        """Arrastar rápido gerava buracos: o MOUSEMOTION pula células.
+        Interpola do último ponto pintado até o atual (passos de 1 célula)."""
+        cell = self._cell_at(pos)
+        if cell is None:
+            # Fora da grade: clampa pra borda, senão a linha some ao sair
+            # e reentrar do outro lado.
+            gx = min(self.grid_size - 1, max(0, (pos[0] - self._grid_rect.x) // self.cell_px))
+            gy = min(self.grid_size - 1, max(0, (pos[1] - self._grid_rect.y) // self.cell_px))
+            cell = (int(gx), int(gy))
+        if self._last_cell is None:
+            self._paint_cell(cell, erase)
+        else:
+            x0, y0 = self._last_cell
+            steps = max(abs(cell[0] - x0), abs(cell[1] - y0), 1)
+            for i in range(steps + 1):
+                self._paint_cell(
+                    (round(x0 + (cell[0] - x0) * i / steps),
+                     round(y0 + (cell[1] - y0) * i / steps)), erase)
+        self._last_cell = cell
+
+    def _push_undo(self) -> None:
+        self._undo_stack.append(self.surface.copy())
+        if len(self._undo_stack) > 30:
+            self._undo_stack.pop(0)
+
+    def undo(self) -> bool:
+        if not self._undo_stack:
+            return False
+        self.surface = self._undo_stack.pop()
+        self._last_cell = None
+        return True
 
     def save(self) -> None:
         CUSTOM_SKIN_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -99,8 +142,14 @@ class CustomSkinEditor:
         sprite_manager.load_config()
 
     def handle_event(self, event: pygame.event.Event) -> Optional[str]:
-        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-            return "close"
+        if event.type == pygame.KEYDOWN:
+            mods = getattr(event, "mod", 0) or pygame.key.get_mods()
+            if event.key == pygame.K_z and (mods & pygame.KMOD_CTRL):
+                if self.undo() and self.audio:
+                    self.audio.play("tap")
+                return None
+            if event.key == pygame.K_ESCAPE:
+                return "close"
         if event.type == pygame.MOUSEBUTTONDOWN:
             if event.button == 1:
                 for rect, col in self._palette_rects:
@@ -117,6 +166,7 @@ class CustomSkinEditor:
                             if self.audio:
                                 self.audio.play("tap")
                         elif action == "clear":
+                            self._push_undo()
                             self.surface.fill((0, 0, 0, 0))
                             if self.audio:
                                 self.audio.play("click2")
@@ -130,15 +180,25 @@ class CustomSkinEditor:
                                 self.audio.play("click2")
                             return "close"
                         return None
-                self._paint_at(event.pos, erase=False)
+                if self._cell_at(event.pos) is not None:
+                    self._push_undo()
+                    self._stroke_erase = False
+                    self._last_cell = None
+                    self._paint_line(event.pos, erase=False)
             elif event.button == 3:
-                self._paint_at(event.pos, erase=True)
+                if self._cell_at(event.pos) is not None:
+                    self._push_undo()
+                    self._stroke_erase = True
+                    self._last_cell = None
+                    self._paint_line(event.pos, erase=True)
+        elif event.type == pygame.MOUSEBUTTONUP and event.button in (1, 3):
+            self._last_cell = None
         elif event.type == pygame.MOUSEMOTION:
-            buttons = pygame.mouse.get_pressed()
-            if buttons[0]:
-                self._paint_at(event.pos, erase=False)
-            elif buttons[2]:
-                self._paint_at(event.pos, erase=True)
+            buttons = getattr(event, "buttons", None) or pygame.mouse.get_pressed()
+            if buttons[0] and self._last_cell is not None:
+                self._paint_line(event.pos, erase=self._stroke_erase)
+            elif buttons[2] and self._last_cell is not None:
+                self._paint_line(event.pos, erase=True)
         return None
 
     def draw(self, surface: pygame.Surface) -> None:

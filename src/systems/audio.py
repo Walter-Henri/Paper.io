@@ -53,6 +53,7 @@ class AudioManager:
         self.volume  = 0.55
         self.music_volume = 0.15
         self.music_loaded = False
+        self.current_track: Optional[str] = None
         self.sounds: Dict[str, pygame.mixer.Sound] = {}
         try:
             if not pygame.mixer.get_init():
@@ -175,11 +176,12 @@ class AudioManager:
         return self.enabled
 
     def play_track(self, filename: str, loops: int = -1) -> None:
-        if getattr(self, "current_track", None) == filename and self.music_loaded:
+        if self.current_track == filename and self.music_loaded:
             return
         path = os.path.join(_AUDIO_DIR, filename)
         if not os.path.isfile(path):
             logger.warning("AudioManager: trilha não encontrada: %s", path)
+            self._fallback_menu_track(filename, loops)
             return
         try:
             pygame.mixer.music.load(path)
@@ -191,11 +193,40 @@ class AudioManager:
                 pygame.mixer.music.pause()
         except (pygame.error, OSError) as exc:
             logger.warning("AudioManager: erro ao trocar trilha %s — %s", filename, exc)
+            # Load que falhou pode ter derrubado a trilha anterior: sem
+            # fallback o jogo seguia mudo (ou com current_track mentindo).
+            self.music_loaded = False
+            self.current_track = None
+            self._fallback_menu_track(filename, loops)
+
+    def _fallback_menu_track(self, failed: str, loops: int = -1) -> None:
+        """Erro trocando de trilha: volta pra música do menu (se não era ela)."""
+        if failed != "music_menu.ogg":
+            self.play_track("music_menu.ogg", loops)
 
     def set_music_volume(self, v: float) -> None:
+        # O ajuste de volume vale pra música E pros SFX: o delta aplicado
+        # na música anda junto no volume dos efeitos (antes só a música
+        # mexia e o +/- parecia não fazer nada nos sons do jogo).
+        old = self.music_volume
         self.music_volume = max(0.0, min(1.0, v))
+        self.set_volume(self.volume + (self.music_volume - old))
         if self.music_loaded:
             try:
                 pygame.mixer.music.set_volume(self.music_volume)
             except pygame.error:
                 pass
+
+    def apply_settings(self, music_volume: float, volume: float,
+                       muted: bool) -> None:
+        """Aplica volume/mute vindos do save, sem o delta do set_music_volume."""
+        self.volume = max(0.0, min(1.0, volume))
+        for snd in self.sounds.values():
+            snd.set_volume(self.volume)
+        self.music_volume = max(0.0, min(1.0, music_volume))
+        if self.music_loaded:
+            try:
+                pygame.mixer.music.set_volume(self.music_volume)
+            except pygame.error:
+                pass
+        self.enabled = not muted

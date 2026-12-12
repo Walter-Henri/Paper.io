@@ -118,6 +118,7 @@ class GameSession:
         self._in_finish_broadcast: bool = False
         self._lan_last_fx: set = set()  # fx do jogador local que já foram vistos (pra contar coleta)
         level = max(1, min(int(level), len(STATE_ORDER)))
+        self.level = level  # badge/HUD leem daqui: sem clamp, nível fora da faixa vazava
         idx        = (level - 1) % len(STATE_ORDER)
         self.state_name = STATE_ORDER[idx]
 
@@ -1437,6 +1438,14 @@ class GameSession:
                     ent.x += (tx - ent.x) * interp
                     ent.y += (ty - ent.y) * interp
 
+        # Timer dos efeitos do jogador local anda no cliente: o
+        # pu_manager.update só roda no host/solo, então o HUD do cliente
+        # mostrava o tempo congelado no valor da coleta. Expirar aqui é
+        # só visual — quem manda no efeito continua sendo o host (fx).
+        if not frozen and not self._lan_host_paused:
+            for kind in [k for k, e in self.pu_manager.active.items()
+                         if not e.update(dt)]:
+                del self.pu_manager.active[kind]
         self.camera.follow(self.player.x, self.player.y, lerp=0.25)
         self.particles.update(dt)
         for n in self.notifications:

@@ -11,7 +11,7 @@ import pygame
 from src.config.game_config import SCREEN_WIDTH, MATCH_FORMATS, MATCH_FORMAT_KEYS, DEFAULT_MATCH_FORMAT, SKINS
 from src.core.brazil_maps import STATE_ORDER
 from src.network.lan import DEFAULT_LAN_PORT, LanClient, LanServer, sanitize_nickname, normalize_skin_idx
-from src.ui.ui_theme import draw_button, draw_panel, fit_text
+from src.ui.ui_theme import draw_button, draw_panel, draw_snow, fit_text
 
 
 class LanLobbyScreen:
@@ -50,6 +50,7 @@ class LanLobbyScreen:
         self._btn_connect = pygame.Rect(SCREEN_WIDTH // 2 - 150, 420, 300, 52)
         # Fileira de cores (SKINS): guarda (rect, skin_idx) e é refeita a cada draw.
         self._color_rects: list = []
+        self._pending_dt: float = 0.0
 
     def reset(self, skin_idx: int = 0, keep_lan: bool = False) -> None:
         # Revanche: com keep_lan=True, reaproveita servidor/cliente que já estão vivos — sem
@@ -68,6 +69,7 @@ class LanLobbyScreen:
         self.mode = "choice"
         self.error_msg = ""
         self.skin_idx = skin_idx
+        self._color_rects = []
 
     def reuse_for_rematch(self) -> bool:
         """Volta pro lobby na mesma sala. Devolve False se não tiver conexão viva."""
@@ -77,9 +79,23 @@ class LanLobbyScreen:
             self.reset(keep_lan=True); return True
         return False
 
+    def is_typing(self) -> bool:
+        # choice/join têm campo de texto focado: atalho global (M/-/+)
+        # não pode vazar pra digitação do nickname/IP.
+        return self.mode in ("choice", "join")
+
     def _cycle_format(self) -> None:
         keys = MATCH_FORMAT_KEYS
-        self.format_key = keys[(keys.index(self.format_key) + 1) % len(keys)]
+        humans = len(self.server.get_players_info()) if self.server is not None else 1
+        start = keys.index(self.format_key)
+        # Formato não encolhe abaixo do nº de humanos já na sala.
+        for step in range(1, len(keys) + 1):
+            cand = keys[(start + step) % len(keys)]
+            if int(MATCH_FORMATS[cand]["total"]) >= humans:
+                if cand == self.format_key:
+                    self.error_msg = "Formato não pode ser menor que os jogadores na sala."
+                self.format_key = cand
+                break
         self._sync_server_config()
 
     def _toggle_bots(self) -> None:
@@ -229,6 +245,7 @@ class LanLobbyScreen:
 
     def update(self, dt: float) -> str:
         """Atualiza o lobby; devolve 'start_client' quando o host der a largada."""
+        self._pending_dt += dt
         if self.mode == "client_wait" and self.client is not None:
             self.format_key = self.client.format_key
             self.bots_enabled = self.client.bots_enabled
@@ -242,6 +259,7 @@ class LanLobbyScreen:
                 self.error_msg = self.client.error_message or "Conexão perdida com o servidor."
                 self.client = None
                 self.mode = "join"
+                self._color_rects = []
         return ""
 
     def handle_event(self, event: pygame.event.Event) -> str:
@@ -251,21 +269,15 @@ class LanLobbyScreen:
                 if self.mode in ("host", "client_wait"):
                     self.cleanup()
                     self.mode = "choice"
+                    self._color_rects = []
                     return ""
                 if self.mode == "join":
                     self.mode = "choice"
                     self.error_msg = ""
+                    self._color_rects = []
                     return ""
                 self.cleanup()
                 return "back"
-
-            if self.mode == "choice":
-                if event.key == pygame.K_BACKSPACE:
-                    self.player_name = self.player_name[:-1]
-                    return ""
-                if event.unicode and event.unicode.isprintable() and len(self.player_name) < 16:
-                    self.player_name += event.unicode
-                return ""
 
             if self.mode == "choice":
                 if event.key == pygame.K_BACKSPACE:
@@ -338,6 +350,7 @@ class LanLobbyScreen:
                 self.cleanup()
                 self.mode = "choice"
                 self.error_msg = ""
+                self._color_rects = []
                 return ""
 
             if self.mode == "choice":
@@ -354,6 +367,7 @@ class LanLobbyScreen:
                         return ""
                     self.error_msg = ""
                     self.mode = "join"
+                    self._color_rects = []
                 else:
                     for rect, idx in self._color_rects:
                         if rect.collidepoint(pos):
@@ -401,10 +415,29 @@ class LanLobbyScreen:
                         return ""
         return ""
 
+    def _draw_player_list(self, surface: pygame.Surface, players: list,
+                            top_y: int) -> None:
+        # 8 jogadores nos dois lados, 2 colunas x 4 linhas, nome truncado
+        # pra caber na coluna (nickname de 16 + [Anfitrião] vazava).
+        f_tiny = self.assets.font("tiny")
+        for idx, p in enumerate(players[:8]):
+            role = " [Anfitrião]" if p.get("is_host") else ""
+            col, row = idx % 2, idx // 2
+            px = SCREEN_WIDTH // 2 - 180 + col * 200
+            py = top_y + row * 24
+            pcol = SKINS[normalize_skin_idx(p.get("skin_idx", 0))]["primary"]
+            pygame.draw.circle(surface, pcol, (px + 6, py + 7), 6)
+            pygame.draw.circle(surface, (20, 25, 40), (px + 6, py + 7), 6, 1)
+            ps = fit_text(f_tiny, f"{p.get('name', '?')}{role}",
+                          (235, 240, 250), 178)
+            surface.blit(ps, (px + 16, py))
+
     def draw(self, surface: pygame.Surface) -> None:
         surface.fill((18, 22, 34))
         panel = pygame.Rect(SCREEN_WIDTH // 2 - 260, 70, 520, 580)
         draw_panel(surface, panel, bg=(24, 28, 44, 240), border=(80, 120, 200), radius=16)
+        draw_snow(surface, self._pending_dt)
+        self._pending_dt = 0.0
 
         title = self.assets.font("medium").render("MULTIJOGADOR (LAN)", True, (110, 200, 255))
         surface.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 115)))
@@ -452,18 +485,7 @@ class LanLobbyScreen:
                         bg=(34, 68, 128), border=(110, 160, 230), hovered=self._btn_format.collidepoint(mouse))
             draw_button(surface, self._btn_bots, ("Com Bots  [B]" if self.bots_enabled else "Só PvP  [B]"), f_small,
                         bg=(34, 68, 128), border=(110, 160, 230), hovered=self._btn_bots.collidepoint(mouse))
-            for idx, p in enumerate(players[:8]):
-                role = " [Anfitrião]" if p.get("is_host") else ""
-                # 2 colunas x 4 linhas (antes era 1 coluna só: as 8 linhas invadiam os
-                # botões de formato) + bolinha pintada com a cor de cada jogador.
-                col, row = idx % 2, idx // 2
-                px = SCREEN_WIDTH // 2 - 180 + col * 200
-                py = 228 + row * 24
-                pcol = SKINS[normalize_skin_idx(p.get("skin_idx", 0))]["primary"]
-                pygame.draw.circle(surface, pcol, (px + 6, py + 7), 6)
-                pygame.draw.circle(surface, (20, 25, 40), (px + 6, py + 7), 6, 1)
-                ps = f_tiny.render(f"{p['name']}{role}", True, (235, 240, 250))
-                surface.blit(ps, (px + 16, py))
+            self._draw_player_list(surface, players, 228)
             self._draw_color_row(surface, 334)
 
             state_name = STATE_ORDER[self.level_idx]
@@ -516,15 +538,9 @@ class LanLobbyScreen:
             wait_lbl = f_small.render("Conectado! Aguardando anfitrião...", True, (120, 255, 160))
             surface.blit(wait_lbl, wait_lbl.get_rect(center=(SCREEN_WIDTH // 2, 165)))
             players = self.client.lobby_players
-            for idx, p in enumerate(players[:6]):
-                role = " [Anfitrião]" if p.get("is_host") else ""
-                px = SCREEN_WIDTH // 2 - 180
-                py = 215 + idx * 24
-                pcol = SKINS[normalize_skin_idx(p.get("skin_idx", 0))]["primary"]
-                pygame.draw.circle(surface, pcol, (px + 6, py + 7), 6)
-                pygame.draw.circle(surface, (20, 25, 40), (px + 6, py + 7), 6, 1)
-                ps = f_tiny.render(f"{p['name']}{role}", True, (235, 240, 250))
-                surface.blit(ps, (px + 16, py))
+            hdr = f_tiny.render(f"Jogadores Conectados ({len(players)}/8):", True, (210, 220, 240))
+            surface.blit(hdr, (SCREEN_WIDTH // 2 - 190, 192))
+            self._draw_player_list(surface, players, 215)
             self._draw_color_row(surface, 358)
             st_name = STATE_ORDER[self.client.level_idx % len(STATE_ORDER)]
             surface.blit(f_small.render(f"Mapa: {st_name}", True, (255, 230, 120)), (SCREEN_WIDTH // 2 - 180, 420))
@@ -533,7 +549,9 @@ class LanLobbyScreen:
 
         if self.error_msg:
             err_s = fit_text(f_tiny, self.error_msg, (255, 110, 110), 460)
-            surface.blit(err_s, err_s.get_rect(center=(SCREEN_WIDTH // 2, 540)))
+            # No host, 540 caía em cima do botão Iniciar (510-564).
+            err_y = 495 if self.mode == "host" else 540
+            surface.blit(err_s, err_s.get_rect(center=(SCREEN_WIDTH // 2, err_y)))
 
         draw_button(
             surface, self._btn_back, "Voltar", f_small,

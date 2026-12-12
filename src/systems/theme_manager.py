@@ -24,8 +24,8 @@ THEME_DEFAULT = "padrao"
 THEME_CHRISTMAS = "natalino"
 INTERFACE_THEMES: Dict[str, str] = {
     "padrao": "Tema Padrão",
-    "atual": "Arte - mapa do Brasil em papel, arte única",
-    "arte_gif": "Arte (GIF) - mapa do Brasil em papel, arte única",
+    "atual": "Arte",
+    "arte_gif": "Arte (GIF)",
     "natalino": "Tema Natalino",
 }
 # Save antigo: na época, "theme" guardava "padrao".

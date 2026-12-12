@@ -15,6 +15,7 @@ def draw_snow(surface: pygame.Surface, dt: float = 0.016) -> None:
     """Joga os floquinhos de neve na tela quando o Tema Natalino está ligado."""
     if not theme_manager.is_christmas():
         return
+    dt = min(max(dt, 0.0), 0.1)  # dt real, mas sem teleporte após engasgo
     sw, sh = surface.get_size()
     if not _SNOWFLAKES:
         for _ in range(45):

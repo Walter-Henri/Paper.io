@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 import math
+import time
+import weakref
 from typing import Dict, Optional, Tuple
 import pygame
 
@@ -78,38 +80,60 @@ class HUD:
 
         # Botão de pausa (ícone ⏸) à esquerda do "Vivos", mais o pop-up de pausa
         self.pause_btn_rect = pygame.Rect(SCREEN_WIDTH // 2 - 84, 7, 30, 30)
-        pw, ph = 360, 270
+        # Mesma geometria do _draw_pause_popup: clicar antes do 1º draw
+        # pausado não pode acertar rect invisível de outro tamanho.
+        pw, ph = 400, 300
         px = (SCREEN_WIDTH - pw) // 2
         py = (SCREEN_HEIGHT - ph) // 2
         self._pause_card_rect = pygame.Rect(px, py, pw, ph)
         self._pause_btn_rects = {
-            "resume": pygame.Rect(px + 30, py + 76, pw - 60, 46),
-            "menu":   pygame.Rect(px + 30, py + 136, pw - 60, 46),
-            "quit":   pygame.Rect(px + 30, py + 196, pw - 60, 46),
+            "resume": pygame.Rect(px + 28, py + 86, pw - 56, 46),
+            "menu":   pygame.Rect(px + 28, py + 146, pw - 56, 46),
+            "quit":   pygame.Rect(px + 28, py + 206, pw - 56, 46),
         }
         self._mm_session_id: int = -1
         self._mm_version: int = -1
         self._mm_outline_pts: list = []
+        self._session_ref = None
+        self._snow_last_ts: Optional[float] = None
 
         self._notif_cache: Dict[Tuple[str, tuple], Tuple[pygame.Surface, pygame.Surface]] = {}
 
     # É por aqui que a HUD é desenhada
+    def _reset_caches(self) -> None:
+        self._badge_key = self._badge_surf = None
+        self._topbar_key = self._topbar_surf = None
+        self._rank_key = self._rank_surf = None
+        self._collect_key = self._collect_surf = None
+        self._mm_session_id = -1
+        self._mm_version = -1
+        self._mm_outline_pts = []
+        self._notif_cache.clear()
+
     def draw(self, surface: pygame.Surface,
              session,          # a sessão do jogo (GameSession)
              paused: bool = False) -> None:
+        # Sessão nova, caches zerados: ids de entidade reiniciam a cada
+        # partida e o painel cacheado vazava nome/cor/placar da anterior.
+        if self._session_ref is None or self._session_ref() is not session:
+            self._session_ref = weakref.ref(session)
+            self._reset_caches()
         self._draw_top_bar(surface, session)
         self._draw_ranking(surface, session)
         self._draw_powerup_panel(surface, session)
         self._draw_collect_panel(surface, session)
         self._draw_state_badge(surface, session)
         self._draw_minimap(surface, session)
-        if session.player.outside and len(session.player.trail.points) > 15:
-            self._draw_danger(surface)
+        if session.player.outside:
+            self._draw_danger(surface, len(session.player.trail.points))
         if session.pu_manager.shield_active:
             self._draw_shield_indicator(surface, session)
         if session.notifications:
             self._draw_notifications(surface, session.notifications)
-        draw_snow(surface)
+        now = time.monotonic()
+        snow_dt = 0.016 if self._snow_last_ts is None else now - self._snow_last_ts
+        self._snow_last_ts = now
+        draw_snow(surface, snow_dt)
         if paused:
             self._draw_pause_popup(surface)
 
@@ -227,14 +251,27 @@ class HUD:
         surface.blit(self._topbar_surf, (0, 0))
 
     # Ranking do lado da tela
-    def _draw_ranking(self, surface: pygame.Surface, session) -> None:
+    def _ranking_rows(self, session) -> list:
+        """Até 9 linhas, jogador sempre visível (mesmo morto/abaixo do 9º,
+        na posição real dele)."""
         ranked = sorted(
-            [e for e in session.entities if e.alive],
+            [e for e in session.entities if e.alive or e is session.player],
             key=lambda e: e.score_percent, reverse=True,
-        )[:6]
+        )
+        rows = [(i + 1, e) for i, e in enumerate(ranked[:9])]
+        if session.player not in [e for _, e in rows] and session.player in ranked:
+            pos = ranked.index(session.player) + 1
+            rows = rows[:8] + [(pos, session.player)]
+        return rows
+
+    def _draw_ranking(self, surface: pygame.Surface, session) -> None:
+        rows = self._ranking_rows(session)
+        # Chave com nome/cor: sem isso, troca de nome/cor no LAN (e sessão
+        # nova com mesmos ids/placares) reaproveitava o painel velho.
         key = tuple(
-            (e.id, round(e.score_percent, 1), int(getattr(e, "lives", 0)), e is session.player)
-            for e in ranked
+            (pos, e.id, e.name, tuple(e.color), round(e.score_percent, 1),
+             int(getattr(e, "lives", 0)), e is session.player, e.alive)
+            for pos, e in rows
         )
         panel_w = 230
         px      = SCREEN_WIDTH - panel_w - 10
@@ -244,7 +281,7 @@ class HUD:
             self._rank_key = key
             row_h   = 20
             pad     = 10
-            panel_h = pad + (len(ranked) + 1) * row_h + pad
+            panel_h = pad + (len(rows) + 1) * row_h + pad
 
             panel = pygame.Surface((panel_w, panel_h), pygame.SRCALPHA)
             panel.fill((10, 12, 22, 210))
@@ -255,13 +292,13 @@ class HUD:
             panel.blit(hdr, (8, 4))
 
             pos_colors = [(255, 215, 0), (192, 192, 192), (205, 127, 50)]
-            for i, e in enumerate(ranked):
+            for i, (pos, e) in enumerate(rows):
                 ry     = pad + (i + 1) * row_h
-                pc     = pos_colors[i] if i < 3 else (140, 140, 140)
+                pc     = pos_colors[pos - 1] if pos <= 3 else (140, 140, 140)
                 is_you = (e is session.player)
 
-                panel.blit(font_xs.render(f"#{i + 1}", True, pc), (6, ry))
-                if i == 0 and sprite_manager.is_real("ui.star"):
+                panel.blit(font_xs.render(f"#{pos}", True, pc), (6, ry))
+                if pos == 1 and sprite_manager.is_real("ui.star"):
                     star = sprite_manager.get_scaled("ui.star", 12, 12)
                     panel.blit(star, (28, ry + 1))
                 else:
@@ -296,7 +333,8 @@ class HUD:
             return
         from src.systems.powerups import POWERUP_DEFS
         kinds = list(POWERUP_DEFS.keys())
-        key = (id(pu), pu.collect_version)
+        key = (id(pu), pu.collect_version,
+               tuple(int(counts.get(k, 0)) for k in kinds))
         panel_w = 168
         row_h = 18
         panel_h = 12 + len(kinds) * row_h + 8
@@ -395,6 +433,10 @@ class HUD:
             if not (mm_x <= mx <= mm_x + mm and mm_y <= my <= mm_y + mm):
                 continue
             if e is session.player:
+                # Anel pulsante pra achar o jogador no minimapa de relance.
+                pulse = 6 + int(2.5 * (0.5 + 0.5 * math.sin(
+                    pygame.time.get_ticks() / 280.0)))
+                pygame.draw.circle(surface, (255, 230, 100), (mx, my), pulse, 2)
                 pygame.draw.circle(surface, (255, 255, 255), (mx, my), 4)
                 pygame.draw.circle(surface, (200, 200, 255), (mx, my), 4, 1)
             else:
@@ -404,9 +446,22 @@ class HUD:
         surface.blit(self._minimap_lbl, (mm_x + 4, mm_y - 16))
 
     # Alertas e indicadores na tela
-    def _draw_danger(self, surface: pygame.Surface) -> None:
+    @staticmethod
+    def _danger_alpha(points: int, t: float = 0.0) -> int:
+        # Graduado desde 5 pontos de rastro: fraco no começo, forte e
+        # pulsante com a trilha longa (antes só aparecia depois de 15).
+        if points < 5:
+            return 0
+        frac = min(1.0, (points - 5) / 25.0)
+        base = 80 + 120 * frac
+        pulse = 55 * frac * (math.sin(t) * 0.5 + 0.5)
+        return int(min(255, base + pulse))
+
+    def _draw_danger(self, surface: pygame.Surface, points: int = 16) -> None:
         t     = pygame.time.get_ticks() / 300.0
-        alpha = int(180 + 75 * (math.sin(t) * 0.5 + 0.5))
+        alpha = self._danger_alpha(points, t)
+        if alpha <= 0:
+            return
         self._danger_surf.set_alpha(alpha)
         surface.blit(self._danger_surf, self._danger_surf.get_rect(center=(SCREEN_WIDTH // 2, 70)))
 
