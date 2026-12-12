@@ -269,6 +269,8 @@ O multiplayer funciona de dois jeitos: entre **2 computadores diferentes** na me
 
 > Limitação da mesma máquina: só a janela em foco recebe o teclado, então os dois jogadores não controlam ao mesmo tempo no mesmo teclado — na prática, esse modo serve para testar a partida, tirar capturas ou alternar o controle entre as janelas. Para jogar de verdade, cada um no seu computador. As duas instâncias abertas da mesma pasta também compartilham o arquivo de save (`territorio_save.json`).
 
+> **Se o cliente não conectar:** confira se os dois computadores estão na mesma rede Wi-Fi/LAN, se o IP digitado é o **Seu IP Local** mostrado no lobby do anfitrião e se o firewall do computador do anfitrião liberou a porta **50555**. Na mesma máquina, use `127.0.0.1`.
+
 ### Formatos
 
 | Formato | Slots | Jogadores simultâneos |
