@@ -71,8 +71,10 @@
 ## Como Executar
 
 ### Pré-requisitos
-- Python 3.9 ou superior
+- Python 3.9 ou superior (faixa compatível com as dependências: 3.9 a 3.13)
 - `pip` (gerenciador de pacotes do Python)
+
+> Sem Python instalado? Os scripts de inicialização (`iniciar.bat` / `iniciar.sh`) verificam e instalam um Python compatível automaticamente — veja [Execução rápida com os scripts de inicialização](#execução-rápida-com-os-scripts-de-inicialização).
 
 ### Instalação
 1. Clone este repositório:
@@ -94,6 +96,17 @@
    python main.py          # modo normal
    python main.py --debug  # ativa logging detalhado
 ```
+
+### Execução rápida com os scripts de inicialização
+Em vez dos passos manuais acima, basta rodar o script da sua plataforma na raiz do projeto — `iniciar.bat` no Windows ou `./iniciar.sh` no Linux/macOS. Os dois fazem tudo sozinhos: verificam se há um Python compatível (3.9 a 3.13), criam/reutilizam o ambiente virtual `.venv/`, instalam as dependências e iniciam o jogo.
+
+Se nenhum Python compatível for encontrado, o script instala um automaticamente (versão alvo: **Python 3.12**), sempre a partir de fontes oficiais:
+
+- **Windows (`iniciar.bat`):** instala via `winget` (`Python.Python.3.12`) ou, se o winget não estiver disponível, baixa o instalador oficial de [python.org](https://www.python.org/downloads/) e instala só para o seu usuário, sem precisar de administrador.
+- **Linux (`iniciar.sh`):** instala pelo gerenciador de pacotes do sistema (`apt`, `dnf` ou `pacman`) — a versão exata é a oferecida pela sua distribuição, dentro da faixa compatível. Como isso exige permissão de administrador, o script avisa antes que a **senha `sudo` será solicitada**. Se você tiver receio de informar a senha, inspecione o código-fonte deste repositório — em especial o próprio `iniciar.sh` — para verificar que não há nada prejudicial: ele só instala o Python e as dependências do jogo.
+- **macOS (`iniciar.sh`):** instala via Homebrew (`python@3.12`), sem pedir senha `sudo`.
+
+Se a instalação automática falhar, o script mostra uma mensagem de erro clara e encerra sem iniciar o jogo; nesse caso, instale um Python compatível manualmente e rode o script de novo.
 
 ### Testes
 ```bash
