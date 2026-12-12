@@ -33,6 +33,33 @@ def _draw_heart(surface: pygame.Surface, cx: int, cy: int, filled: bool) -> None
     )
 
 
+def _make_danger_surf(font: pygame.font.Font) -> pygame.Surface:
+    """Alerta de perigo com triângulozinho desenhado na mão.
+
+    A fonte Future não tem o glifo de aviso (⚠ vira caixinha),
+    então o símbolo vai no desenho, igual ao coração da barra.
+    """
+    color = (255, 100, 60)
+    txt = font.render("VULNERÁVEL — feche a trilha!", True, color)
+    tri_w, tri_h, gap = 18, 16, 7
+    surf = pygame.Surface(
+        (tri_w + gap + txt.get_width(), max(tri_h, txt.get_height())),
+        pygame.SRCALPHA,
+    )
+    cy = surf.get_height() // 2
+    top = cy - tri_h // 2
+    pygame.draw.polygon(
+        surf, color,
+        [(tri_w // 2, top), (1, top + tri_h - 1), (tri_w - 2, top + tri_h - 1)],
+        2,
+    )
+    # exclamaçãozinha dentro do triângulo
+    pygame.draw.rect(surf, color, (tri_w // 2 - 1, top + 6, 2, 5))
+    pygame.draw.circle(surf, color, (tri_w // 2, top + tri_h - 4), 1)
+    surf.blit(txt, (tri_w + gap, cy - txt.get_height() // 2))
+    return surf
+
+
 class HUD:
     def __init__(self, assets):
         self.assets = assets
@@ -54,9 +81,7 @@ class HUD:
         ptxt = self.assets.font("title_sm").render("PAUSADO  —  P para continuar", True, (255, 220, 50))
         self._pause_overlay.blit(ptxt, ptxt.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2)))
 
-        self._danger_surf = self.assets.font("small").render(
-            "⚠ VULNERÁVEL — feche a trilha!", True, (255, 100, 60)
-        )
+        self._danger_surf = _make_danger_surf(self.assets.font("small"))
         self._minimap_lbl = self.assets.font("tiny").render("MAPA", True, (160, 180, 210))
 
         # Cache do que muda: só invalida quando o valor muda de verdade

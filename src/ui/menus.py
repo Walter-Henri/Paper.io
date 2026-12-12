@@ -665,7 +665,17 @@ class SkinSelect:
             "Setas: personagem  ·  D / E: nível  ·  Enter: jogar  ·  ESC: voltar",
             True, (110, 115, 140),
         )
-        self._badge_surf = self.assets.font("tiny").render("✔ SELECIONADO", True, (100, 255, 120))
+        # check desenhado na mão: a fonte não tem o glifo ✔ (vira caixinha)
+        badge_txt = self.assets.font("tiny").render("SELECIONADO", True, (100, 255, 120))
+        self._badge_surf = pygame.Surface(
+            (14 + badge_txt.get_width(), badge_txt.get_height()), pygame.SRCALPHA
+        )
+        badge_cy = self._badge_surf.get_height() // 2
+        pygame.draw.lines(
+            self._badge_surf, (100, 255, 120), False,
+            [(1, badge_cy), (5, badge_cy + 4), (11, badge_cy - 5)], 2,
+        )
+        self._badge_surf.blit(badge_txt, (14, 0))
         self._card_shadow = pygame.Surface((144, 166), pygame.SRCALPHA)
         pygame.draw.rect(self._card_shadow, (0, 0, 0, 90), self._card_shadow.get_rect(), border_radius=14)
         self._glow_layers = [
