@@ -64,29 +64,45 @@ except Exception:
 
 ITEM_RADIUS = 14
 
+# Largura do slot do Retorno no HUD de efeitos: ícone + "RETORNO" +
+# "ESPAÇO" na mesma linha precisam de mais que os 96 px dos efeitos
+# temporários (antes os dois textos se sobrepunham).
+RETURN_HUD_SLOT_W = 188
+
 
 def draw_anchor(surface: pygame.Surface, cx: int, cy: int, r: int,
-                color: tuple = (40, 32, 8)) -> None:
-    """Âncora do Retorno desenhada com primitivas (sem sprite no pack)."""
-    lw = max(2, r // 5)
-    top = cy - int(r * 0.62)
-    bot = cy + int(r * 0.62)
-    pygame.draw.circle(surface, color, (cx, top), max(2, r // 4), lw)
+                color: tuple = (255, 200, 40)) -> None:
+    """Âncora do Retorno desenhada com primitivas (sem sprite no pack).
+
+    Traço grosso com juntas redondas e garras bem abertas: legível do
+    tamanho do ícone do HUD (r=8) até o item no mundo e o pop-up.
+    """
+    lw = max(2, round(r * 0.24))
+    top = cy - int(r * 0.66)
+    bot = cy + int(r * 0.58)
+    # argola do topo (anel com furo de verdade)
+    pygame.draw.circle(surface, color, (cx, top), max(3, round(r * 0.3)), lw)
+    # haste vertical com ponta arredondada embaixo
     pygame.draw.line(surface, color, (cx, top), (cx, bot), lw)
-    bar_y = cy - int(r * 0.28)
-    pygame.draw.line(surface, color,
-                     (cx - int(r * 0.45), bar_y), (cx + int(r * 0.45), bar_y), lw)
-    # garras da âncora: arco aberto pra cima com pontas
-    arc = pygame.Rect(cx - int(r * 0.72), cy - int(r * 0.1),
-                      int(r * 1.44), int(r * 0.95))
-    pygame.draw.arc(surface, color, arc, math.pi * 1.08, math.pi * 1.92, lw)
+    pygame.draw.circle(surface, color, (cx, bot), max(2, lw // 2))
+    # travessão com pontas redondas
+    bar_y = cy - int(r * 0.3)
+    bar_x = int(r * 0.52)
+    pygame.draw.line(surface, color, (cx - bar_x, bar_y), (cx + bar_x, bar_y), lw)
     for sgn in (-1, 1):
-        tip_x = cx + sgn * int(r * 0.72)
-        tip_y = cy + int(r * 0.28)
+        pygame.draw.circle(surface, color, (cx + sgn * bar_x, bar_y),
+                           max(2, lw // 2))
+    # garras: arco aberto pra cima com pontas triangulares
+    arc = pygame.Rect(cx - int(r * 0.78), cy - int(r * 0.12),
+                      int(r * 1.56), int(r * 1.0))
+    pygame.draw.arc(surface, color, arc, math.pi * 1.06, math.pi * 1.94, lw)
+    for sgn in (-1, 1):
+        tip_x = cx + sgn * int(r * 0.78)
+        tip_y = cy + int(r * 0.3)
         pygame.draw.polygon(surface, color, [
-            (tip_x, tip_y - int(r * 0.34)),
-            (tip_x - sgn * int(r * 0.3), tip_y + int(r * 0.08)),
-            (tip_x + sgn * int(r * 0.12), tip_y + int(r * 0.1)),
+            (tip_x, tip_y - int(r * 0.42)),
+            (tip_x - sgn * int(r * 0.36), tip_y + int(r * 0.1)),
+            (tip_x + sgn * int(r * 0.14), tip_y + int(r * 0.12)),
         ])
 
 
@@ -122,6 +138,56 @@ class PowerUpItem:
     def update(self, dt: float) -> None:
         self._pulse += dt * 3.5
 
+    def _draw_return_item(self, surface: pygame.Surface,
+                          sx: int, sy: int, r: int) -> None:
+        """Retorno no mundo: placa azul-marinho com moldura dourada e
+        âncora dourada — mesma família visual do pop-up e do botão de
+        Créditos, reconhecível como o item raro entre os orbes comuns."""
+        gold = self.color
+        # sombra no chão (separa do fundo e vende a flutuação)
+        shadow = pygame.Surface((r * 2 + 8, 10), pygame.SRCALPHA)
+        pygame.draw.ellipse(shadow, (0, 0, 0, 90), shadow.get_rect())
+        surface.blit(shadow, (sx - r - 4, sy + r - 2))
+        # disco com gradiente vertical (claro em cima, fundo embaixo)
+        disc = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+        c = r + 1
+        top_c = (38, 74, 138)
+        bot_c = (10, 22, 52)
+        for yy in range(r * 2 + 2):
+            t = yy / max(1, r * 2 + 1)
+            col = tuple(int(top_c[i] + (bot_c[i] - top_c[i]) * t)
+                        for i in range(3))
+            half = math.sqrt(max(0.0, r * r - (yy - c) ** 2))
+            if half >= 1:
+                pygame.draw.line(disc, col, (c - half, yy), (c + half, yy))
+        # faixa de brilho no topo, recortada pelo disco
+        gloss = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+        pygame.draw.ellipse(gloss, (255, 255, 255, 52),
+                            (c - int(r * 0.72), c - int(r * 0.94),
+                             int(r * 1.44), int(r * 0.78)))
+        gloss.blit(disc, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+        disc.blit(gloss, (0, 0))
+        surface.blit(disc, (sx - c, sy - c))
+        # moldura dourada em camadas: anel grosso + filete interno
+        pygame.draw.circle(surface, (120, 84, 10), (sx, sy), r + 2, 3)
+        pygame.draw.circle(surface, gold, (sx, sy), r + 1, 2)
+        pygame.draw.circle(surface, (255, 226, 130), (sx, sy),
+                           max(4, r - 3), 1)
+        # âncora dourada com sombrinha, igual ao acabamento dos ícones
+        draw_anchor(surface, sx + 1, sy + 2, int(r * 0.92),
+                    color=(6, 12, 30))
+        draw_anchor(surface, sx, sy + 1, int(r * 0.92), color=gold)
+        # faíscas orbitando devagar: sinal de item raro
+        for i in range(3):
+            ang = self._pulse * 0.55 + i * math.tau / 3.0
+            px = sx + int(math.cos(ang) * (r + 7))
+            py = sy + int(math.sin(ang) * (r + 7) * 0.82)
+            s = 3 if i else 4
+            pygame.draw.line(surface, (255, 236, 170),
+                             (px - s, py), (px + s, py), 2)
+            pygame.draw.line(surface, (255, 236, 170),
+                             (px, py - s), (px, py + s), 2)
+
     def draw(self, surface: pygame.Surface,
              ox: float, oy: float) -> None:
         sx = int(self.x - ox)
@@ -132,6 +198,16 @@ class PowerUpItem:
         bob = int(math.sin(self._pulse * 1.1) * 2.5)
         r  = max(10, int(self.radius * t))
         sy_b = sy + bob
+
+        if self.kind == PU_RETURN:
+            # flutua um pouco mais e pulsa o halo: item raro se anuncia
+            r = max(13, int(self.radius * 1.12 * t))
+            sy_b = sy + int(math.sin(self._pulse * 1.1) * 3.5)
+            halo = self._get_halo(self.color, r + 3)
+            hw, hh = halo.get_size()
+            surface.blit(halo, (sx - hw // 2, sy_b - hh // 2))
+            self._draw_return_item(surface, sx, sy_b, r)
+            return
 
         # Se tiver sprite SVG de verdade, usa ele; senão desenha na mão (procedural)
         if sprite_manager.is_real(self._sprite_key):
@@ -149,8 +225,6 @@ class PowerUpItem:
             pygame.draw.circle(surface, self.color,   (sx, sy_b), r)
             hi = tuple(min(255, c + 90) for c in self.color)
             pygame.draw.circle(surface, hi, (sx - r // 3, sy_b - r // 3), max(2, r // 3))
-            if self.kind == PU_RETURN:
-                draw_anchor(surface, sx, sy_b, r)
 
     def emit_particles(self) -> List[dict]:
         pts = []
@@ -632,18 +706,19 @@ class PowerUpManager:
         if not slots:
             return
 
-        bar_w = 96
+        # Slot do Retorno é mais largo: ícone + "RETORNO" + "ESPAÇO"
+        # na mesma linha não cabiam nos 96 px dos efeitos temporários
+        # e os dois textos se sobrepunham (texto embaralhado no HUD).
         bar_h = 7
-        gap   = 104
-        x0    = 186
+        x = 186
         y_base = screen_h - 32
 
         if self._hud_panel_bg is None:
-            self._hud_panel_bg = pygame.Surface((bar_w + 6, 48), pygame.SRCALPHA)
-            self._hud_panel_bg.fill((15, 15, 25, 195))
+            self._hud_panel_bg = {}
+        panel_bgs = self._hud_panel_bg
 
-        for i, (kind, eff) in enumerate(slots):
-            x = x0 + i * gap
+        for kind, eff in slots:
+            bar_w = RETURN_HUD_SLOT_W if kind == PU_RETURN else 96
             if kind == "EDGE":
                 color = (255, 220, 0)
                 label = "BORDA"
@@ -664,12 +739,23 @@ class PowerUpManager:
                 secs  = f"{eff.seconds_left:.1f}s"
                 icon_key = d["sprite"]
 
-            surface.blit(self._hud_panel_bg, (x - 3, y_base - 24))
+            bg = panel_bgs.get(bar_w)
+            if bg is None:
+                bg = pygame.Surface((bar_w + 6, 48), pygame.SRCALPHA)
+                bg.fill((15, 15, 25, 195))
+                panel_bgs[bar_w] = bg
+            surface.blit(bg, (x - 3, y_base - 24))
 
             lbl_x = x
             if kind == PU_RETURN:
-                draw_anchor(surface, x + 7, y_base - 12, 8, color=color)
-                lbl_x = x + 17
+                # mini-placa azul-marinho com a âncora dourada, igual
+                # ao item no mundo e ao pop-up
+                pygame.draw.circle(surface, (14, 32, 68),
+                                   (x + 8, y_base - 12), 9)
+                pygame.draw.circle(surface, color,
+                                   (x + 8, y_base - 12), 9, 1)
+                draw_anchor(surface, x + 8, y_base - 11, 7, color=color)
+                lbl_x = x + 21
             elif icon_key and sprite_manager.is_real(icon_key):
                 icon = sprite_manager.get_scaled(icon_key, 14, 14)
                 surface.blit(icon, (x, y_base - 20))
@@ -697,3 +783,4 @@ class PowerUpManager:
                     self._hud_secs_cache[secs] = ts
                 secs_y = y_base - 20 if kind == PU_RETURN else y_base - 4
                 surface.blit(ts, (x + bar_w - ts.get_width(), secs_y))
+            x += bar_w + 8

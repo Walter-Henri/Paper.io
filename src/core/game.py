@@ -130,6 +130,9 @@ class GameSession:
         self._lan_grid_full_sent: bool = False
         self._lan_meta_sent: set = set()
         self._lan_last_notifs: Optional[tuple] = None
+        # Teletransportes do Retorno aguardando o próximo snapshot:
+        # o cliente reproduz o efeito (saída/feixe/chegada) ao receber.
+        self._lan_teleport_events: list = []
         self._winner_id: Optional[int] = None
         self._in_finish_broadcast: bool = False
         self._lan_disconnected_cids: set = set()  # quedas já processadas nesta sessão
@@ -722,15 +725,12 @@ class GameSession:
         self._join_pending_claim()
         start = e.trail.points[0]
         trail_snap = list(e.trail.points)
+        from_x, from_y = e.x, e.y  # saída do teletransporte (efeito)
         e.stored_return = False
         e.trail.clear()
         e.outside = False
         e.drawing = False
         e.x, e.y = start
-        self.particles.emit_ring(e.x, e.y, POWERUP_DEFS[PU_RETURN]["color"],
-                                 max_radius=52.0, life=0.4)
-        self.particles.emit_burst(e.x, e.y, POWERUP_DEFS[PU_RETURN]["color"],
-                                  count=16, speed=120, life=0.5)
         if e is self.player:
             self._play_sfx("powerup")
             self._push_notif("Retorno usado!", POWERUP_DEFS[PU_RETURN]["color"])
@@ -753,6 +753,17 @@ class GameSession:
         own_pt = self._nearest_own_point(e, e.x, e.y)
         if own_pt is not None:
             e.x, e.y = own_pt
+        # Efeito de teletransporte: clarão/partículas na saída, feixe
+        # ligando os dois pontos e clarão na chegada. No LAN o evento
+        # vai no próximo snapshot (campo opcional) pra todos verem.
+        self.particles.emit_teleport(
+            from_x, from_y, e.x, e.y, POWERUP_DEFS[PU_RETURN]["color"])
+        if self.lan_server is not None:
+            self._lan_teleport_events.append({
+                "id": e.id,
+                "x1": round(from_x, 1), "y1": round(from_y, 1),
+                "x2": round(e.x, 1), "y2": round(e.y, 1),
+            })
         if e is self.player:
             self.camera.follow(e.x, e.y, lerp=1.0)
         return True
@@ -1513,6 +1524,11 @@ class GameSession:
         if notifs != self._lan_last_notifs:
             self._lan_last_notifs = notifs
             payload["notifs"] = [{"text": t, "color": list(c)} for t, c in notifs]
+        if self._lan_teleport_events:
+            # Campo opcional: cliente velho ignora; o novo reproduz o
+            # efeito de teletransporte do Retorno (saída/feixe/chegada).
+            payload["teleports"] = self._lan_teleport_events
+            self._lan_teleport_events = []
 
         self._lan_seq += 1  # só anda quando tem broadcast (heartbeat conta)
         self.lan_server.broadcast(payload)
@@ -1763,6 +1779,13 @@ class GameSession:
                     if not any(x["text"] == txt for x in self.notifications):
                         self.notifications.append(
                             {"text": txt, "color": tuple(n["color"]), "life": 2.5})
+                for tp in st.get("teleports", []):
+                    # Retorno usado no host (jogador, bot ou remoto):
+                    # reproduz o teletransporte aqui também.
+                    self.particles.emit_teleport(
+                        float(tp["x1"]), float(tp["y1"]),
+                        float(tp["x2"]), float(tp["y2"]),
+                        POWERUP_DEFS[PU_RETURN]["color"])
                 # Placar local batendo com a grade que chegou
                 for e in self.entities:
                     if e.id not in {es["id"] for es in st.get("entities", [])} \

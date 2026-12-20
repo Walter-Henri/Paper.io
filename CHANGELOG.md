@@ -1,5 +1,14 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.7.4 (2026-12-20)
+
+### Âncora do Retorno redesenhada, HUD corrigido e efeito de teletransporte
+- **Texto do HUD corrigido:** o slot do Retorno desenhava "RETORNO" e "ESPAÇO" sobrepostos na mesma linha dentro dos 96 px dos efeitos temporários (texto embaralhado). O slot agora é mais largo (188 px), com mini-placa azul-marinho da âncora, rótulo e tecla legíveis sem sobreposição; os slots seguintes deslocam conforme a largura.
+- **Item redesenhado:** o Retorno no mundo virou uma placa azul-marinho com gradiente, faixa de brilho, moldura dourada em camadas e âncora dourada bem desenhada (traço grosso, juntas redondas, garras abertas), com sombra, flutuação, pulso de halo e faíscas orbitando — reconhecível como item raro, na mesma família visual do pop-up e do botão de Créditos. HUD, pop-up, painel COLETADOS e minimapa usam a mesma mini-placa.
+- **Efeito de teletransporte ao usar:** clarão e partículas douradas onde a cabeça estava, feixe de luz com partículas ligando saída e chegada e clarão com anéis onde pousa no território (~0,5 s, sem bloquear o jogo). Vale para jogador, bots e LAN: o host manda o evento no snapshot (campo opcional `teleports`) e cada cliente reproduz o efeito.
+- Versão 1.7.2 → **1.7.4** (correção visual: PATCH +2, pela regra de versionamento).
+- Verificação: `pytest` **309 passed** (5 novos em `tests/test_return_visuals.py`: geometria do slot sem sobreposição na fonte real, partículas/feixe/anéis do teletransporte, ativação emitindo o efeito, item desenhado com placa e âncora, cliente LAN reproduzindo o feixe), boot headless de 6 s sem crash, screenshots do item novo/HUD legível e do teletransporte conferidas.
+
 ## 1.7.2 (2026-12-20)
 
 ### Pop-up ensinando a consumir o Retorno

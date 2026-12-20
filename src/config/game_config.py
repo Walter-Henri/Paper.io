@@ -8,7 +8,7 @@ SCREEN_WIDTH  = 1280
 SCREEN_HEIGHT = 720
 FPS           = 60
 WINDOW_TITLE  = "PAPERWORLD"
-GAME_VERSION  = "1.7.2"
+GAME_VERSION  = "1.7.4"
 # Data da última atualização do jogo (DD/MM/AAAA), exibida nos
 # Créditos da tela inicial. Atualizar a cada nova versão lançada.
 LAST_UPDATE_DATE = "20/12/2026"
