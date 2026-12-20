@@ -1,4 +1,4 @@
-# Arquitetura — PAPERWORLDS 1.7.0
+# Arquitetura — PAPERWORLDS 1.7.2
 
 O programa é um loop único no processo principal. A única thread extra é a de conquista grande (`_ClaimTask`), e o resultado só entra no grid no começo do próximo `update`.
 

@@ -30,6 +30,18 @@ from src.network.lan import sanitize_nickname
 from src.systems.sprite_manager import sprite_manager
 from src.core.brazil_maps   import STATE_ORDER, state_arena_polygon
 
+# Pop-up rápido que ensina a consumir o Retorno: aparece ao guardar o
+# item (coleta ou recompensa pelo líder) e ao apertar Espaço em casa.
+# Só pro humano local — bot não vê, e no LAN cada cliente mostra o seu
+# quando o snapshot diz que ele guardou (sem tráfego novo).
+RETURN_POPUP_COLLECT_TEXT = (
+    "Retorno guardado! Aperte Espaço fora do território "
+    "para voltar fechando o rastro."
+)
+RETURN_POPUP_COLLECT_SECONDS = 3.5
+RETURN_POPUP_HOME_TEXT = "Saia do território para usar o Retorno"
+RETURN_POPUP_HOME_SECONDS = 2.0
+
 
 class _ClaimTask:
     """
@@ -176,6 +188,8 @@ class GameSession:
         self.leader_id: Optional[int] = None
         self.last_bounty: Optional[tuple] = None  # (killer_id, kind, vida)
         self.notifications: List[dict] = []
+        # Pop-up de ensino do Retorno: {"text", "life", "total"} ou None.
+        self.return_popup: Optional[dict] = None
         self.player_marker = 2.0
 
     def _play_sfx(self, name: str) -> None:
@@ -189,6 +203,7 @@ class GameSession:
         self._claim_pending_entity = None
         self.particles.clear()
         self.notifications.clear()
+        self.return_popup = None
         self.pu_manager.items.clear()
         self.pu_manager.particles.clear()
         self.pu_manager.bomb_anims.clear()
@@ -612,6 +627,7 @@ class GameSession:
         for n in self.notifications:
             n["life"] -= dt
         self.notifications = [n for n in self.notifications if n["life"] > 0]
+        self._tick_return_popup(dt)
 
         if self.player_marker > 0.0:
             self.player_marker = max(0.0, self.player_marker - dt)
@@ -678,6 +694,15 @@ class GameSession:
                 return best
         return None
 
+    def _return_blocked_at_home(self, e) -> bool:
+        """Tem Retorno guardado, mas está em casa/sem rastro: ativar
+        agora não consumiria nada (mesma regra do _activate_return)."""
+        if not getattr(e, "stored_return", False):
+            return False
+        if not e.outside or len(e.trail.points) < 2:
+            return True
+        return self.world.is_own_territory(e.x, e.y, e.id)
+
     def _activate_return(self, e) -> bool:
         """Usa o Retorno guardado: volta ao ponto de saída do rastro e
         fecha o loop como conquista normal. Dentro do território ou
@@ -685,8 +710,14 @@ class GameSession:
         if self.finished or not e.alive or not getattr(e, "stored_return", False):
             return False
         if not e.outside or len(e.trail.points) < 2:
+            if e is self.player:
+                self._show_return_popup(RETURN_POPUP_HOME_TEXT,
+                                        RETURN_POPUP_HOME_SECONDS)
             return False
         if self.world.is_own_territory(e.x, e.y, e.id):
+            if e is self.player:
+                self._show_return_popup(RETURN_POPUP_HOME_TEXT,
+                                        RETURN_POPUP_HOME_SECONDS)
             return False
         self._join_pending_claim()
         start = e.trail.points[0]
@@ -773,6 +804,10 @@ class GameSession:
         extra = " +1 vida" if life_up else ""
         self._push_notif(f"Recompensa pelo líder: {label}{extra}",
                          POWERUP_DEFS[PU_RETURN]["color"])
+        if killer is self.player and kind == PU_RETURN:
+            # Ganhou o Retorno sem coletar do chão: ensina igual.
+            self._show_return_popup(RETURN_POPUP_COLLECT_TEXT,
+                                    RETURN_POPUP_COLLECT_SECONDS)
         self.particles.emit_burst(killer.x, killer.y,
                                   POWERUP_DEFS[PU_RETURN]["color"],
                                   count=20, speed=140, life=0.6)
@@ -808,6 +843,11 @@ class GameSession:
 
     def _on_player_collect_pu(self, kind: str) -> None:
         self._play_sfx("bomb" if kind == PU_BOMB else "powerup")
+        if kind == PU_RETURN:
+            # Guardou sem ativar: ensina a consumir na hora, toda vez
+            # que coletar (item raro, não vira spam).
+            self._show_return_popup(RETURN_POPUP_COLLECT_TEXT,
+                                    RETURN_POPUP_COLLECT_SECONDS)
 
     def _update_trail_async(self, e) -> int:
         """
@@ -1189,6 +1229,16 @@ class GameSession:
                     color: tuple = (255, 255, 100)) -> None:
         self.notifications.append({"text": text, "color": color, "life": 2.5})
 
+    def _show_return_popup(self, text: str, seconds: float) -> None:
+        """Pop-up rápido do Retorno (um por vez: o novo substitui)."""
+        self.return_popup = {"text": text, "life": seconds, "total": seconds}
+
+    def _tick_return_popup(self, dt: float) -> None:
+        if self.return_popup is not None:
+            self.return_popup["life"] -= dt
+            if self.return_popup["life"] <= 0:
+                self.return_popup = None
+
     # Desenho na tela
     def _init_lan_players(self) -> None:
         """Cadastra os jogadores remotos do LAN na partida (host ou cliente).
@@ -1557,9 +1607,15 @@ class GameSession:
         if getattr(self.player, "return_requested", False):
             self.player.return_requested = False
             if self.player.alive and not frozen:
-                self._lan_input_seq += 1
-                self.lan_client.input_seq = self._lan_input_seq
-                self.lan_client.send_return(seq=self._lan_input_seq)
+                if self._return_blocked_at_home(self.player):
+                    # Em casa o host nem consumiria: avisa aqui e não
+                    # manda comando à toa.
+                    self._show_return_popup(RETURN_POPUP_HOME_TEXT,
+                                            RETURN_POPUP_HOME_SECONDS)
+                else:
+                    self._lan_input_seq += 1
+                    self.lan_client.input_seq = self._lan_input_seq
+                    self.lan_client.send_return(seq=self._lan_input_seq)
 
         # Predição local VIA resolve_motion (antes era x+=dir*speed na mão —
         # atravessava parede/contorno e divergia >18px a cada snapshot).
@@ -1659,7 +1715,16 @@ class GameSession:
                         ent.last_killer_name = str(es.get("killer") or "")
                     ent.shield_active = bool(es["shield_active"])
                     if "ret" in es:
-                        ent.stored_return = bool(es["ret"])
+                        new_ret = bool(es["ret"])
+                        if (ent is self.player and new_ret
+                                and not getattr(ent, "stored_return", False)):
+                            # Guardou (coleta ou recompensa): ensina a
+                            # consumir, sem tráfego novo — o snapshot já
+                            # dizia que ele guardou.
+                            self._show_return_popup(
+                                RETURN_POPUP_COLLECT_TEXT,
+                                RETURN_POPUP_COLLECT_SECONDS)
+                        ent.stored_return = new_ret
                     if "leader" in es:
                         ent.is_leader = bool(es["leader"])
                     ent.score_percent = float(es.get("score", ent.score_percent))
@@ -1741,6 +1806,9 @@ class GameSession:
         for n in self.notifications:
             n["life"] -= dt
         self.notifications = [n for n in self.notifications if n["life"] > 0]
+        if not frozen and not self._lan_host_paused:
+            # Pausado/contagem não come o tempo de leitura do pop-up.
+            self._tick_return_popup(dt)
         if self.player_marker > 0.0:
             self.player_marker = max(0.0, self.player_marker - dt)
 

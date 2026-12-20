@@ -1,5 +1,14 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.7.2 (2026-12-20)
+
+### Pop-up ensinando a consumir o Retorno
+- Ao guardar o **Retorno** — coletando do chão ou recebendo na recompensa pelo líder — um **pop-up pequeno e rápido** aparece no HUD (painel inferior central com a âncora dourada, acima dos slots de efeito, sem bloquear a partida nem roubar input): "Retorno guardado! Aperte Espaço fora do território para voltar fechando o rastro." Some sozinho em ~3,5 s com fade, e aparece toda vez que coletar (item raro, sem spam).
+- Apertar **Espaço** dentro do território (ou sem rastro) com um Retorno guardado mostra o aviso curto "Saia do território para usar o Retorno" (~2 s), sem consumir o item. Sem Retorno guardado, Espaço continua sem fazer nada e sem aviso.
+- Só para o humano local: bots não mostram pop-up e, no LAN, cada cliente mostra o seu quando o snapshot informa que ele guardou (sem tráfego novo); o aviso de uso em casa no cliente é decidido localmente, sem mandar comando à toa pro host.
+- Versão 1.7.0 → **1.7.2** (melhoria de UX: PATCH +2, pela regra de versionamento).
+- Verificação: `pytest` **304 passed** (7 novos em `tests/test_return_popup.py`: pop-up ao coletar e expiração no relógio simulado, aviso ao apertar Espaço em casa sem consumir, sem aviso sem item guardado, pop-up via recompensa pelo líder, cliente LAN ganhando pelo snapshot e avisando em casa sem enviar comando, smoke de desenho no HUD), boot headless de 6 s sem crash, screenshots do pop-up de coleta e do aviso em casa conferidas.
+
 ## 1.7.0 (2026-12-20)
 
 ### Coletável Retorno + Recompensa pelo líder

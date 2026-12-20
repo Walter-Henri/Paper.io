@@ -16,7 +16,7 @@ from src.config.game_config import (
     WORLD_WIDTH, WORLD_HEIGHT,
 )
 from src.systems.sprite_manager import sprite_manager
-from src.systems.powerups import POWERUP_DEFS
+from src.systems.powerups import POWERUP_DEFS, PU_RETURN, draw_anchor
 from src.ui.ui_theme import draw_panel, draw_button, fit_text, draw_snow
 
 
@@ -123,6 +123,7 @@ class HUD:
         self._snow_last_ts: Optional[float] = None
 
         self._notif_cache: Dict[Tuple[str, tuple], Tuple[pygame.Surface, pygame.Surface]] = {}
+        self._return_popup_cache: Dict[str, pygame.Surface] = {}
 
     # É por aqui que a HUD é desenhada
     def _reset_caches(self) -> None:
@@ -134,6 +135,7 @@ class HUD:
         self._mm_version = -1
         self._mm_outline_pts = []
         self._notif_cache.clear()
+        self._return_popup_cache.clear()
 
     def draw(self, surface: pygame.Surface,
              session,          # a sessão do jogo (GameSession)
@@ -159,6 +161,8 @@ class HUD:
         snow_dt = 0.016 if self._snow_last_ts is None else now - self._snow_last_ts
         self._snow_last_ts = now
         draw_snow(surface, snow_dt)
+        if getattr(session, "return_popup", None):
+            self._draw_return_popup(surface, session.return_popup)
         if paused:
             self._draw_pause_popup(surface)
 
@@ -533,6 +537,59 @@ class HUD:
             tsurf.set_alpha(alpha)
             surface.blit(bg, (x - 11, y - 5))
             surface.blit(tsurf, (x, y))
+
+    # Pop-up rápido que ensina a consumir o Retorno: painelzinho
+    # inferior central, acima dos slots de efeito, sem cobrir ranking,
+    # minimapa, COLETADOS nem o slot RETORNO. Some sozinho com fade.
+    def _draw_return_popup(self, surface: pygame.Surface, popup: dict) -> None:
+        text = popup["text"]
+        surf = self._return_popup_cache.get(text)
+        if surf is None:
+            if len(self._return_popup_cache) >= 8:
+                self._return_popup_cache.clear()
+            font = self.assets.font("small")
+            color = POWERUP_DEFS[PU_RETURN]["color"]
+            # Quebra o texto em linhas de até ~500 px (o aviso de
+            # coleta é longo demais pra uma linha só).
+            max_w = 500
+            lines: list = []
+            cur = ""
+            for word in text.split():
+                trial = f"{cur} {word}".strip()
+                if cur and font.size(trial)[0] > max_w:
+                    lines.append(cur)
+                    cur = word
+                else:
+                    cur = trial
+            if cur:
+                lines.append(cur)
+            line_surfs = [font.render(ln, True, (245, 240, 220))
+                          for ln in lines]
+            text_w = max(s.get_width() for s in line_surfs)
+            line_h = line_surfs[0].get_height() + 2
+            icon_w = 34
+            pad_x, pad_y = 14, 10
+            w = icon_w + text_w + pad_x * 2
+            h = max(44, line_h * len(line_surfs) + pad_y * 2)
+            surf = pygame.Surface((w, h), pygame.SRCALPHA)
+            draw_panel(surf, surf.get_rect(), bg=(14, 32, 68, 238),
+                       border=color, radius=12, shadow_offset=0)
+            draw_anchor(surf, pad_x + 12, h // 2, 13, color=color)
+            ty = (h - line_h * len(line_surfs)) // 2
+            for ls in line_surfs:
+                surf.blit(ls, (pad_x + icon_w, ty))
+                ty += line_h
+            self._return_popup_cache[text] = surf
+        life = max(0.0, popup["life"])
+        total = max(0.01, popup.get("total", life))
+        elapsed = total - life
+        # Fade-in rápido e fade-out no último meio segundo, igual ao
+        # espírito das notificações (que somem proporcional à vida).
+        alpha = int(255 * max(0.0, min(1.0, life / 0.5, elapsed / 0.15)))
+        surf.set_alpha(alpha)
+        x = SCREEN_WIDTH // 2 - surf.get_width() // 2
+        y = SCREEN_HEIGHT - 64 - surf.get_height()
+        surface.blit(surf, (x, y))
 
     # Tela de pausa
     def _draw_pause(self, surface: pygame.Surface) -> None:

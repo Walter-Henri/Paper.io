@@ -132,4 +132,4 @@ def test_credits_content_and_dates():
                      "Gabriel Rocha Oliveira",
                      "Landson Ferrer de Albuquerque"):
         assert expected in names
-    assert GAME_VERSION == "1.7.0"
+    assert GAME_VERSION == "1.7.2"

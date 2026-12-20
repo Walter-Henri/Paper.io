@@ -1,9 +1,9 @@
 # PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.7.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.7.2-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
-[![Tests](https://img.shields.io/badge/Tests-297%20passed-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-304%20passed-brightgreen)](tests/)
 
 **PAPERWORLDS** é um jogo de ação e estratégia de captura de território desenvolvido em Python e Pygame. Inspirado em clássicos do gênero, o jogo se destaca por utilizar os contornos geográficos reais dos **27 estados brasileiros** como arenas. O objetivo é traçar trilhas, fechar polígonos e pintar o mapa, eliminando adversários e sobrevivendo até dominar a área jogável.
 
@@ -144,7 +144,7 @@ Se a instalação automática falhar, o script mostra uma mensagem de erro clara
 
 5. **Combate:** Cortar a trilha de um inimigo o elimina (consome uma das suas vidas) e transfere todo o seu território para você. Passar sobre o **próprio rastro não mata** (regra do Paper.io) — só morre quem tem o rastro cortado por outro jogador ou bot.
 
-6. **Power-ups:** 7 tipos de itens espalhados pelo mapa, com efeitos e durações em [Itens Coletáveis](#itens-coletáveis). O **Retorno** é raro, fica guardado ao coletar (1 por vez) e é ativado com **Espaço** fora do território: a cabeça volta ao ponto de saída do rastro e o loop fecha como conquista normal. Dentro do território ele não é consumido, e morte já decidida no tick não é salva pelo teleporte.
+6. **Power-ups:** 7 tipos de itens espalhados pelo mapa, com efeitos e durações em [Itens Coletáveis](#itens-coletáveis). O **Retorno** é raro, fica guardado ao coletar (1 por vez) e é ativado com **Espaço** fora do território: a cabeça volta ao ponto de saída do rastro e o loop fecha como conquista normal. Dentro do território ele não é consumido, e morte já decidida no tick não é salva pelo teleporte. Ao guardar o item, um pop-up rápido no HUD ensina o consumo ("Retorno guardado! Aperte Espaço fora do território para voltar fechando o rastro."); apertar Espaço em casa mostra o aviso "Saia do território para usar o Retorno", sem consumir.
 
 7. **Recompensa pelo líder:** após 10 s de partida, quem tiver pelo menos 300 células e 25% a mais de território que o segundo lugar ganha uma **coroa** sobre a cabeça (empate ou vantagem pequena: ninguém é coroado). Quem eliminar o líder recebe **um coletável aleatório** na hora e **+1 vida** se estiver com vidas faltando (teto de 4). Bots tratam o líder como alvo preferencial.
 
