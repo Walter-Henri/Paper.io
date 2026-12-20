@@ -62,12 +62,12 @@ class Bot(Entity):
 
     # Ordem de preferência dos power-ups em cada estado (o perfil pode sobrescrever)
     _DEFAULT_PU_PRIORITY = {
-        "expand":     ["BOMB", "SPEED", "SIZE_UP", "SHIELD", "MAGNET", "EAGLE"],
-        "hunt":       ["SPEED", "SIZE_UP", "BOMB",  "SHIELD", "MAGNET", "EAGLE"],
-        "intercept":  ["SPEED", "BOMB",   "SIZE_UP","SHIELD", "MAGNET", "EAGLE"],
-        "evade":      ["SHIELD","SPEED",  "MAGNET", "EAGLE",  "BOMB",   "SIZE_UP"],
-        "return":     ["SHIELD","SPEED",  "MAGNET", "EAGLE",  "BOMB",   "SIZE_UP"],
-        "collect_pu": ["BOMB",  "SPEED",  "SIZE_UP","SHIELD", "MAGNET", "EAGLE"],
+        "expand":     ["RETURN", "BOMB", "SPEED", "SIZE_UP", "SHIELD", "MAGNET", "EAGLE"],
+        "hunt":       ["SPEED", "SIZE_UP", "BOMB",  "SHIELD", "RETURN", "MAGNET", "EAGLE"],
+        "intercept":  ["SPEED", "BOMB",   "SIZE_UP","SHIELD", "RETURN", "MAGNET", "EAGLE"],
+        "evade":      ["SHIELD","RETURN", "SPEED",  "MAGNET", "EAGLE",  "BOMB",   "SIZE_UP"],
+        "return":     ["SHIELD","RETURN", "SPEED",  "MAGNET", "EAGLE",  "BOMB",   "SIZE_UP"],
+        "collect_pu": ["RETURN", "BOMB",  "SPEED",  "SIZE_UP","SHIELD", "MAGNET", "EAGLE"],
     }
 
     def __init__(
@@ -177,6 +177,14 @@ class Bot(Entity):
 
         trail_len = len(self.trail.points)
         own       = world.is_own_territory(self.x, self.y, self.id)
+
+        # 0º Retorno guardado: ameaçado longe de casa, teleporta em vez
+        # de tentar fugir andando. Quem resolve (depois das colisões do
+        # tick) é a GameSession — morte já decidida não é salva.
+        if self._should_use_return(entities, world, trail_len, own):
+            self.return_requested = True
+            self.state = "return"
+            return
 
         # 1º Evade: sobreviver primeiro — inimigo perto da trilha vs. distância até em casa
         if trail_len > 4 and self._assess_danger(entities, world):
@@ -329,11 +337,15 @@ class Bot(Entity):
         if "MAGNET" not in priority:
             priority.insert(priority.index("EAGLE") if "EAGLE" in priority
                             else len(priority), "MAGNET")
+        if "RETURN" not in priority:
+            priority.insert(0, "RETURN")  # raro e guardável: vale o desvio
         max_dist   = self._profile.powerup_max_dist
         best_score = 0.20          # abaixo disso o desvio não compensa
         best_item  = None
 
         for item in items:
+            if item.kind == "RETURN" and getattr(self, "stored_return", False):
+                continue  # já tem um guardado: não desvia por outro
             # Item que já travou o bot fica de castigo por um tempo.
             until = self._pu_blacklist.get(item)
             if until is not None:
@@ -361,6 +373,20 @@ class Bot(Entity):
                 best_item  = item
 
         return best_item
+
+    def _should_use_return(self, entities, world, trail_len, own) -> bool:
+        if not getattr(self, "stored_return", False) or own or trail_len <= 4:
+            return False
+        if self._assess_danger(entities, world):
+            return True
+        # Rastro bem longo com inimigo por perto: fecha a conquista
+        # teleportando antes que alguém corte.
+        if trail_len > 60:
+            for e in entities:
+                if e is not self and e.alive and \
+                        math.hypot(e.x - self.x, e.y - self.y) < 350.0:
+                    return True
+        return False
 
     def _track_powerup(self, item) -> bool:
         """
@@ -421,10 +447,13 @@ class Bot(Entity):
             pts = e.trail.points
             if len(pts) < 6:
                 continue
+            # Líder coroado é alvo preferencial: a recompensa paga o
+            # desvio (distância efetiva menor na comparação).
+            leader_factor = 0.45 if getattr(e, "is_leader", False) else 1.0
             for pt in pts[::2]:
                 dx = pt[0] - self.x
                 dy = pt[1] - self.y
-                d2 = dx * dx + dy * dy
+                d2 = (dx * dx + dy * dy) * leader_factor
                 if d2 < best_dist2:
                     best_dist2 = d2
                     best_pt    = pt
@@ -467,6 +496,8 @@ class Bot(Entity):
             if dist > hunt_range:
                 continue
             score = len(e.trail.points) / 60.0 - dist / hunt_range
+            if getattr(e, "is_leader", False):
+                score += 0.5  # recompensa pelo líder puxa a interceptação
             if score > best_score:
                 best_score = score
                 best_pt    = (pred_x, pred_y)

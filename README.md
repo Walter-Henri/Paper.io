@@ -1,9 +1,9 @@
 # PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.6.6-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.7.0-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
-[![Tests](https://img.shields.io/badge/Tests-286%20passed-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-297%20passed-brightgreen)](tests/)
 
 **PAPERWORLDS** é um jogo de ação e estratégia de captura de território desenvolvido em Python e Pygame. Inspirado em clássicos do gênero, o jogo se destaca por utilizar os contornos geográficos reais dos **27 estados brasileiros** como arenas. O objetivo é traçar trilhas, fechar polígonos e pintar o mapa, eliminando adversários e sobrevivendo até dominar a área jogável.
 
@@ -61,7 +61,8 @@
 - 🤖 **IA Progressiva:** Todos os bots usam o perfil máximo (`dificil`) com `evolve_for_level()`: a cada nível a IA reage mais rápido, caça mais longe e aceita trilhas mais longas — sem bônus artificial de velocidade.
 - 🛡️ **Deslize na Barreira:** Mecânica de *wall-slide* suave a 1,5× de velocidade, seguindo o polígono vetorial do estado via `_outline_segs` pré-computados, com histerese (`SLIDE_RELEASE_PX = 10 px`) para eliminar o efeito serrote.
 - ❤️ **Sistema de Vidas:** Cada entidade começa com 4 vidas (`STARTING_LIVES`). Mortes consomem uma vida; chegar a 0 resulta em eliminação permanente (`permanent_out`).
-- 🧲 **6 Power-ups:** `EXPANSÃO`, `TURBO`, `BOMBA`, `ESCUDO`, `VISÃO` e o **`ÍMÃ`** — veja a tabela completa com efeitos e durações em [Itens Coletáveis](#itens-coletáveis).
+- 🧲 **7 Power-ups:** `EXPANSÃO`, `TURBO`, `BOMBA`, `ESCUDO`, `VISÃO`, **`ÍMÃ`** e o raro **`RETORNO`** (guardado e ativado com **Espaço** para voltar à borda do território fechando a conquista) — veja a tabela completa com efeitos e durações em [Itens Coletáveis](#itens-coletáveis).
+- 👑 **Recompensa pelo líder:** quem lidera o ranking com vantagem clara ganha uma coroa sobre a cabeça; quem eliminar o líder recebe um coletável aleatório na hora e recupera 1 vida se estiver faltando.
 - 🌐 **Multiplayer (LAN):** até **8 jogadores simultâneos** em rede local, formatos **1v1 (2), 2v2 (4) e 4v4 (8)**, todos contra todos (FFA, sem times), com host autoritativo e sincronização da grade de território em tempo real.
 - 🗺️ **Campanha solo em 27 níveis:** mapas dos estados em ordem crescente de área geográfica real (1 Distrito Federal → 27 Amazonas), com tela de vitória e "Próximo Nível".
 - 🎨 **Temas de Interface:** Tema Padrão (padrão inicial, sem sprites de fundo), Arte (mapa do Brasil em papel), Arte (GIF) (a mesma arte animada) e Tema Natalino (backgrounds natalinos com neve), em Configurações → Configurações de Interface.
@@ -127,6 +128,7 @@ Se a instalação automática falhar, o script mostra uma mensagem de erro clara
 | **Setas** ou **WASD** | Mover o personagem (permite curvas de 180°) |
 | **F11** ou **Alt + Enter** | Alternar modo Tela Cheia (sem reiniciar a partida) |
 | **P** | Pausar o jogo |
+| **Espaço** | Ativar o **Retorno** guardado (volta à borda do território fechando a conquista) |
 | **Esc** | Voltar ao menu principal |
 | **M** | Mutar/Desmutar o áudio |
 
@@ -142,7 +144,9 @@ Se a instalação automática falhar, o script mostra uma mensagem de erro clara
 
 5. **Combate:** Cortar a trilha de um inimigo o elimina (consome uma das suas vidas) e transfere todo o seu território para você. Passar sobre o **próprio rastro não mata** (regra do Paper.io) — só morre quem tem o rastro cortado por outro jogador ou bot.
 
-6. **Power-ups:** 6 tipos de itens espalhados pelo mapa, com efeitos e durações em [Itens Coletáveis](#itens-coletáveis).
+6. **Power-ups:** 7 tipos de itens espalhados pelo mapa, com efeitos e durações em [Itens Coletáveis](#itens-coletáveis). O **Retorno** é raro, fica guardado ao coletar (1 por vez) e é ativado com **Espaço** fora do território: a cabeça volta ao ponto de saída do rastro e o loop fecha como conquista normal. Dentro do território ele não é consumido, e morte já decidida no tick não é salva pelo teleporte.
+
+7. **Recompensa pelo líder:** após 10 s de partida, quem tiver pelo menos 300 células e 25% a mais de território que o segundo lugar ganha uma **coroa** sobre a cabeça (empate ou vantagem pequena: ninguém é coroado). Quem eliminar o líder recebe **um coletável aleatório** na hora e **+1 vida** se estiver com vidas faltando (teto de 4). Bots tratam o líder como alvo preferencial.
 
 ### Condições de Vitória
 
@@ -203,7 +207,7 @@ Ao perder as 4 vidas (ou ficar sem espaço para renascer), aparece o **GAME OVER
 
 ## Itens Coletáveis
 
-Os itens aparecem espalhados pela arena: **até 26 itens** simultâneos no mapa, com novos itens a cada **2,6 s**, em lotes de 4. Coletar o mesmo efeito de novo **reinicia o tempo** — os efeitos não acumulam. Bots e humanos remotos (LAN) também coletam e recebem os efeitos. Valores exatos de `POWERUP_DEFS` em `src/systems/powerups.py`.
+Os itens aparecem espalhados pela arena: **até 26 itens** simultâneos no mapa, com novos itens a cada **2,6 s**, em lotes de 4. Coletar o mesmo efeito de novo **reinicia o tempo** — os efeitos não acumulam. Bots e humanos remotos (LAN) também coletam e recebem os efeitos. O **Retorno** é o item raro: peso de spawn bem menor (~3% de cada sorteio) e no máximo 1 no chão por vez. Valores exatos de `POWERUP_DEFS` e `SPAWN_WEIGHTS` em `src/systems/powerups.py`.
 
 | Ícone | Item | Duração | Efeito |
 | :---: | :--- | :---: | :--- |
@@ -213,6 +217,7 @@ Os itens aparecem espalhados pela arena: **até 26 itens** simultâneos no mapa,
 | <img src="docs/images/powerups/shield.png" alt="Ícone do item Escudo" width="48"> | **ESCUDO** (`SHIELD`) | 3 s | Protege a trilha do dono contra cortes: enquanto ativo, ninguém consegue cortar o seu rastro. |
 | <img src="docs/images/powerups/eagle.png" alt="Ícone do item Visão" width="48"> | **VISÃO** (`EAGLE`) | 5 s | Câmera afastada (zoom 0,70, visão ~43% maior) com o jogador no centro — o "Eagle View". |
 | <img src="docs/images/powerups/magnet.png" alt="Ícone do item Ímã" width="48"> | **ÍMÃ** (`MAGNET`) | 5 s | Atrai os itens próximos (raio de 240 px) para o jogador; também amplia em 1,6× o limiar de fechamento rápido da trilha. |
+| ⚓ | **RETORNO** (`RETURN`) | guardado | Item raro: fica guardado ao coletar (1 por vez, HUD mostra o slot). Apertando **Espaço** fora do território, a cabeça volta ao ponto de saída do rastro e o loop fecha como conquista normal. Não consome dentro do território e não salva morte já decidida. |
 
 O HUD exibe os efeitos ativos e o painel **COLETADOS** conta quantos itens de cada tipo o jogador já pegou na partida.
 
@@ -330,7 +335,7 @@ paperworlds/
 │   │   ├── camera.py         # Câmera com lerp; zoom Eagle Eye
 │   │   ├── collision.py      # Detecção ponto-segmento trilha→cabeça; shield_blocks_out
 │   │   ├── particles.py      # emit_claim, emit_burst, emit_ring, emit_death; culling de viewport
-│   │   ├── powerups.py       # 6 power-ups; spawn em lote; seed inicial; efeitos em bots
+│   │   ├── powerups.py       # 7 power-ups; spawn em lote; seed inicial; efeitos em bots
 │   │   ├── audio.py          # Música + 10 SFX .ogg; fallback procedural via NumPy
 │   │   ├── assets.py         # Fontes Kenney Future TTF com fallback SysFont
 │   │   └── sprite_manager.py # Cache SVG/PNG; is_real(); get_tinted(); get_tinted_rotated()

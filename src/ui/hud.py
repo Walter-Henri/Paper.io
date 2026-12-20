@@ -295,7 +295,8 @@ class HUD:
         # nova com mesmos ids/placares) reaproveitava o painel velho.
         key = tuple(
             (pos, e.id, e.name, tuple(e.color), round(e.score_percent, 1),
-             int(getattr(e, "lives", 0)), e is session.player, e.alive)
+             int(getattr(e, "lives", 0)), e is session.player, e.alive,
+             bool(getattr(e, "is_leader", False)))
             for pos, e in rows
         )
         panel_w = 230
@@ -323,7 +324,14 @@ class HUD:
                 is_you = (e is session.player)
 
                 panel.blit(font_xs.render(f"#{pos}", True, pc), (6, ry))
-                if pos == 1 and sprite_manager.is_real("ui.star"):
+                if getattr(e, "is_leader", False):
+                    # mini coroa do líder no ranking
+                    cx, cy = 35, ry + 8
+                    pygame.draw.polygon(panel, (255, 200, 40), [
+                        (cx - 6, cy + 4), (cx - 6, cy - 3), (cx - 3, cy),
+                        (cx, cy - 6), (cx + 3, cy), (cx + 6, cy - 3),
+                        (cx + 6, cy + 4)])
+                elif pos == 1 and sprite_manager.is_real("ui.star"):
                     star = sprite_manager.get_scaled("ui.star", 12, 12)
                     panel.blit(star, (28, ry + 1))
                 else:
@@ -348,7 +356,9 @@ class HUD:
         pu  = session.pu_manager
         fsm = self.assets.font("small")
         fxs = self.assets.font("tiny")
-        pu.draw_hud(surface, fsm, fxs, SCREEN_WIDTH, SCREEN_HEIGHT)
+        pu.draw_hud(surface, fsm, fxs, SCREEN_WIDTH, SCREEN_HEIGHT,
+                    stored_return=bool(getattr(session.player,
+                                               "stored_return", False)))
 
     # Painel de coleta separado por tipo (só do player)
     def _draw_collect_panel(self, surface: pygame.Surface, session) -> None:

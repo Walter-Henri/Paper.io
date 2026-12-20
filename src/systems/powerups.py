@@ -1,6 +1,7 @@
 # Pra que serve este arquivo:
 # cuidar da criação, do spawn, da coleta, dos efeitos e do desenho dos power-ups.
-# São os 5 itens coletáveis mais o buff passivo de velocidade nas bordas.
+# São os 7 itens coletáveis (o Retorno é guardado e ativado na mão)
+# mais o buff passivo de velocidade nas bordas.
 # Movimento de entidade, colisão e câmera não moram aqui.
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ PU_BOMB    = "BOMB"
 PU_SHIELD  = "SHIELD"
 PU_EAGLE   = "EAGLE"
 PU_MAGNET  = "MAGNET"
+PU_RETURN  = "RETURN"
 
 POWERUP_DEFS: Dict[str, dict] = {
     PU_SIZE_UP: {"duration": 4.0,  "color": (255, 165,  0), "label": "EXPANSÃO", "sprite": "powerup.size_up"},
@@ -28,7 +30,17 @@ POWERUP_DEFS: Dict[str, dict] = {
     PU_SHIELD:  {"duration": 3.0,  "color": (100, 255, 100), "label": "ESCUDO",   "sprite": "powerup.shield"},
     PU_EAGLE:   {"duration": 5.0,  "color": (200, 150, 255), "label": "VISÃO",    "sprite": "powerup.eagle"},
     PU_MAGNET:  {"duration": 5.0,  "color": (255, 110, 220), "label": "ÍMÃ",      "sprite": "powerup.magnet"},
+    # Retorno: não ativa na coleta — fica guardado (1 por vez) e o dono
+    # aperta Espaço fora do território pra voltar à borda fechando o
+    # rastro como conquista. duration 0 = sem efeito temporário.
+    PU_RETURN:  {"duration": 0.0,  "color": (255, 200,  40), "label": "RETORNO",  "sprite": "powerup.return"},
 }
+
+# Peso de spawn de cada tipo: os comuns pesam 10, o Retorno pesa 2
+# (~3,2% de cada sorteio) e no máximo 1 fica no chão por vez — item
+# raro de verdade, não mais um buff qualquer.
+SPAWN_WEIGHTS: Dict[str, int] = {k: 10 for k in POWERUP_DEFS}
+SPAWN_WEIGHTS[PU_RETURN] = 2
 
 # De preferência as constantes vêm do game_config; se faltarem, usa o fallback local.
 try:
@@ -51,6 +63,31 @@ except Exception:
     SPAWN_ATTEMPTS = 16
 
 ITEM_RADIUS = 14
+
+
+def draw_anchor(surface: pygame.Surface, cx: int, cy: int, r: int,
+                color: tuple = (40, 32, 8)) -> None:
+    """Âncora do Retorno desenhada com primitivas (sem sprite no pack)."""
+    lw = max(2, r // 5)
+    top = cy - int(r * 0.62)
+    bot = cy + int(r * 0.62)
+    pygame.draw.circle(surface, color, (cx, top), max(2, r // 4), lw)
+    pygame.draw.line(surface, color, (cx, top), (cx, bot), lw)
+    bar_y = cy - int(r * 0.28)
+    pygame.draw.line(surface, color,
+                     (cx - int(r * 0.45), bar_y), (cx + int(r * 0.45), bar_y), lw)
+    # garras da âncora: arco aberto pra cima com pontas
+    arc = pygame.Rect(cx - int(r * 0.72), cy - int(r * 0.1),
+                      int(r * 1.44), int(r * 0.95))
+    pygame.draw.arc(surface, color, arc, math.pi * 1.08, math.pi * 1.92, lw)
+    for sgn in (-1, 1):
+        tip_x = cx + sgn * int(r * 0.72)
+        tip_y = cy + int(r * 0.28)
+        pygame.draw.polygon(surface, color, [
+            (tip_x, tip_y - int(r * 0.34)),
+            (tip_x - sgn * int(r * 0.3), tip_y + int(r * 0.08)),
+            (tip_x + sgn * int(r * 0.12), tip_y + int(r * 0.1)),
+        ])
 
 
 # O item que dá pra coletar
@@ -112,6 +149,8 @@ class PowerUpItem:
             pygame.draw.circle(surface, self.color,   (sx, sy_b), r)
             hi = tuple(min(255, c + 90) for c in self.color)
             pygame.draw.circle(surface, hi, (sx - r // 3, sy_b - r // 3), max(2, r // 3))
+            if self.kind == PU_RETURN:
+                draw_anchor(surface, sx, sy_b, r)
 
     def emit_particles(self) -> List[dict]:
         pts = []
@@ -210,6 +249,9 @@ class PowerUpManager:
         # Contagem separada só do que o PLAYER pegou nesta partida.
         self.collected_counts: Dict[str, int] = {k: 0 for k in POWERUP_DEFS}
         self.collect_version: int = 0  # pro HUD cachear, se quiser
+        # Retorno guardado do jogador local quando quem chama não passa
+        # a entidade (caminho legado/teste); no jogo vale o da entidade.
+        self.stored_return: bool = False
         self._hud_panel_bg: Optional[pygame.Surface] = None
         self._hud_label_cache: Dict[tuple, pygame.Surface] = {}
         self._hud_secs_cache: Dict[str, pygame.Surface] = {}
@@ -222,8 +264,11 @@ class PowerUpManager:
             return False
         margin = SPAWN_MARGIN
         kinds = list(POWERUP_DEFS.keys())
+        weights = [SPAWN_WEIGHTS.get(k, 10) for k in kinds]
         for _ in range(SPAWN_ATTEMPTS):
-            kind = random.choice(kinds)
+            kind = random.choices(kinds, weights=weights, k=1)[0]
+            if kind == PU_RETURN and any(it.kind == PU_RETURN for it in self.items):
+                continue  # no máximo 1 Retorno no chão por vez
             x = random.uniform(margin, max(margin + 1.0, self.ww - margin))
             y = random.uniform(margin, max(margin + 1.0, self.wh - margin))
             if world is not None and hasattr(world, "is_playable_point"):
@@ -260,7 +305,8 @@ class PowerUpManager:
                on_player_collect: Optional[Callable[[str], None]] = None,
                collectors: Optional[list] = None,
                collector_bomb_callback: Optional[Callable] = None,
-               player_alive: bool = True) -> None:
+               player_alive: bool = True,
+               player_entity=None) -> None:
         """
         bots                – entidades Bot da lista (pra IA também coletar)
         bot_bomb_callback   – função(ent, cx, cy, radius) chamada quando um bot pega bomba
@@ -320,6 +366,12 @@ class PowerUpManager:
             dy = player_y - item.y
             r_sum = pickup_r_pad + item.radius
             if player_alive and dx * dx + dy * dy < r_sum * r_sum:
+                # Já tem Retorno guardado: não empilha nem desperdiça —
+                # o item fica no chão pra outro (ou pra depois).
+                if item.kind == PU_RETURN and (
+                        getattr(player_entity, "stored_return", False)
+                        or (player_entity is None and self.stored_return)):
+                    continue
                 collected_by_player.append(item)
 
         # Combo Expansão+Bomba no mesmo tick independe da ordem dos itens
@@ -334,7 +386,8 @@ class PowerUpManager:
             self.collect_version += 1
             for d in item.emit_particles():
                 self.particles.append(_PUParticle(d))
-            self._apply(item.kind, player_x, player_y, claim_bomb_callback)
+            self._apply(item.kind, player_x, player_y, claim_bomb_callback,
+                        entity=player_entity)
             if on_player_collect is not None:
                 on_player_collect(item.kind)
 
@@ -344,6 +397,8 @@ class PowerUpManager:
                 if not bot.alive:
                     continue
                 for i, item in enumerate(self.items):
+                    if item.kind == PU_RETURN and getattr(bot, "stored_return", False):
+                        continue
                     dx = bot.x - item.x
                     dy = bot.y - item.y
                     r_sum = bot.radius + item.radius + 4
@@ -361,6 +416,8 @@ class PowerUpManager:
                 if not ent.alive:
                     continue
                 for i, item in enumerate(self.items):
+                    if item.kind == PU_RETURN and getattr(ent, "stored_return", False):
+                        continue
                     dx = ent.x - item.x
                     dy = ent.y - item.y
                     r_sum = ent.radius + item.radius + 4
@@ -402,7 +459,15 @@ class PowerUpManager:
             self.bomb_anims = [b for b in self.bomb_anims if b["t"] < 1.0]
 
     def _apply(self, kind: str, px: float, py: float,
-               claim_bomb_callback: Optional[Callable]) -> None:
+               claim_bomb_callback: Optional[Callable],
+               entity=None) -> None:
+        if kind == PU_RETURN:
+            # Guardado, não ativado: quem aperta Espaço é o dono.
+            if entity is not None:
+                entity.stored_return = True
+            else:
+                self.stored_return = True
+            return
         d = POWERUP_DEFS[kind]
         if d["duration"] > 0:
             if kind in self.active:
@@ -427,6 +492,9 @@ class PowerUpManager:
         anota a duração, pro snapshot sincronizar o fx."""
         if not getattr(ent, "alive", True):
             return  # morto não coleta nem estoura bomba
+        if kind == PU_RETURN:
+            ent.stored_return = True
+            return
         if not hasattr(ent, "bot_effects") or ent.bot_effects is None:
             ent.bot_effects = {}
 
@@ -489,6 +557,7 @@ class PowerUpManager:
 
     def clear_active(self) -> None:
         self.active.clear()
+        self.stored_return = False
         self._edge_linger = 0.0
         self.edge_boost_on = False
 
@@ -553,8 +622,11 @@ class PowerUpManager:
     def draw_hud(self, surface: pygame.Surface,
                  font_sm: pygame.font.Font,
                  font_xs: pygame.font.Font,
-                 screen_w: int, screen_h: int) -> None:
+                 screen_w: int, screen_h: int,
+                 stored_return: bool = False) -> None:
         slots = [(k, e) for k, e in self.active.items()]
+        if stored_return or self.stored_return:
+            slots.insert(0, (PU_RETURN, None))
         if self.edge_boost_on:
             slots.append(("EDGE", None))
         if not slots:
@@ -578,6 +650,12 @@ class PowerUpManager:
                 frac  = 1.0
                 secs  = ""
                 icon_key = None
+            elif kind == PU_RETURN:
+                color = POWERUP_DEFS[PU_RETURN]["color"]
+                label = "RETORNO"
+                frac  = 1.0
+                secs  = "ESPAÇO"
+                icon_key = None
             else:
                 d     = POWERUP_DEFS[kind]
                 color = d["color"]
@@ -589,7 +667,10 @@ class PowerUpManager:
             surface.blit(self._hud_panel_bg, (x - 3, y_base - 24))
 
             lbl_x = x
-            if icon_key and sprite_manager.is_real(icon_key):
+            if kind == PU_RETURN:
+                draw_anchor(surface, x + 7, y_base - 12, 8, color=color)
+                lbl_x = x + 17
+            elif icon_key and sprite_manager.is_real(icon_key):
                 icon = sprite_manager.get_scaled(icon_key, 14, 14)
                 surface.blit(icon, (x, y_base - 20))
                 lbl_x = x + 17
@@ -614,4 +695,5 @@ class PowerUpManager:
                     if len(self._hud_secs_cache) > 128:
                         self._hud_secs_cache.clear()
                     self._hud_secs_cache[secs] = ts
-                surface.blit(ts, (x + bar_w - ts.get_width(), y_base - 4))
+                secs_y = y_base - 20 if kind == PU_RETURN else y_base - 4
+                surface.blit(ts, (x + bar_w - ts.get_width(), secs_y))

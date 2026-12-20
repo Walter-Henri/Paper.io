@@ -259,6 +259,8 @@ class LanServer:
         for c in self._clients.values():
             c["queue"].clear()
             c["last_seq"] = -1
+            c["return_pending"] = 0
+            c["last_return_seq"] = -1
             c["dir"] = None
             c["last_resync_ts"] = 0.0
             c["last_skin_ts"] = 0.0
@@ -369,6 +371,8 @@ class LanServer:
                         # rápidas entre frames do host viravam só a última.
                         "queue": [],
                         "last_seq": -1,
+                        "return_pending": 0,
+                        "last_return_seq": -1,
                         "addr": addr[0],
                         "send_lock": send_lock,
                         "last_resync_ts": 0.0,
@@ -431,6 +435,19 @@ class LanServer:
                                         # antigo, última direção sobrescreve.
                                         c["dir"] = [dx, dy]
                                         c["queue"].clear()
+                elif mtype == "return":
+                    # Ativação do Retorno guardado: numerada igual à
+                    # direção, repetida/velha descartada. Cliente velho
+                    # nunca manda; host velho ignora o tipo desconhecido.
+                    seq = msg.get("seq")
+                    with self._lock:
+                        c = self._clients.get(cid)
+                        if c is not None and isinstance(seq, int) \
+                                and not isinstance(seq, bool) \
+                                and seq > c.get("last_return_seq", -1):
+                            c["last_return_seq"] = seq
+                            c["return_pending"] = min(
+                                4, c.get("return_pending", 0) + 1)
                 elif mtype == "pause":
                     # Convidado pediu pausa/retomada: quem decide é o host
                     # (main lê via pop_pause_request e ecoa no snapshot).
@@ -584,6 +601,15 @@ class LanServer:
                 return (0.0, 0.0)
             return float(c["dir"][0]), float(c["dir"][1])
 
+    def pop_client_return(self, cid: int) -> bool:
+        """True se o cliente pediu pra ativar o Retorno (consome 1)."""
+        with self._lock:
+            c = self._clients.get(cid)
+            if c is not None and c.get("return_pending", 0) > 0:
+                c["return_pending"] -= 1
+                return True
+            return False
+
     def clear_client_queue(self, cid: int) -> None:
         """Joga fora viradas enfileiradas (respawn: comando de antes da
         morte não pode virar o personagem recém-nascido). A direção
@@ -594,6 +620,7 @@ class LanServer:
             if c is not None:
                 c["queue"].clear()
                 c["dir"] = None
+                c["return_pending"] = 0
 
     def pop_pause_request(self) -> Optional[bool]:
         """Pedido de pausa/retomada novo de algum cliente, ou None."""
@@ -973,6 +1000,13 @@ class LanClient:
         if seq is not None:
             # número da virada: o host enfileira em ordem e descarta
             # repetida/velha, em vez de uma virada atropelar a outra.
+            msg["seq"] = int(seq)
+        self._send(msg)
+
+    def send_return(self, seq: Optional[int] = None) -> None:
+        """Pede pro host ativar o Retorno guardado (host decide)."""
+        msg: Dict[str, Any] = {"type": "return"}
+        if seq is not None:
             msg["seq"] = int(seq)
         self._send(msg)
 

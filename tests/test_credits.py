@@ -121,7 +121,7 @@ def test_button_not_clickable_with_panel_open():
 def test_credits_content_and_dates():
     assert credits.MAIN_DEVELOPER == "Walter Henrique <whsv>"
     assert credits.PRESENTATION_DATE == "11/12/2026"
-    assert LAST_UPDATE_DATE == "12/12/2026"
+    assert LAST_UPDATE_DATE == "20/12/2026"
     assert re.fullmatch(r"\d{2}/\d{2}/\d{4}", LAST_UPDATE_DATE)
     logins = [login for _, login, _ in credits.TEAM]
     assert logins == ["<whsv>", "<rlf6>", "<plsb>", "<gro2>", "<lfa2>"]
@@ -132,4 +132,4 @@ def test_credits_content_and_dates():
                      "Gabriel Rocha Oliveira",
                      "Landson Ferrer de Albuquerque"):
         assert expected in names
-    assert GAME_VERSION == "1.6.6"
+    assert GAME_VERSION == "1.7.0"

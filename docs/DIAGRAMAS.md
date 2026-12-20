@@ -1,4 +1,4 @@
-# Diagramas — PAPERWORLDS 1.6.6
+# Diagramas — PAPERWORLDS 1.7.0
 
 Os diagramas cobrem regras, multiplayer LAN (até 8 jogadores), bibliotecas, estados e dependências.
 

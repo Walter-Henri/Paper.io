@@ -65,6 +65,13 @@ class Entity:
         self.size_multiplier: float = 1.0
         self.shield_active: bool = False
         self.magnet_active: bool = False
+        # Retorno guardado (coletável raro): fica na manga até o dono
+        # ativar fora do território; morrer perde o item, igual efeito.
+        self.stored_return: bool = False
+        self.return_requested: bool = False
+        # Líder do ranque com vantagem clara: coroa sobre a cabeça e
+        # recompensa pra quem eliminar (quem decide é a GameSession).
+        self.is_leader: bool = False
         self._vis_radius: float = float(PLAYER_RADIUS)
         self._glow_cache: dict[int, pygame.Surface] = {}
         self._tag_surf: Optional[pygame.Surface] = None
@@ -179,6 +186,9 @@ class Entity:
             self.death_reason = reason
         self.deaths += 1
         self.alive        = False
+        self.stored_return = False
+        self.return_requested = False
+        self.is_leader = False
         self.trail.clear()
         self.trail.active = False
         self.outside      = False
@@ -267,6 +277,9 @@ class Entity:
             masked = scaled.copy()
             masked.blit(circ, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
             surface.blit(masked, (sx - diam // 2, sy - diam // 2))
+            self._draw_crown(surface, sx, sy, r)
+            self.draw_name_tag(surface, sx, sy, r,
+                               extra_lift=14 if self.is_leader else 0)
             return
         if sprite_manager.is_real("player.default"):
             diam   = r * 2 + 6
@@ -286,7 +299,31 @@ class Entity:
             pygame.draw.circle(surface, (255, 255, 255),
                                (sx + int(dx * offset), sy + int(dy * offset)), 3)
 
-        self.draw_name_tag(surface, sx, sy, r)
+        self._draw_crown(surface, sx, sy, r)
+        self.draw_name_tag(surface, sx, sy, r,
+                           extra_lift=14 if self.is_leader else 0)
+
+    def _draw_crown(self, surface: pygame.Surface,
+                    sx: int, sy: int, radius: int) -> None:
+        """Coroa dourada do líder, desenhada com primitivas sobre a cabeça."""
+        if not self.is_leader or not self.alive:
+            return
+        w = max(28, radius * 2 + 6)
+        h = max(15, radius + 4)
+        x0 = sx - w // 2
+        y1 = sy - radius - 4          # base da coroa
+        y0 = y1 - h                   # pontas
+        pts = [(x0, y1), (x0, y0 + h // 3), (x0 + w // 4, y0 + h // 2),
+               (sx, y0), (x0 + 3 * w // 4, y0 + h // 2),
+               (x0 + w, y0 + h // 3), (x0 + w, y1)]
+        pygame.draw.polygon(surface, (120, 82, 0),
+                            [(px + 1, py + 2) for px, py in pts])
+        pygame.draw.polygon(surface, (255, 200, 40), pts)
+        pygame.draw.polygon(surface, (90, 60, 0), pts, 2)
+        pygame.draw.rect(surface, (255, 226, 110),
+                         (x0, y1 - 3, w, 3))
+        for cx in (x0 + 2, sx, x0 + w - 2):
+            pygame.draw.circle(surface, (255, 240, 170), (cx, y0 + 1), 2)
 
     def draw_name_tag(self, surface: pygame.Surface,
                       sx: int, sy: int, radius: int,
@@ -345,6 +382,12 @@ class Player(Entity):
         self._override_key: Optional[int] = None
 
     def handle_keydown(self, key: int) -> None:
+        if key == pygame.K_SPACE:
+            # Ativa o Retorno guardado (se tiver). Quem resolve é a
+            # GameSession depois das colisões do tick: morte já decidida
+            # não é salva pelo teleporte.
+            self.return_requested = True
+            return
         d = self._KEY_DIR_MAP.get(key)
         if d is not None and len(self._buffered_dirs) < 8:
             self._buffered_dirs.append((d, key))

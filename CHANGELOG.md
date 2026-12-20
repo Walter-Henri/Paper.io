@@ -1,5 +1,14 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.7.0 (2026-12-20)
+
+### Coletável Retorno + Recompensa pelo líder
+- Novo coletável **Retorno** (âncora dourada desenhada com primitivas): item raro (peso de spawn 2 contra 10 dos comuns, ~3% de cada sorteio, no máximo 1 no chão por vez) que **não ativa na coleta** — fica guardado (1 por vez; coletar outro com um guardado deixa o item no chão) e aparece no HUD. Apertando **Espaço** fora do território, a cabeça volta ao ponto de saída do rastro e o loop fecha como conquista normal (claim, transferências e eliminações por captura incluídos). Dentro do território ou sem rastro aberto, não consome; a ativação resolve depois das colisões do tick, então morte já decidida não é salva pelo teleporte. Morrer perde o Retorno guardado.
+- Nova mecânica **Recompensa pelo líder**: após 10 s de partida, quem tiver pelo menos 300 células e 25% a mais de território que o segundo lugar ganha uma **coroa** dourada sobre a cabeça (empate ou vantagem pequena: ninguém é coroado) e mini coroa no ranking. Quem eliminar o líder recebe **um coletável aleatório** na hora (Retorno vai guardado; se já tiver um, sorteia outro) e **+1 vida garantida** se estiver faltando (teto de 4), com notificação e partículas douradas.
+- Bots coletam o Retorno com prioridade, ativam sob ameaça ou com rastro longo e inimigo perto, e tratam o líder coroado como alvo preferencial em hunt/intercept (evade/return continuam prioritários). No LAN, o host decide tudo: ativação do cliente vai como comando numerado (`return`), Retorno guardado e coroa viajam no snapshot em campos opcionais (`ret`/`leader`) — cliente/host antigos não quebram.
+- Versão 1.6.6 → **1.7.0** (feature nova: MINOR +1 e PATCH 0, pela regra de versionamento).
+- Verificação: `pytest` **297 passed** (11 novos em `tests/test_return_and_bounty.py`: coleta guardada sem empilhar, ativação fechando claim, não consome em casa, não salva morte decidida, raridade/teto no spawn, bot ativando sob ameaça, regras da coroa, recompensa com item e vida, sincronização LAN de Retorno e coroa), boot headless de 6 s sem crash, screenshots do item/HUD, do retorno fechando território e do líder coroado conferidas.
+
 ## 1.6.6 (2026-12-12)
 
 ### Botão de Créditos quadrado, com design próprio

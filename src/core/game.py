@@ -17,6 +17,7 @@ from src.config.game_config import (
     CAMERA_LERP, TRAIL_WIDTH, DIRECTIONS,
     MIN_CLAIM_POINTS, CLOSE_THRESHOLD, TRAIL_SAMPLE_DIST,
     MATCH_FORMATS, DEFAULT_MATCH_FORMAT, WIN_PERCENT, KILL_RADIUS,
+    STARTING_LIVES,
 )
 from src.entities.world     import World, WALL_SLIDE_SPEED_MULT
 from src.entities.player    import Player, Entity
@@ -24,7 +25,7 @@ from src.entities.bot       import Bot
 from src.systems.camera     import Camera
 from src.systems.collision  import check_collisions
 from src.systems.particles  import ParticleSystem
-from src.systems.powerups   import PowerUpManager, PowerUpItem, POWERUP_DEFS, PU_BOMB, ActiveEffect
+from src.systems.powerups   import PowerUpManager, PowerUpItem, POWERUP_DEFS, PU_BOMB, PU_RETURN, ActiveEffect
 from src.network.lan import sanitize_nickname
 from src.systems.sprite_manager import sprite_manager
 from src.core.brazil_maps   import STATE_ORDER, state_arena_polygon
@@ -171,6 +172,9 @@ class GameSession:
         # Estado interno da partida
         self.finished  = False
         self.won       = False
+        self._match_time: float = 0.0
+        self.leader_id: Optional[int] = None
+        self.last_bounty: Optional[tuple] = None  # (killer_id, kind, vida)
         self.notifications: List[dict] = []
         self.player_marker = 2.0
 
@@ -565,6 +569,13 @@ class GameSession:
             if self.finished:
                 return
 
+        # Retorno ativado neste tick resolve DEPOIS das colisões: se o
+        # rastro já foi cortado e a morte já foi decidida, o teleporte
+        # não salva ninguém (quem morreu nem consome o item).
+        self._process_return_requests()
+        if self.finished:
+            return
+
         # Power-ups (jogador + bots + humanos remotos). Sem o `collectors`,
         # o remoto passava por cima do item e no host não acontecia nada.
         remote_humans = [e for e in self.entities
@@ -583,6 +594,7 @@ class GameSession:
             on_player_collect=self._on_player_collect_pu,
             collectors=remote_humans,
             collector_bomb_callback=self._bot_bomb_claim,
+            player_entity=self.player,
         )
         self.pu_manager.update_bot_effects(dt, self.bots + remote_humans)
 
@@ -592,6 +604,8 @@ class GameSession:
         for e in self.entities:
             if getattr(e, "final_score_percent", None) is None:
                 e.score_percent = self.world.ownership_percent(e.id)
+        self._match_time += dt
+        self._update_leader()
 
         # Atualiza partículas e notificações
         self.particles.update(dt)
@@ -629,6 +643,141 @@ class GameSession:
         if self.entities and others_out and not self.player.permanent_out:
             self._finish(won=True, winner_id=self.player.id, end_reason="last_survivor")
             return
+
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~
+    #  Retorno (âncora) + Recompensa pelo líder                          ~
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~
+
+    def _process_return_requests(self) -> None:
+        for e in list(self.entities):
+            if getattr(e, "return_requested", False):
+                e.return_requested = False
+                self._activate_return(e)
+                if self.finished:
+                    return
+
+    def _nearest_own_point(self, e, x: float, y: float):
+        """Centro da célula própria mais perto de (x, y), ou None."""
+        cx, cy = self.world.world_to_cell(x, y)
+        for ring in range(0, 49):
+            best = None
+            best_d2 = None
+            for gy in range(cy - ring, cy + ring + 1):
+                for gx in range(cx - ring, cx + ring + 1):
+                    if max(abs(gx - cx), abs(gy - cy)) != ring:
+                        continue
+                    if not self.world.in_bounds_cell(gx, gy):
+                        continue
+                    wx = (gx + 0.5) * CELL_SIZE
+                    wy = (gy + 0.5) * CELL_SIZE
+                    if self.world.is_own_territory(wx, wy, e.id):
+                        d2 = (wx - x) ** 2 + (wy - y) ** 2
+                        if best_d2 is None or d2 < best_d2:
+                            best, best_d2 = (wx, wy), d2
+            if best is not None:
+                return best
+        return None
+
+    def _activate_return(self, e) -> bool:
+        """Usa o Retorno guardado: volta ao ponto de saída do rastro e
+        fecha o loop como conquista normal. Dentro do território ou
+        sem rastro aberto, não consome (clique errado não pune)."""
+        if self.finished or not e.alive or not getattr(e, "stored_return", False):
+            return False
+        if not e.outside or len(e.trail.points) < 2:
+            return False
+        if self.world.is_own_territory(e.x, e.y, e.id):
+            return False
+        self._join_pending_claim()
+        start = e.trail.points[0]
+        trail_snap = list(e.trail.points)
+        e.stored_return = False
+        e.trail.clear()
+        e.outside = False
+        e.drawing = False
+        e.x, e.y = start
+        self.particles.emit_ring(e.x, e.y, POWERUP_DEFS[PU_RETURN]["color"],
+                                 max_radius=52.0, life=0.4)
+        self.particles.emit_burst(e.x, e.y, POWERUP_DEFS[PU_RETURN]["color"],
+                                  count=16, speed=120, life=0.5)
+        if e is self.player:
+            self._play_sfx("powerup")
+            self._push_notif("Retorno usado!", POWERUP_DEFS[PU_RETURN]["color"])
+        if len(trail_snap) >= MIN_CLAIM_POINTS:
+            trail_snap.append(start)
+            if self._should_claim_async(trail_snap):
+                self._async_claim(e, trail_snap)
+            else:
+                claimed = self.world.claim_polygon(trail_snap, e.id)
+                e.cells_claimed_total += claimed
+                e.just_claimed = claimed > 0
+                e._last_claim_pts = trail_snap
+                if claimed > 0:
+                    self.particles.emit_claim(trail_snap, e.color)
+                    if e is self.player:
+                        self._play_sfx("claim2" if claimed >= 150 else "claim")
+                    self._check_capture_kills(e)
+        # Cabeça pousa dentro do próprio território (o ponto de saída é
+        # a borda): sem isso o próximo frame já abria rastro novo.
+        own_pt = self._nearest_own_point(e, e.x, e.y)
+        if own_pt is not None:
+            e.x, e.y = own_pt
+        if e is self.player:
+            self.camera.follow(e.x, e.y, lerp=1.0)
+        return True
+
+    # Coroa só com vantagem de verdade: 10 s de partida, pelo menos
+    # 300 células e 25% a mais que o segundo. Empate/início: ninguém.
+    LEADER_MIN_TIME = 10.0
+    LEADER_MIN_CELLS = 300
+    LEADER_MARGIN = 1.25
+
+    def _update_leader(self) -> None:
+        ranked = sorted(
+            (e for e in self.entities if e.alive and not e.permanent_out),
+            key=lambda e: self.world.count_owned(e.id), reverse=True)
+        leader = None
+        if self._match_time >= self.LEADER_MIN_TIME and len(ranked) >= 2:
+            top_cells = self.world.count_owned(ranked[0].id)
+            second_cells = self.world.count_owned(ranked[1].id)
+            if (top_cells >= self.LEADER_MIN_CELLS
+                    and top_cells > second_cells
+                    and top_cells >= second_cells * self.LEADER_MARGIN):
+                leader = ranked[0]
+        self.leader_id = leader.id if leader is not None else None
+        for e in self.entities:
+            e.is_leader = leader is not None and e is leader
+
+    def _grant_leader_reward(self, killer) -> None:
+        """Recompensa por eliminar o líder: 1 coletável aleatório na
+        hora (Retorno vai guardado; se já tem um, sorteia outro) e
+        +1 vida garantida se estiver faltando (teto: vidas iniciais)."""
+        kinds = list(POWERUP_DEFS.keys())
+        if getattr(killer, "stored_return", False):
+            kinds.remove(PU_RETURN)
+        kind = random.choice(kinds)
+        if killer is self.player:
+            self.pu_manager._apply(kind, killer.x, killer.y,
+                                   self._bomb_claim, entity=killer)
+            self.pu_manager.collected_counts[kind] = \
+                self.pu_manager.collected_counts.get(kind, 0) + 1
+            self.pu_manager.collect_version += 1
+        else:
+            self.pu_manager._apply_to_entity(kind, killer,
+                                             self._bot_bomb_claim)
+        life_up = killer.lives < STARTING_LIVES
+        if life_up:
+            killer.lives += 1
+        self.last_bounty = (killer.id, kind, life_up)
+        label = POWERUP_DEFS[kind]["label"]
+        extra = " +1 vida" if life_up else ""
+        self._push_notif(f"Recompensa pelo líder: {label}{extra}",
+                         POWERUP_DEFS[PU_RETURN]["color"])
+        self.particles.emit_burst(killer.x, killer.y,
+                                  POWERUP_DEFS[PU_RETURN]["color"],
+                                  count=20, speed=140, life=0.6)
+        if killer is self.player:
+            self._play_sfx("powerup")
 
     def _check_capture_kills(self, capturer: Entity, positions=None) -> None:
         """Só elimina quem ficou dentro da área que acabou de ser conquistada.
@@ -1002,6 +1151,7 @@ class GameSession:
             return 0
         if victim.lives <= 1:
             self._freeze_score(victim)
+        was_leader = bool(getattr(victim, "is_leader", False))
         stolen = 0
         if direct_transfer_to is not None:
             stolen = self.world.transfer_owner(victim.id, direct_transfer_to)
@@ -1013,6 +1163,12 @@ class GameSession:
                 self._play_sfx("death")
         if killer is not None and killer is not victim:
             killer.kills += 1
+        victim.is_leader = False
+        if self.leader_id == victim.id:
+            self.leader_id = None
+        if (was_leader and killer is not None and killer is not victim
+                and killer.alive and not self.finished):
+            self._grant_leader_reward(killer)
         if victim.permanent_out:
             if victim is self.player:
                 cause = {"trail_cut": f"{killer.name} cortou sua trilha!",
@@ -1189,7 +1345,11 @@ class GameSession:
         self._lan_process_disconnects()
 
         for cid, ent in self._lan_players.items():
-            if cid == 0 or not ent.alive:
+            if cid == 0:
+                continue
+            if self.lan_server.pop_client_return(cid) and ent.alive:
+                ent.return_requested = True
+            if not ent.alive:
                 continue
             dx, dy = self.lan_server.pop_client_dir(cid)
             if dx != 0.0 or dy != 0.0:
@@ -1259,6 +1419,8 @@ class GameSession:
                 tuple(sorted(self.pu_manager.active.keys())) if e is self.player
                 else tuple(sorted(getattr(e, "bot_effects", {}) or {})),
                 e.deaths, e.death_reason or "", e.last_killer_name,
+                bool(getattr(e, "stored_return", False)),
+                bool(getattr(e, "is_leader", False)),
             )
             if self._lan_last_ents.get(e.id) == sig and e.id in self._lan_meta_sent:
                 continue
@@ -1272,6 +1434,8 @@ class GameSession:
                 "deaths": e.deaths, "death_reason": e.death_reason or "",
                 "killer": e.last_killer_name,
                 "name": e.name, "kind": e.kind, "fx": list(sig[15]),
+                # campos opcionais novos: cliente velho ignora
+                "ret": sig[19], "leader": sig[20],
                 "color": list(e.color), "secondary": list(e.secondary),
                 "trail": self._net_trail_points(e.trail.points),
             })
@@ -1390,6 +1554,12 @@ class GameSession:
                 self._lan_input_seq += 1
                 self.lan_client.input_seq = self._lan_input_seq
                 self.lan_client.send_input(dx, dy, seq=self._lan_input_seq)
+        if getattr(self.player, "return_requested", False):
+            self.player.return_requested = False
+            if self.player.alive and not frozen:
+                self._lan_input_seq += 1
+                self.lan_client.input_seq = self._lan_input_seq
+                self.lan_client.send_return(seq=self._lan_input_seq)
 
         # Predição local VIA resolve_motion (antes era x+=dir*speed na mão —
         # atravessava parede/contorno e divergia >18px a cada snapshot).
@@ -1488,6 +1658,10 @@ class GameSession:
                     if "killer" in es:
                         ent.last_killer_name = str(es.get("killer") or "")
                     ent.shield_active = bool(es["shield_active"])
+                    if "ret" in es:
+                        ent.stored_return = bool(es["ret"])
+                    if "leader" in es:
+                        ent.is_leader = bool(es["leader"])
                     ent.score_percent = float(es.get("score", ent.score_percent))
                     if ent.permanent_out:
                         ent.final_score_percent = min(
