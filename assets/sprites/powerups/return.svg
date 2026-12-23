@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="48" height="48">
+  <!-- Mesmo desenho de draw_return_icon (src/systems/powerups.py):
+       placa azul-marinho com gradiente e brilho, moldura dourada em
+       camadas e âncora dourada com sombrinha. Geometria derivada das
+       proporções da função (placa r=41.5, âncora 0.92×); círculos do
+       pygame desenham a espessura pra dentro do raio, então cada
+       stroke aqui já vem convertido (r_svg = r_pygame - largura/2). -->
+  <defs>
+    <linearGradient id="placa" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#264A8A"/>
+      <stop offset="100%" stop-color="#0A1634"/>
+    </linearGradient>
+    <clipPath id="disco">
+      <circle cx="48" cy="48" r="41.5"/>
+    </clipPath>
+    <g id="ancora" fill="currentColor" stroke="currentColor">
+      <!-- argola do topo (anel com furo) -->
+      <circle cx="0" cy="-25.2" r="6.73" fill="none" stroke-width="8.98"/>
+      <!-- haste vertical com ponta arredondada -->
+      <line x1="0" y1="-25.2" x2="0" y2="22.14" stroke-width="9.16"/>
+      <circle cx="0" cy="22.14" r="4.58" stroke="none"/>
+      <!-- travessão com pontas redondas -->
+      <line x1="-19.85" y1="-11.45" x2="19.85" y2="-11.45" stroke-width="9.16"/>
+      <circle cx="-19.85" cy="-11.45" r="4.58" stroke="none"/>
+      <circle cx="19.85" cy="-11.45" r="4.58" stroke="none"/>
+      <!-- garras: arco aberto pra cima -->
+      <path d="M -24.6 11.78 A 25.06 14.59 0 1 0 24.6 11.78"
+            fill="none" stroke-width="8.98"/>
+      <!-- pontas triangulares das garras -->
+      <polygon points="29.17,-4.58 15.42,15.27 34.52,16.04" stroke="none"/>
+      <polygon points="-29.17,-4.58 -15.42,15.27 -34.52,16.04" stroke="none"/>
+    </g>
+  </defs>
+  <!-- placa com gradiente -->
+  <circle cx="48" cy="48" r="41.5" fill="url(#placa)"/>
+  <!-- faixa de brilho no topo, recortada pelo disco -->
+  <ellipse cx="48" cy="25.18" rx="29.88" ry="16.19"
+           fill="#FFFFFF" opacity="0.08" clip-path="url(#disco)"/>
+  <!-- moldura dourada em camadas: anel grosso + filete interno -->
+  <circle cx="48" cy="48" r="38.9" fill="none" stroke="#78540A" stroke-width="8.15"/>
+  <circle cx="48" cy="48" r="39.64" fill="none" stroke="#FFC828" stroke-width="5.19"/>
+  <circle cx="48" cy="48" r="38.9" fill="none" stroke="#FFE282" stroke-width="0.74"/>
+  <!-- âncora dourada com sombrinha -->
+  <use href="#ancora" transform="translate(50.91 53.4)" color="#060C1E"/>
+  <use href="#ancora" transform="translate(48 50.91)" color="#FFC828"/>
+</svg>

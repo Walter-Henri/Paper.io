@@ -109,6 +109,18 @@
     "loop": false,
     "categoria": "powerup"
   },
+  "powerup.return": {
+    "descricao": "Ícone do power-up Retorno (âncora guardada, Espaço volta fechando o rastro)",
+    "path": "assets/sprites/powerups/return.svg",
+    "scale": 1.0,
+    "width": 32,
+    "height": 32,
+    "opacity": 255,
+    "frames": 1,
+    "fps": 0,
+    "loop": false,
+    "categoria": "powerup"
+  },
   "effect.explosion": {
     "descricao": "Efeito visual da explosão da Bomba de Tinta",
     "path": null,

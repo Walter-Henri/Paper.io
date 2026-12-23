@@ -217,7 +217,7 @@ Os itens aparecem espalhados pela arena: **até 26 itens** simultâneos no mapa,
 | <img src="assets/sprites/powerups/shield.svg" alt="Ícone do item Escudo" width="48"> | **ESCUDO** (`SHIELD`) | 3 s | Protege a trilha do dono contra cortes: enquanto ativo, ninguém consegue cortar o seu rastro. |
 | <img src="assets/sprites/powerups/eagle.svg" alt="Ícone do item Visão" width="48"> | **VISÃO** (`EAGLE`) | 5 s | Câmera afastada (zoom 0,70, visão ~43% maior) com o jogador no centro — o "Eagle View". |
 | <img src="assets/sprites/powerups/magnet.svg" alt="Ícone do item Ímã" width="48"> | **ÍMÃ** (`MAGNET`) | 5 s | Atrai os itens próximos (raio de 240 px) para o jogador; também amplia em 1,6× o limiar de fechamento rápido da trilha. |
-| <img src="docs/images/coletaveis/retorno.png" alt="Ícone do item Retorno" width="48"> | **RETORNO** (`RETURN`) | guardado | Item raro: fica guardado ao coletar (1 por vez, HUD mostra o slot). Apertando **Espaço** fora do território, a cabeça volta ao ponto de saída do rastro e o loop fecha como conquista normal. Não consome dentro do território e não salva morte já decidida. |
+| <img src="assets/sprites/powerups/return.svg" alt="Ícone do item Retorno" width="48"> | **RETORNO** (`RETURN`) | guardado | Item raro: fica guardado ao coletar (1 por vez, HUD mostra o slot). Apertando **Espaço** fora do território, a cabeça volta ao ponto de saída do rastro e o loop fecha como conquista normal. Não consome dentro do território e não salva morte já decidida. |
 
 O HUD exibe os efeitos ativos e o painel **COLETADOS** conta quantos itens de cada tipo o jogador já pegou na partida.
 
