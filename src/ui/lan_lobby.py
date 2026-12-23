@@ -11,7 +11,7 @@ import pygame
 from src.config.game_config import SCREEN_WIDTH, MATCH_FORMATS, MATCH_FORMAT_KEYS, DEFAULT_MATCH_FORMAT, SKINS
 from src.core.brazil_maps import STATE_ORDER
 from src.network.lan import DEFAULT_LAN_PORT, LanClient, LanServer, sanitize_nickname, normalize_skin_idx
-from src.ui.ui_theme import draw_button, draw_panel, draw_snow, fit_text
+from src.ui.ui_theme import draw_button, draw_panel, fit_text
 
 # Segurar o BACKSPACE apaga sem parar, igual campo de texto de verdade:
 # primeiro apaga um na hora (KEYDOWN), espera um pouquinho e depois
@@ -58,7 +58,6 @@ class LanLobbyScreen:
         self._btn_connect = pygame.Rect(SCREEN_WIDTH // 2 - 150, 420, 300, 52)
         # Fileira de cores (SKINS): guarda (rect, skin_idx) e é refeita a cada draw.
         self._color_rects: list = []
-        self._pending_dt: float = 0.0
         # Estado do apagar contínuo (segurar BACKSPACE no nickname/IP).
         self._bs_held: bool = False
         self._bs_timer: float = 0.0
@@ -296,7 +295,6 @@ class LanLobbyScreen:
 
     def update(self, dt: float) -> str:
         """Atualiza o lobby; devolve 'start_client' quando o host der a largada."""
-        self._pending_dt += dt
         self._tick_backspace_repeat(dt)
         if self.mode == "client_wait" and self.client is not None:
             self.format_key = self.client.format_key
@@ -505,8 +503,6 @@ class LanLobbyScreen:
         surface.fill((18, 22, 34))
         panel = pygame.Rect(SCREEN_WIDTH // 2 - 260, 70, 520, 580)
         draw_panel(surface, panel, bg=(24, 28, 44, 240), border=(80, 120, 200), radius=16)
-        draw_snow(surface, self._pending_dt)
-        self._pending_dt = 0.0
 
         title = self.assets.font("medium").render("MULTIJOGADOR (LAN)", True, (110, 200, 255))
         surface.blit(title, title.get_rect(center=(SCREEN_WIDTH // 2, 115)))

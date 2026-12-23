@@ -25,7 +25,11 @@ from src.entities.bot       import Bot
 from src.systems.camera     import Camera
 from src.systems.collision  import check_collisions
 from src.systems.particles  import ParticleSystem
-from src.systems.powerups   import PowerUpManager, PowerUpItem, POWERUP_DEFS, PU_BOMB, PU_RETURN, ActiveEffect
+from src.systems.powerups   import (
+    PowerUpManager, PowerUpItem, POWERUP_DEFS, ActiveEffect,
+    PU_SIZE_UP, PU_SPEED, PU_BOMB, PU_SHIELD, PU_EAGLE, PU_MAGNET,
+    PU_RETURN, COMBO_DEFS, combo_colors,
+)
 from src.network.lan import sanitize_nickname
 from src.systems.sprite_manager import sprite_manager
 from src.core.brazil_maps   import STATE_ORDER, state_arena_polygon
@@ -41,6 +45,17 @@ RETURN_POPUP_COLLECT_TEXT = (
 RETURN_POPUP_COLLECT_SECONDS = 3.5
 RETURN_POPUP_HOME_TEXT = "Saia do território para usar o Retorno"
 RETURN_POPUP_HOME_SECONDS = 2.0
+
+# Banner de ativação de combo: rápido, pequeno, sem bloquear a
+# partida (mesmo espírito do pop-up do Retorno). Um por vez, com
+# fila curta pra dois combos no mesmo instante não se atropelarem.
+COMBO_BANNER_SECONDS = 1.6
+# Deslize Turbo: Turbo (2×) deslizando na barreira (1,5×) com o
+# boost dobrado pelo combo = 6× a velocidade base colado na borda.
+DESLIZE_TURBO_MULT = 6.0
+# Âncora Blindada: onda de choque na chegada do Retorno com Escudo.
+ANCORA_SHOCK_RADIUS = 150.0
+ANCORA_PUSH_PX = 92.0
 
 
 class _ClaimTask:
@@ -133,6 +148,9 @@ class GameSession:
         # Teletransportes do Retorno aguardando o próximo snapshot:
         # o cliente reproduz o efeito (saída/feixe/chegada) ao receber.
         self._lan_teleport_events: list = []
+        # Ativações/eventos de combo aguardando o próximo snapshot:
+        # o cliente reproduz partículas (e o banner, se for ele).
+        self._lan_combo_events: list = []
         self._winner_id: Optional[int] = None
         self._in_finish_broadcast: bool = False
         self._lan_disconnected_cids: set = set()  # quedas já processadas nesta sessão
@@ -148,6 +166,7 @@ class GameSession:
         self.particles = ParticleSystem()
         self.camera    = Camera()
         self.pu_manager = PowerUpManager(WORLD_WIDTH, WORLD_HEIGHT)
+        self.pu_manager.on_combo_event = self._on_combo_event
         if lan_client is None:
             self.pu_manager.seed_initial_items(self.world)
 
@@ -193,6 +212,14 @@ class GameSession:
         self.notifications: List[dict] = []
         # Pop-up de ensino do Retorno: {"text", "life", "total"} ou None.
         self.return_popup: Optional[dict] = None
+        # Banner de combo (só pro jogador local) + fila curta.
+        self.combo_banner: Optional[dict] = None
+        self._combo_banner_queue: List[str] = []
+        self._combo_fx_acc: float = 0.0   # relógio dos efeitos contínuos
+        self._ghost_acc: float = 0.0      # pós-imagens do Deslize Turbo
+        self._ghosts: list = []           # (x, y, r, cor, vida, vida_max)
+        self._eagle_scale: float = 0.70   # zoom atual da Visão (suave)
+        self._vignette_surf: Optional[pygame.Surface] = None
         self.player_marker = 2.0
 
     def _play_sfx(self, name: str) -> None:
@@ -207,6 +234,10 @@ class GameSession:
         self.particles.clear()
         self.notifications.clear()
         self.return_popup = None
+        self.combo_banner = None
+        self._combo_banner_queue.clear()
+        self._ghosts.clear()
+        self._lan_combo_events.clear()
         self.pu_manager.items.clear()
         self.pu_manager.particles.clear()
         self.pu_manager.bomb_anims.clear()
@@ -491,6 +522,7 @@ class GameSession:
         self.player.size_multiplier = self.pu_manager.size_multiplier
         self.player.shield_active = self.pu_manager.shield_active
         self.player.magnet_active = self.pu_manager.magnet_active
+        self.player.turbo_active = self.pu_manager.has(PU_SPEED)
         if self._shield_snd_cd > 0.0:
             self._shield_snd_cd = max(0.0, self._shield_snd_cd - dt)
 
@@ -522,10 +554,15 @@ class GameSession:
             e.update_visual(dt)
 
             # Velocidade de verdade neste frame:
-            # - deslizando na barreira (slide_sign != 0): 1.5× a velocidade base
-            # - solto: velocidade base, sem firula
+            # - deslizando na barreira (slide_sign != 0): 1.5× a atual
+            # - combo Deslize Turbo (Turbo + barreira): a barreira
+            #   dobra o boost do Turbo — 6× a velocidade base
+            # - solto: velocidade atual, sem firula
             if e.slide_sign != 0:
-                eff_speed = e.speed * WALL_SLIDE_SPEED_MULT
+                if getattr(e, "turbo_active", False):
+                    eff_speed = e.base_speed * DESLIZE_TURBO_MULT
+                else:
+                    eff_speed = e.speed * WALL_SLIDE_SPEED_MULT
             else:
                 eff_speed = e.speed
 
@@ -558,11 +595,13 @@ class GameSession:
 
         # Hora de checar as colisões
         shield_blocks: List[Entity] = []
+        ram_hits: List[Entity] = []
         kills = check_collisions(
             self.entities,
             self.player,
             self.pu_manager.shield_active,
             shield_blocks_out=shield_blocks,
+            ram_hits_out=ram_hits,
         )
         if shield_blocks and self.player in shield_blocks and self._shield_snd_cd <= 0.0:
             self._play_sfx("shield_hit")
@@ -586,6 +625,12 @@ class GameSession:
                 self._push_notif(f"{killer.name} tomou seu território!", (255, 120, 80))
             if self.finished:
                 return
+
+        # Aríete: quem atravessou escudo alheio paga o preço no
+        # próprio escudo (se sobreviveu ao tick).
+        for head in dict.fromkeys(ram_hits):
+            if head.alive:
+                self._apply_ram_cost(head)
 
         # Retorno ativado neste tick resolve DEPOIS das colisões: se o
         # rastro já foi cortado e a morte já foi decidida, o teleporte
@@ -616,6 +661,10 @@ class GameSession:
         )
         self.pu_manager.update_bot_effects(dt, self.bots + remote_humans)
 
+        # Combos sustentados: ativação (banner/partículas/LAN) uma
+        # vez por ligação + efeitos contínuos (espiral, anéis...).
+        self._update_combos(dt)
+
         # Placar — a partida só termina quando alguém pinta o estado inteiro.
         # Quem já foi eliminado em definitivo mantém a porcentagem congelada
         # da eliminação (o território dele já foi transferido/limpo).
@@ -631,6 +680,8 @@ class GameSession:
             n["life"] -= dt
         self.notifications = [n for n in self.notifications if n["life"] > 0]
         self._tick_return_popup(dt)
+        self._tick_combo_banner(dt)
+        self._tick_eagle_scale(dt)
 
         if self.player_marker > 0.0:
             self.player_marker = max(0.0, self.player_marker - dt)
@@ -764,6 +815,31 @@ class GameSession:
                 "x1": round(from_x, 1), "y1": round(from_y, 1),
                 "x2": round(e.x, 1), "y2": round(e.y, 1),
             })
+        # Combo Âncora Blindada: Retorno usado com Escudo ativo gera
+        # onda de choque na chegada que empurra inimigos próximos
+        # pra longe do pouso. Só posição: não mata, não corta rastro
+        # alheio e respeita os limites jogáveis do mapa.
+        shield_on = (self.pu_manager.shield_active if e is self.player
+                     else getattr(e, "shield_active", False))
+        if shield_on:
+            for other in self.entities:
+                if other is e or not other.alive or other.permanent_out:
+                    continue
+                dx = other.x - e.x
+                dy = other.y - e.y
+                dist = math.hypot(dx, dy)
+                if dist < 1.0 or dist > ANCORA_SHOCK_RADIUS:
+                    continue
+                push = ANCORA_PUSH_PX * (1.0 - dist / ANCORA_SHOCK_RADIUS) + 24.0
+                for frac in (1.0, 0.66, 0.33):
+                    nx = other.x + (dx / dist) * push * frac
+                    ny = other.y + (dy / dist) * push * frac
+                    if self.world.is_playable_point(nx, ny):
+                        other.x, other.y = nx, ny
+                        other.slide_sign = 0
+                        break
+            self._combo_fx("ancora_blindada", e, e.x, e.y,
+                           radius=ANCORA_SHOCK_RADIUS)
         if e is self.player:
             self.camera.follow(e.x, e.y, lerp=1.0)
         return True
@@ -1250,6 +1326,177 @@ class GameSession:
             if self.return_popup["life"] <= 0:
                 self.return_popup = None
 
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~
+    #  Combos entre itens                                               ~
+    # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~ ~
+
+    def _entity_kinds(self, e) -> set:
+        """Efeitos temporários ativos da entidade (jogador local lê do
+        pu_manager; bots/remotos, do bot_effects)."""
+        if e is self.player:
+            return set(self.pu_manager.active)
+        return set(getattr(e, "bot_effects", None) or {})
+
+    def _sustained_combos(self, e) -> set:
+        """Combos sustentados ligados pra entidade agora."""
+        if not e.alive:
+            return set()
+        kinds = self._entity_kinds(e)
+        combos = set()
+        if PU_SPEED in kinds and e.slide_sign != 0:
+            combos.add("deslize_turbo")
+        if PU_MAGNET in kinds and PU_SIZE_UP in kinds:
+            combos.add("campo_gravitacional")
+        if PU_SPEED in kinds and PU_MAGNET in kinds:
+            combos.add("vortice")
+        if PU_SHIELD in kinds and PU_SPEED in kinds:
+            combos.add("ariete")
+        # Visão de Águia é efeito de câmera: só faz sentido (e só
+        # anuncia) pro jogador local de cada tela.
+        if e is self.player and PU_EAGLE in kinds and PU_SPEED in kinds:
+            combos.add("visao_aguia")
+        return combos
+
+    def _show_combo_banner(self, combo_id: str) -> None:
+        """Banner rápido "COMBO: nome" só pro jogador local."""
+        if self.combo_banner is None:
+            self.combo_banner = {
+                "combo": combo_id,
+                "text": f"COMBO: {COMBO_DEFS[combo_id]['name']}",
+                "colors": combo_colors(combo_id),
+                "life": COMBO_BANNER_SECONDS,
+                "total": COMBO_BANNER_SECONDS,
+            }
+        elif len(self._combo_banner_queue) < 3:
+            self._combo_banner_queue.append(combo_id)
+
+    def _tick_combo_banner(self, dt: float) -> None:
+        if self.combo_banner is None:
+            return
+        self.combo_banner["life"] -= dt
+        if self.combo_banner["life"] <= 0:
+            self.combo_banner = None
+            if self._combo_banner_queue:
+                self._show_combo_banner(self._combo_banner_queue.pop(0))
+
+    def _combo_fx(self, combo_id: str, e, x: float, y: float,
+                  radius: float = 56.0, event: bool = True) -> None:
+        """Assinatura visual do combo: partículas/anel nas cores dos
+        dois itens, banner se for o jogador local e evento pro LAN
+        (host decide; cliente reproduz, cliente velho ignora)."""
+        color1, color2 = combo_colors(combo_id)
+        self.particles.emit_combo(x, y, color1, color2, radius=radius)
+        if e is self.player:
+            self._show_combo_banner(combo_id)
+        if self.lan_server is not None:
+            self._lan_combo_events.append({
+                "id": e.id, "combo": combo_id,
+                "x": round(x, 1), "y": round(y, 1),
+                "r": round(radius, 1), "event": event,
+            })
+
+    def _on_combo_event(self, combo_id: str, entity,
+                        x: float, y: float, radius: float) -> None:
+        """Combo de evento vindo do pu_manager (Bomba Colossal /
+        Implosão): entity None é o jogador local (caminho legado)."""
+        e = entity if entity is not None else self.player
+        self._combo_fx(combo_id, e, x, y,
+                       radius=max(56.0, radius), event=True)
+
+    def _apply_ram_cost(self, head) -> None:
+        """Preço do Aríete (balanceamento): atravessar o escudo alheio
+        não consome o Escudo inteiro na primeira vez — só o primeiro
+        corte de cada ativação é "grátis", e mesmo ele consome metade
+        do tempo restante do Escudo. Corte seguinte na mesma ativação
+        consome o Escudo por completo. Sem isso, Escudo+Turbo seria
+        invencibilidade ofensiva sem custo."""
+        if head is self.player:
+            eff = self.pu_manager.active.get(PU_SHIELD)
+        else:
+            eff = (getattr(head, "bot_effects", None) or {}).get(PU_SHIELD)
+        if eff is None:
+            return
+        if not getattr(head, "ram_used", False):
+            eff.elapsed += eff.seconds_left / 2.0
+            head.ram_used = True
+        else:
+            if head is self.player:
+                self.pu_manager.active.pop(PU_SHIELD, None)
+            else:
+                head.bot_effects.pop(PU_SHIELD, None)
+            head.shield_active = False
+            head.ram_used = False
+        self._combo_fx("ariete", head, head.x, head.y, event=True)
+
+    def _update_combos(self, dt: float, entities=None,
+                       local_only: bool = False) -> None:
+        """Liga/desliga combos sustentados (banner e partículas uma
+        vez por ativação, nunca por frame) e alimenta os efeitos
+        contínuos: espiral do Vórtice, anéis do Campo Gravitacional
+        e pós-imagens do Deslize Turbo."""
+        if entities is None:
+            entities = self.entities
+        for e in entities:
+            now = self._sustained_combos(e)
+            before = getattr(e, "active_combos", set())
+            for combo_id in sorted(now - before):
+                if local_only:
+                    color1, color2 = combo_colors(combo_id)
+                    self.particles.emit_combo(e.x, e.y, color1, color2)
+                    if e is self.player:
+                        self._show_combo_banner(combo_id)
+                else:
+                    self._combo_fx(combo_id, e, e.x, e.y, event=False)
+            e.active_combos = now
+            if PU_SHIELD not in self._entity_kinds(e):
+                e.ram_used = False
+
+        # Efeitos contínuos com relógio próprio (não por frame):
+        # custo fixo e pequeno mesmo com vários combos ligados.
+        self._combo_fx_acc += dt
+        if self._combo_fx_acc >= 0.06:
+            self._combo_fx_acc = 0.0
+            for e in entities:
+                combos = getattr(e, "active_combos", set())
+                if not e.alive:
+                    continue
+                if "vortice" in combos:
+                    c1, c2 = combo_colors("vortice")
+                    self.particles.emit_vortex(e.x, e.y, c1, c2)
+                if "campo_gravitacional" in combos:
+                    c1, c2 = combo_colors("campo_gravitacional")
+                    self.particles.emit_ring(
+                        e.x, e.y, c1, max_radius=92.0, life=0.38)
+                    self.particles.emit_ring(
+                        e.x, e.y, c2, max_radius=64.0, life=0.38)
+        # Pós-imagens do Deslize Turbo
+        self._ghost_acc += dt
+        if self._ghost_acc >= 0.03:
+            self._ghost_acc = 0.0
+            for e in entities:
+                if e.alive and "deslize_turbo" in getattr(
+                        e, "active_combos", set()):
+                    self._ghosts.append(
+                        [e.x, e.y, e.radius, e.color, 0.25, 0.25])
+            if len(self._ghosts) > 60:
+                del self._ghosts[:-60]
+        if self._ghosts:
+            alive_ghosts = []
+            for g in self._ghosts:
+                g[4] -= dt
+                if g[4] > 0:
+                    alive_ghosts.append(g)
+            self._ghosts = alive_ghosts
+
+    def _tick_eagle_scale(self, dt: float) -> None:
+        """Zoom da Visão: 0,70 sozinha; combo Visão de Águia (com
+        Turbo) abre pra 0,55. Transição suave nos dois sentidos."""
+        combo = (self.pu_manager.eagle_active
+                 and self.pu_manager.has(PU_SPEED))
+        target = 0.55 if combo else 0.70
+        self._eagle_scale += (target - self._eagle_scale) * min(
+            1.0, dt * 4.0)
+
     # Desenho na tela
     def _init_lan_players(self) -> None:
         """Cadastra os jogadores remotos do LAN na partida (host ou cliente).
@@ -1529,6 +1776,11 @@ class GameSession:
             # efeito de teletransporte do Retorno (saída/feixe/chegada).
             payload["teleports"] = self._lan_teleport_events
             self._lan_teleport_events = []
+        if self._lan_combo_events:
+            # Campo opcional: ativações/eventos de combo decididos no
+            # host; o cliente reproduz partículas e o próprio banner.
+            payload["combos"] = self._lan_combo_events
+            self._lan_combo_events = []
 
         self._lan_seq += 1  # só anda quando tem broadcast (heartbeat conta)
         self.lan_server.broadcast(payload)
@@ -1557,6 +1809,7 @@ class GameSession:
             ent.size_multiplier = self.pu_manager.size_multiplier
             ent.shield_active = "SHIELD" in fx
             ent.magnet_active = "MAGNET" in fx
+            ent.turbo_active = "SPEED" in fx
             return
         effs = getattr(ent, "bot_effects", None)
         if effs is None:
@@ -1569,6 +1822,7 @@ class GameSession:
                 effs[kind] = ActiveEffect(kind, POWERUP_DEFS[kind]["duration"])
         ent.size_multiplier = 2.0 if "SIZE_UP" in fx else 1.0
         ent.magnet_active = "MAGNET" in fx
+        ent.turbo_active = "SPEED" in fx
         ent.speed = ent.base_speed * (2.0 if "SPEED" in fx else 1.0)
 
     def lan_frozen_step(self, dt: float, keys) -> None:
@@ -1635,11 +1889,15 @@ class GameSession:
 
         # Predição local VIA resolve_motion (antes era x+=dir*speed na mão —
         # atravessava parede/contorno e divergia >18px a cada snapshot).
-        # Deslizando na barreira vale o mesmo 1.5× do host, senão a
-        # predição ficava pra trás toda vez que encostava na borda.
+        # Deslizando na barreira vale a mesma conta do host (1,5×, ou
+        # 6× a base no combo Deslize Turbo), senão a predição ficava
+        # pra trás toda vez que encostava na borda.
         if self.player.alive and not frozen:
             if self.player.slide_sign != 0:
-                eff_speed = self.player.speed * WALL_SLIDE_SPEED_MULT
+                if getattr(self.player, "turbo_active", False):
+                    eff_speed = self.player.base_speed * DESLIZE_TURBO_MULT
+                else:
+                    eff_speed = self.player.speed * WALL_SLIDE_SPEED_MULT
             else:
                 eff_speed = self.player.speed
             self.player.x, self.player.y, self.player.slide_sign = self.world.resolve_motion(
@@ -1786,6 +2044,23 @@ class GameSession:
                         float(tp["x1"]), float(tp["y1"]),
                         float(tp["x2"]), float(tp["y2"]),
                         POWERUP_DEFS[PU_RETURN]["color"])
+                for cb in st.get("combos", []):
+                    # Combo decidido no host: reproduz a assinatura
+                    # visual. Ativação sustentada do próprio jogador
+                    # já foi detectada localmente (banner não duplica);
+                    # evento do próprio jogador anuncia aqui.
+                    combo_id = cb.get("combo")
+                    if combo_id not in COMBO_DEFS:
+                        continue
+                    is_self = int(cb.get("id", -1)) == self.player.id
+                    if is_self and not cb.get("event"):
+                        continue
+                    color1, color2 = combo_colors(combo_id)
+                    self.particles.emit_combo(
+                        float(cb["x"]), float(cb["y"]), color1, color2,
+                        radius=float(cb.get("r", 56.0)))
+                    if is_self:
+                        self._show_combo_banner(combo_id)
                 # Placar local batendo com a grade que chegou
                 for e in self.entities:
                     if e.id not in {es["id"] for es in st.get("entities", [])} \
@@ -1832,6 +2107,12 @@ class GameSession:
         if not frozen and not self._lan_host_paused:
             # Pausado/contagem não come o tempo de leitura do pop-up.
             self._tick_return_popup(dt)
+            self._tick_combo_banner(dt)
+            self._tick_eagle_scale(dt)
+            # Combos sustentados do jogador local: detectados aqui
+            # (fx espelhado do host + predição da barreira).
+            self._update_combos(dt, entities=[self.player],
+                                local_only=True)
         if self.player_marker > 0.0:
             self.player_marker = max(0.0, self.player_marker - dt)
 
@@ -1859,6 +2140,7 @@ class GameSession:
                     e.draw(surface, (ox, oy))
             self.particles.draw(surface, ox, oy)
             self.pu_manager.draw_world(surface, ox, oy)
+            self._draw_combo_fx(surface, ox, oy)
             self._draw_player_marker(surface, self.player.x - ox, self.player.y - oy)
 
         if self.pu_manager.shield_active and not self.pu_manager.eagle_active:
@@ -1929,8 +2211,10 @@ class GameSession:
         surface.blit(dest, (sc * CELL_SIZE - int(ox), sr * CELL_SIZE - int(oy)))
 
     def _eagle_camera(self) -> tuple[float, float, float]:
-        """Zoom bem aberto, com o jogador sempre no meio da tela."""
-        scale = 0.70
+        """Zoom bem aberto, com o jogador sempre no meio da tela.
+        Visão sozinha: 0,70. Combo Visão de Águia (com Turbo):
+        0,55 — a transição é suave (_tick_eagle_scale)."""
+        scale = self._eagle_scale
         view_w = SCREEN_WIDTH / scale
         view_h = SCREEN_HEIGHT / scale
         cam_x = self.player.x - view_w / 2.0
@@ -2034,6 +2318,102 @@ class GameSession:
             self.player.x * scale + off_x,
             self.player.y * scale + off_y,
         )
+        # Vinheta de vento do combo Visão de Águia: bordas escurecidas
+        # em ciano com riscos de velocidade, força proporcional ao
+        # quanto o zoom já abriu além dos 0,70 da Visão sozinha.
+        if scale < 0.685:
+            strength = min(1.0, (0.70 - scale) / 0.15)
+            if self._vignette_surf is None:
+                vig = pygame.Surface(
+                    (SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
+                for i in range(46):
+                    alpha = int(150 * (1.0 - i / 46.0) ** 2)
+                    pygame.draw.rect(
+                        vig, (6, 26, 40, alpha),
+                        (i, i, SCREEN_WIDTH - 2 * i,
+                         SCREEN_HEIGHT - 2 * i), 1)
+                rng = random.Random(42)
+                for _ in range(26):
+                    y = rng.randrange(SCREEN_HEIGHT)
+                    x = rng.choice((rng.randrange(0, 190),
+                                    rng.randrange(SCREEN_WIDTH - 190,
+                                                  SCREEN_WIDTH)))
+                    ln = rng.randrange(46, 130)
+                    pygame.draw.line(
+                        vig, (160, 230, 255, rng.randrange(50, 130)),
+                        (x, y), (x + ln, y), 2)
+                self._vignette_surf = vig
+            self._vignette_surf.set_alpha(int(255 * strength))
+            surface.blit(self._vignette_surf, (0, 0))
+
+    def _draw_combo_fx(self, surface: pygame.Surface,
+                       ox: float, oy: float) -> None:
+        """Efeitos contínuos dos combos sustentados, por cima do
+        mundo: pós-imagens e linhas de velocidade do Deslize Turbo,
+        anéis de atração do Campo Gravitacional e anel ciano do
+        Aríete armado (Escudo+Turbo)."""
+        # Pós-imagens do Deslize Turbo (círculos desbotando atrás)
+        for gx, gy, gr, gcolor, life, life_max in self._ghosts:
+            sx, sy = int(gx - ox), int(gy - oy)
+            if sx < -40 or sx > SCREEN_WIDTH + 40 or \
+                    sy < -40 or sy > SCREEN_HEIGHT + 40:
+                continue
+            frac = max(0.0, life / life_max)
+            ghost = pygame.Surface((gr * 2 + 2, gr * 2 + 2),
+                                   pygame.SRCALPHA)
+            pygame.draw.circle(
+                ghost, (*gcolor, int(120 * frac)),
+                (gr + 1, gr + 1), max(2, int(gr * (0.6 + 0.4 * frac))))
+            surface.blit(ghost, (sx - gr - 1, sy - gr - 1))
+        t = pygame.time.get_ticks() / 1000.0
+        for e in self.entities:
+            if not e.alive:
+                continue
+            combos = getattr(e, "active_combos", set())
+            if not combos:
+                # Cliente: remoto não tem active_combos local — deriva
+                # dos flags espelhados do host.
+                kinds = self._entity_kinds(e)
+                combos = set()
+                if PU_MAGNET in kinds and PU_SIZE_UP in kinds:
+                    combos.add("campo_gravitacional")
+                if PU_SHIELD in kinds and PU_SPEED in kinds:
+                    combos.add("ariete")
+            if not combos:
+                continue
+            sx, sy = int(e.x - ox), int(e.y - oy)
+            if sx < -120 or sx > SCREEN_WIDTH + 120 or \
+                    sy < -120 or sy > SCREEN_HEIGHT + 120:
+                continue
+            if "campo_gravitacional" in combos:
+                c1, c2 = combo_colors("campo_gravitacional")
+                pulse = 0.5 + 0.5 * math.sin(t * 6.0)
+                pygame.draw.circle(
+                    surface, c1, (sx, sy),
+                    int(52 + 10 * pulse), 2)
+                pygame.draw.circle(
+                    surface, c2, (sx, sy),
+                    int(38 + 7 * (1.0 - pulse)), 2)
+            if "ariete" in combos:
+                c_turbo = POWERUP_DEFS[PU_SPEED]["color"]
+                pygame.draw.circle(
+                    surface, c_turbo, (sx, sy), e.radius + 16, 2)
+            if "deslize_turbo" in combos:
+                # Linhas de velocidade atrás da cabeça, nas cores do
+                # Turbo e da barreira.
+                dx, dy = e.direction
+                norm = math.hypot(dx, dy) or 1.0
+                dx, dy = dx / norm, dy / norm
+                px, py = -dy, dx
+                c1, c2 = combo_colors("deslize_turbo")
+                for i, off in enumerate((-14, -7, 0, 7, 14)):
+                    ln = 54 - abs(off) * 2
+                    x1 = sx - dx * (e.radius + 6) + px * off
+                    y1 = sy - dy * (e.radius + 6) + py * off
+                    pygame.draw.line(
+                        surface, c1 if i % 2 else c2,
+                        (int(x1), int(y1)),
+                        (int(x1 - dx * ln), int(y1 - dy * ln)), 3)
 
     def _draw_player_marker(self, surface: pygame.Surface,
                             sx: float, sy: float) -> None:

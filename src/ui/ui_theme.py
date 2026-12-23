@@ -4,31 +4,7 @@ As cores oficiais do PaperWorlds: azul-marinho (#0B1F44), creme (#F7EED6) e dour
 """
 
 from __future__ import annotations
-import random
 import pygame
-from src.systems.theme_manager import theme_manager
-
-_SNOWFLAKES: list[list[float]] = []
-
-
-def draw_snow(surface: pygame.Surface, dt: float = 0.016) -> None:
-    """Joga os floquinhos de neve na tela quando o Tema Natalino está ligado."""
-    if not theme_manager.is_christmas():
-        return
-    dt = min(max(dt, 0.0), 0.1)  # dt real, mas sem teleporte após engasgo
-    sw, sh = surface.get_size()
-    if not _SNOWFLAKES:
-        for _ in range(45):
-            _SNOWFLAKES.append([
-                random.uniform(0, sw),
-                random.uniform(0, sh),
-                random.uniform(22, 55),
-                random.uniform(1.5, 3.5),
-            ])
-    for flake in _SNOWFLAKES:
-        flake[1] = (flake[1] + flake[2] * dt) % sh
-        flake[0] = (flake[0] + random.uniform(-8, 8) * dt) % sw
-        pygame.draw.circle(surface, (240, 248, 255), (int(flake[0]), int(flake[1])), int(flake[3]))
 
 
 def fit_text(
@@ -79,17 +55,9 @@ def draw_panel(
         pygame.draw.rect(shadow, (0, 0, 0, 120), shadow.get_rect(), border_radius=radius)
         surface.blit(shadow, (rect.x + shadow_offset, rect.y + shadow_offset))
 
-    if theme_manager.is_christmas():
-        pal = theme_manager.get_palette()
-        bg = pal["panel_bg"]
-        border = pal["panel_border"]
-
     panel = pygame.Surface((rect.w, rect.h), pygame.SRCALPHA)
     pygame.draw.rect(panel, bg, panel.get_rect(), border_radius=radius)
     pygame.draw.rect(panel, border, panel.get_rect(), 2, border_radius=radius)
-    if theme_manager.is_christmas():
-        # Nevezinha discreta no topo do painel
-        pygame.draw.line(panel, (240, 248, 255), (radius, 2), (rect.w - radius, 2), 3)
     surface.blit(panel, rect.topleft)
 
 
@@ -129,12 +97,6 @@ def draw_button(
 
     pygame.draw.rect(surface, fill, draw_rect, border_radius=radius)
     pygame.draw.rect(surface, border, draw_rect, 2 if hovered else 1, border_radius=radius)
-    if theme_manager.is_christmas():
-        pygame.draw.line(
-            surface, (240, 248, 255),
-            (draw_rect.x + radius, draw_rect.y + 1),
-            (draw_rect.right - radius, draw_rect.y + 1), 2,
-        )
 
     lbl = fit_text(font, text, text_color, draw_rect.w - 24 - text_pad_left)
     surface.blit(

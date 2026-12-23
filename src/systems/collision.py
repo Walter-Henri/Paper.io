@@ -11,6 +11,9 @@ Como funciona a eliminação (regra do Paper.io):
       (killer=cabeça que tocou, victim=dono da trilha). Quem cortou
       nunca morre por isso e ainda fica com o território da vítima.
     - Se o DONO da trilha estiver de escudo, o escudo segura o corte.
+    - Combo Aríete (Escudo+Turbo em quem corta): o corte ATRAVESSA o
+      escudo do dono e mata mesmo assim — o custo no escudo de quem
+      cortou é aplicado pelo game.py (ram_hits_out).
 
 Devolve a lista de pares (killer, victim), sem repetir vítima.
 Quem aplica a morte de fato não é aqui — isso fica com o game.py.
@@ -58,6 +61,7 @@ def check_collisions(
     player_entity: Entity,
     shield_active: bool,
     shield_blocks_out: Optional[List[Entity]] = None,
+    ram_hits_out: Optional[List[Entity]] = None,
 ) -> List[Tuple[Entity, Entity]]:
     """
     Confere as colisões de trilha com cabeça entre todo mundo que está vivo.
@@ -114,9 +118,17 @@ def check_collisions(
                 or getattr(trail_owner, "shield_active", False)
             )
             if trail_owner_shielded:
-                if shield_blocks_out is not None:
-                    shield_blocks_out.append(trail_owner)
-                continue   # Dono protegido, então pula esse corte e segue pras outras trilhas
+                # Aríete: quem corta de Escudo+Turbo atravessa o
+                # escudo do dono da trilha. O corte vale (mata) e o
+                # game.py cobra o preço no escudo do cortador.
+                ram = (getattr(head, "shield_active", False)
+                       and getattr(head, "turbo_active", False))
+                if not ram:
+                    if shield_blocks_out is not None:
+                        shield_blocks_out.append(trail_owner)
+                    continue   # Dono protegido, então pula esse corte e segue pras outras trilhas
+                if ram_hits_out is not None:
+                    ram_hits_out.append(head)
 
             # Sem break: cabeça que corta DUAS trilhas no mesmo frame mata
             # os dois donos. Antes só o primeiro da lista morria.

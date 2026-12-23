@@ -14,6 +14,15 @@ def test_default_is_padrao_without_sprites():
     assert tm.interface_theme == "padrao" and tm.show_bg is False
     assert tm.label() == "Tema Padrão"
 
+def test_removed_theme_save_falls_back_to_padrao():
+    # Save de versão antiga com tema removido: cai no Padrão sem
+    # crash e sem apagar o resto do progresso.
+    assert normalize_interface_theme("natalino") == "padrao"
+    tm = ThemeManager()
+    tm.set_interface_theme("natalino")
+    assert tm.interface_theme == "padrao" and tm.show_bg is False
+    assert list(INTERFACE_THEMES) == ["padrao", "atual", "arte_gif"]
+
 def test_unknown_value_falls_back_to_padrao():
     assert normalize_interface_theme("lixo") == "padrao"
     assert normalize_interface_theme(None) == "padrao"
@@ -48,16 +57,13 @@ def test_settings_to_interface_and_back():
     _click(menu, menu._settings_btn_rects["interface"])
     assert menu.show_interface_settings is True
     menu.draw(surf)
-    assert set(menu._interface_btn_rects) == {"padrao", "atual", "arte_gif", "natalino", "back"}
+    assert set(menu._interface_btn_rects) == {"padrao", "atual", "arte_gif", "back"}
     _click(menu, menu._interface_btn_rects["atual"])
     assert theme_manager.interface_theme == "atual" and theme_manager.show_bg is True
     menu.draw(surf)  # tema atual: caminho com sprite de bg, sem quebrar
     _click(menu, menu._interface_btn_rects["arte_gif"])
     assert theme_manager.interface_theme == "arte_gif" and theme_manager.show_bg is True
     menu.draw(surf)  # tema arte GIF: caminho com GIF animado, sem quebrar
-    _click(menu, menu._interface_btn_rects["natalino"])
-    assert theme_manager.interface_theme == "natalino" and theme_manager.show_bg is True
-    menu.draw(surf)  # tema natalino: caminho com bg natalino + neve, sem quebrar
     _click(menu, menu._interface_btn_rects["back"])
     assert menu.show_settings is True and menu.show_interface_settings is False
     menu.draw(surf)

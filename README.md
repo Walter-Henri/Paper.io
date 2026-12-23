@@ -1,9 +1,9 @@
 # PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.7.4-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.8.0-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
-[![Tests](https://img.shields.io/badge/Tests-309%20passed-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-314%20passed-brightgreen)](tests/)
 
 **PAPERWORLDS** é um jogo de ação e estratégia de captura de território desenvolvido em Python e Pygame. Inspirado em clássicos do gênero, o jogo se destaca por utilizar os contornos geográficos reais dos **27 estados brasileiros** como arenas. O objetivo é traçar trilhas, fechar polígonos e pintar o mapa, eliminando adversários e sobrevivendo até dominar a área jogável.
 
@@ -65,7 +65,7 @@
 - 👑 **Recompensa pelo líder:** quem lidera o ranking com vantagem clara ganha uma coroa sobre a cabeça; quem eliminar o líder recebe um coletável aleatório na hora e recupera 1 vida se estiver faltando.
 - 🌐 **Multiplayer (LAN):** até **8 jogadores simultâneos** em rede local, formatos **1v1 (2), 2v2 (4) e 4v4 (8)**, todos contra todos (FFA, sem times), com host autoritativo e sincronização da grade de território em tempo real.
 - 🗺️ **Campanha solo em 27 níveis:** mapas dos estados em ordem crescente de área geográfica real (1 Distrito Federal → 27 Amazonas), com tela de vitória e "Próximo Nível".
-- 🎨 **Temas de Interface:** Tema Padrão (padrão inicial, sem sprites de fundo), Arte (mapa do Brasil em papel), Arte (GIF) (a mesma arte animada) e Tema Natalino (backgrounds natalinos com neve), em Configurações → Configurações de Interface.
+- 🎨 **Temas de Interface:** Tema Padrão (padrão inicial, sem sprites de fundo), Arte (mapa do Brasil em papel) e Arte (GIF) (a mesma arte animada), em Configurações → Configurações de Interface.
 
 ---
 
@@ -160,14 +160,14 @@ A condição de derrota individual (Game Over sem encerrar a partida) ocorre ao 
 
 ## Telas do Jogo
 
-### Menu inicial — 4 temas de interface
+### Menu inicial — 3 temas de interface
 
 A tela inicial muda conforme o tema escolhido em Configurações → Configurações de Interface. A escolha fica salva e vale para menu, seleção, vitória e game over.
 
-| Tema Padrão | Arte | Tema Natalino |
-| :---: | :---: | :---: |
-| ![Menu do Tema Padrão: fundo escuro procedural com grade e botões do jogo](docs/images/menu_padrao.png) | ![Menu do tema Arte: mapa do Brasil em papel, arte única](docs/images/menu_arte.jpg) | ![Menu do Tema Natalino: arte de Natal com neve, árvore e Papai Noel](docs/images/menu_natalino.jpg) |
-| Fundo procedural com grade e botões do jogo | Mapa do Brasil em papel, arte única | Arte de Natal com neve e flocos |
+| Tema Padrão | Arte |
+| :---: | :---: |
+| ![Menu do Tema Padrão: fundo escuro procedural com grade e botões do jogo](docs/images/menu_padrao.png) | ![Menu do tema Arte: mapa do Brasil em papel, arte única](docs/images/menu_arte.jpg) |
+| Fundo procedural com grade e botões do jogo | Mapa do Brasil em papel, arte única |
 
 O tema **Arte (GIF)** usa a mesma arte do tema Arte, mas animada (GIF de 49 frames) — é o único background animado do jogo.
 
@@ -220,6 +220,21 @@ Os itens aparecem espalhados pela arena: **até 26 itens** simultâneos no mapa,
 | ⚓ | **RETORNO** (`RETURN`) | guardado | Item raro: fica guardado ao coletar (1 por vez, HUD mostra o slot). Apertando **Espaço** fora do território, a cabeça volta ao ponto de saída do rastro e o loop fecha como conquista normal. Não consome dentro do território e não salva morte já decidida. |
 
 O HUD exibe os efeitos ativos e o painel **COLETADOS** conta quantos itens de cada tipo o jogador já pegou na partida.
+
+### Combos entre itens
+
+Quando duas propriedades combinam, o combo ativa com assinatura visual própria: banner rápido **"COMBO: nome"**, anel e partículas nas cores dos dois itens e os slots dos dois efeitos pulsando juntos no HUD. Bots também ativam combos (banner só para o jogador local) e, no LAN, o host decide e os clientes reproduzem os efeitos.
+
+| Combo | Itens | Efeito |
+| :--- | :--- | :--- |
+| **Bomba Colossal** | Expansão + Bomba | A explosão dobra o raio (90 → 180 px), com onda de choque em duas cores. |
+| **Deslize Turbo** | Turbo + barreira | Deslizando colado na barreira com Turbo, o multiplicador da barreira dobra o boost: **6× a velocidade base** (Turbo solto segue 2×; barreira sem Turbo segue 1,5×). Linhas de velocidade e pós-imagens da cabeça enquanto durar. |
+| **Campo Gravitacional** | Ímã + Expansão | O raio do Ímã dobra (240 → 480 px), com anéis de atração visíveis ao redor da cabeça. |
+| **Vórtice** | Turbo + Ímã | Em velocidade, o Ímã puxa bem mais rápido (190 → 430 px/s), varrendo os itens do caminho com rastro espiral de partículas. |
+| **Âncora Blindada** | Escudo + Retorno | Usar o Retorno com Escudo ativo gera uma onda de choque na chegada que empurra inimigos próximos para longe do pouso (só posição: não mata nem corta rastro alheio). |
+| **Implosão** | Bomba + Ímã | Ao coletar a Bomba com Ímã ativo, os coletáveis ao redor são puxados para o centro antes da explosão — e continuam coletáveis depois. |
+| **Visão de Águia** | Visão + Turbo | O zoom abre ainda mais (0,70 → 0,55) com vinheta de vento nas bordas da tela; volta suave ao expirar qualquer um dos dois. |
+| **Aríete** | Escudo + Turbo | Cortar o rastro de um inimigo protegido por Escudo **atravessa** o escudo dele. **Balanceamento:** só o primeiro corte de cada ativação do Escudo é "grátis" — e mesmo ele consome **metade do tempo restante** do seu Escudo; um segundo corte na mesma ativação consome o Escudo por completo. |
 
 ---
 
@@ -367,7 +382,8 @@ paperworlds/
 │   ├── test_map_order.py         # ordem dos estados por área real
 │   ├── test_stability_formats.py # formatos 1v1/2v2/4v4
 │   ├── test_powerups_lan.py      # coletáveis no multiplayer
-│   ├── test_interface_theme.py   # Tema Padrão / Arte / Arte (GIF) / Tema Natalino
+│   ├── test_interface_theme.py   # Tema Padrão / Arte / Arte (GIF)
+│   ├── test_combos.py            # os 8 combos entre itens + Aríete balanceado
 │   └── test_arte_gif_theme.py      # Arte (GIF): registro, animação, fallback
 │
 └── docs/
@@ -495,7 +511,7 @@ A pasta `docs/diagramas/` contém a documentação técnica atomizada, com diagr
 - **Território:** claim pinta a trilha fina (sem faixa extra), flood exclui o halo externo, ponte de claim não atravessa terra inimiga, respawn encontra bolsos pequenos, claim rápido não é mais descartado.
 - **IA/bots:** amostragem uniforme, retorno preferindo o próprio território, evade com lookahead 28, sem reversão de 180°, intercept validado e anti-stuck corrigido. Jogador: toque de direção vence a tecla segurada; tecla vale no countdown.
 - **Mapas e progressão:** 27 estados em ordem crescente de área geográfica real (1 DF → 27 Amazonas); campanha começa no nível 1; vitória no 27 encerra a campanha.
-- **Temas de interface:** Tema Padrão (padrão), Arte (mapa do Brasil em papel, JPG estático), Arte (GIF) (a mesma arte animada, 49 frames) e Tema Natalino, com persistência em `save.json`.
+- **Temas de interface:** Tema Padrão (padrão), Arte (mapa do Brasil em papel, JPG estático) e Arte (GIF) (a mesma arte animada, 49 frames), com persistência em `save.json`.
 - **Verificação:** **165 testes passando** (`pytest`), `pyflakes` limpo, boot headless de 6 s sem crash. Detalhes em [AUDITORIA_CORRECAO.md](AUDITORIA_CORRECAO.md).
 
 ### **v1.3.41** (2026-12-01)

@@ -148,6 +148,38 @@ class ParticleSystem:
         self.emit_ring(x2, y2, color, max_radius=62.0, life=0.5)
         self.emit_ring(x2, y2, white, max_radius=34.0, life=0.35)
 
+    def emit_combo(self, x: float, y: float,
+                   color1: Tuple[int, int, int],
+                   color2: Tuple[int, int, int],
+                   radius: float = 56.0) -> None:
+        """Assinatura visual de ativação de combo: explosão de
+        partículas nas cores dos dois itens + dois anéis, um de
+        cada cor, expandindo juntos."""
+        self.emit_burst(x, y, color1, count=18, speed=170, life=0.55)
+        self.emit_burst(x, y, color2, count=18, speed=140, life=0.55)
+        self.emit_ring(x, y, color1, max_radius=radius, life=0.45)
+        self.emit_ring(x, y, color2, max_radius=radius * 0.72,
+                       life=0.5)
+
+    def emit_vortex(self, x: float, y: float,
+                    color1: Tuple[int, int, int],
+                    color2: Tuple[int, int, int]) -> None:
+        """Espiral do Vórtice (Turbo+Ímã): partículas orbitando a
+        cabeça e fechando pro centro, nas cores dos dois itens."""
+        for i in range(4):
+            ang = random.uniform(0, math.tau)
+            r = random.uniform(34.0, 52.0)
+            px = x + math.cos(ang) * r
+            py = y + math.sin(ang) * r
+            # velocidade tangencial (giro) + um empurrão pro centro
+            vx = -math.sin(ang) * 190.0 - math.cos(ang) * 70.0
+            vy = math.cos(ang) * 190.0 - math.sin(ang) * 70.0
+            self._add(Particle(
+                px, py, vx, vy, random.uniform(0.3, 0.45),
+                color1 if i % 2 else color2,
+                size=random.randint(2, 4), gravity=0.0,
+            ))
+
     def update(self, dt: float) -> None:
         if self.particles:
             for _ in range(len(self.particles)):

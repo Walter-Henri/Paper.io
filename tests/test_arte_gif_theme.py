@@ -26,7 +26,7 @@ ARTE_GIF_LABEL = "Arte (GIF)"
 def test_arte_gif_registered():
     assert "arte_gif" in INTERFACE_THEMES
     assert INTERFACE_THEMES["arte_gif"] == ARTE_GIF_LABEL
-    assert list(INTERFACE_THEMES) == ["padrao", "atual", "arte_gif", "natalino"]
+    assert list(INTERFACE_THEMES) == ["padrao", "atual", "arte_gif"]
 
 
 def test_normalize_arte_gif():
@@ -49,7 +49,6 @@ def test_arte_gif_enables_bg():
     tm.set_interface_theme("arte_gif")
     assert tm.interface_theme == "arte_gif"
     assert tm.show_bg is True
-    assert tm.is_christmas() is False
     assert tm.label() == ARTE_GIF_LABEL
 
 
@@ -62,9 +61,9 @@ def test_toggle_bg_from_arte_gif():
     assert tm.interface_theme == "atual"
 
 
-def test_theme_cycling_four_themes():
+def test_theme_cycling_three_themes():
     tm = ThemeManager()
-    for theme in ("padrao", "atual", "arte_gif", "natalino", "padrao"):
+    for theme in ("padrao", "atual", "arte_gif", "padrao"):
         tm.set_interface_theme(theme)
         assert tm.interface_theme == theme
 
@@ -108,13 +107,13 @@ def test_menu_draws_arte_gif_and_buttons_fit():
     menu = MainMenu(Assets())
     surf = pygame.Surface((1280, 720))
     menu.show_interface_settings = True
-    menu.draw(surf)  # painel com os 4 temas + Voltar desenhando sem quebrar
+    menu.draw(surf)  # painel com os 3 temas + Voltar desenhando sem quebrar
     rects = menu._interface_btn_rects
-    assert set(rects) == {"padrao", "atual", "arte_gif", "natalino", "back"}
+    assert set(rects) == {"padrao", "atual", "arte_gif", "back"}
     for key, rect in rects.items():
         assert 0 <= rect.top and rect.bottom <= 720, f"botão fora da tela: {key}"
     # de cima pra baixo: Voltar fica depois do último tema, sem encavalar
-    assert rects["back"].top > rects["natalino"].bottom
+    assert rects["back"].top > rects["arte_gif"].bottom
     _click(menu, rects["arte_gif"])
     assert theme_manager.interface_theme == "arte_gif"
     menu.draw(surf)  # menu rodando com o GIF animado, sem quebrar

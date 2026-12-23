@@ -230,58 +230,7 @@ SPRITE_CONFIG: dict = {
         "fps":     0,
         "loop":    False,
     },
-    "bg.game": {
-        "path":    "assets/sprites/backgrounds/fundo_natal.jpeg",
-        "scale":   1.0,
-        "width":   None,
-        "height":  None,
-        "opacity": 255,
-        "frames":  1,
-        "fps":     0,
-        "loop":    False,
-    },
-    # fundos de Natal (mesmos caminhos de assets/data/sprites.json;
-    # quem manda é o JSON — isto aqui só vale se ele falhar ao carregar)
-    "bg.menu_natal": {
-        "path":    "assets/sprites/backgrounds/interface_natal.png",
-        "scale":   1.0,
-        "width":   None,
-        "height":  None,
-        "opacity": 255,
-        "frames":  1,
-        "fps":     0,
-        "loop":    False,
-    },
-    "bg.select": {
-        "path":    "assets/sprites/backgrounds/selecao_natal.jpeg",
-        "scale":   1.0,
-        "width":   None,
-        "height":  None,
-        "opacity": 255,
-        "frames":  1,
-        "fps":     0,
-        "loop":    False,
-    },
-    "bg.gameover": {
-        "path":    "assets/sprites/backgrounds/eliminado_natal.jpeg",
-        "scale":   1.0,
-        "width":   None,
-        "height":  None,
-        "opacity": 255,
-        "frames":  1,
-        "fps":     0,
-        "loop":    False,
-    },
-    "bg.victory": {
-        "path":    "assets/sprites/backgrounds/vitoria_natal.jpeg",
-        "scale":   1.0,
-        "width":   None,
-        "height":  None,
-        "opacity": 255,
-        "frames":  1,
-        "fps":     0,
-        "loop":    False,
-    },
+
 }
 
 # animações: como cada estado se monta

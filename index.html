@@ -190,7 +190,7 @@ code{font-family:monospace;color:var(--accent);font-size:.95em}
     <button class="ntab"     onclick="sv('win')">Vitória & Derrota</button>
     <button class="ntab"     onclick="sv('deps')">Dependências</button>
   </nav>
-  <span class="vbadge">v1.7.4</span>
+  <span class="vbadge">v1.8.0</span>
 </header>
 
 <!-- ── SIDEBAR ── -->
@@ -211,7 +211,7 @@ code{font-family:monospace;color:var(--accent);font-size:.95em}
       <div class="scard"><div class="sv">60</div><div class="sl">FPS estáveis</div></div>
       <div class="scard"><div class="sv">27</div><div class="sl">Mapas (estados BR)</div></div>
       <div class="scard"><div class="sv">8</div><div class="sl">Bots por partida</div></div>
-      <div class="scard"><div class="sv">309</div><div class="sl">Testes automatizados</div></div>
+      <div class="scard"><div class="sv">314</div><div class="sl">Testes automatizados</div></div>
       <div class="scard"><div class="sv">8×</div><div class="sl">ganho claim (37→4ms)</div></div>
       <div class="scard"><div class="sv">764²</div><div class="sl">Células do mundo</div></div>
     </div>
@@ -320,7 +320,7 @@ const tl=t=>TL[t]||t;
 const T={
 id:'root',name:'PAPERWORLDS',type:'module',file:'territorIO/',
 description:'Jogo de captura de território em Python + Pygame. Arenas: 27 estados brasileiros. Vence quem pintar ≥ 99,5% da área jogável ou for o último sobrevivente.',
-details:{Versão:'1.7.4',Linguagem:'Python ≥ 3.12',Engine:'pygame ≥ 2.5.0',Testes:'309 testes (pytest)'},
+details:{Versão:'1.8.0',Linguagem:'Python ≥ 3.12',Engine:'pygame ≥ 2.5.0',Testes:'314 testes (pytest)'},
 children:[
 // ─── RAÍZES ───────────────────────────────────────────────
 {id:'roots',name:'🌱 Raízes',type:'layer',file:'',
@@ -605,8 +605,8 @@ children:[
         ]},
      ]},
     {id:'sys_thm',name:'systems/theme_manager.py',type:'module',file:'src/systems/theme_manager.py',
-     description:'4 temas de interface: Padrão, Arte, Arte (GIF) e Natalino. Padrão Observer + persistência em save.json (interface_theme).',
-     details:{Temas:'padrao, atual (Arte), arte_gif, natalino',GIF:'menu_paperworlds.gif, 49 frames',Neve:'45 flocos (natalino)'},
+     description:'3 temas de interface: Padrão, Arte e Arte (GIF). Padrão Observer + persistência em save.json (interface_theme).',
+     details:{Temas:'padrao, atual (Arte), arte_gif',GIF:'menu_paperworlds.gif, 49 frames'},
      children:[
        {id:'thm_cls',name:'ThemeManager',type:'class',file:'src/systems/theme_manager.py',description:'Aplica o tema, deriva show_bg e notifica observadores.'},
      ]},
@@ -653,7 +653,7 @@ children:[
     {id:'ui_autosave',name:'ui/autosave.py',type:'module',file:'src/ui/autosave.py',
      description:'Ícone clássico de disquete desenhado com primitivas no canto inferior direito por ~2 s a cada salvamento automático (recorde, nível ou skin), sem bloquear o gameplay; salvar de novo reinicia o tempo.'},
     {id:'ui_theme',name:'ui/ui_theme.py',type:'module',file:'src/ui/ui_theme.py',
-     description:'Visual compartilhado dos menus e pop-ups: azul-marinho, creme e dourado, painéis/botões e a neve do Tema Natalino (45 flocos).'},
+     description:'Visual compartilhado dos menus e pop-ups: azul-marinho, creme e dourado, painéis e botões.'},
     {id:'ui_lobby',name:'ui/lan_lobby.py',type:'module',file:'src/ui/lan_lobby.py',
      description:'Lobby LAN: criar/entrar em sala por IP (2 computadores na mesma rede ou duas instâncias na mesma máquina via 127.0.0.1), formatos 1v1/2v2/4v4, Com Bots/Só PvP e seleção exclusiva de cores (10 cores, skin_idx 0–9).',
      details:{Formatos:'1v1 (2), 2v2 (4), 4v4 (8)',Maximo:'8 jogadores (humanos + bots)',Teclas:'F = formato, B = bots'}},
@@ -703,13 +703,13 @@ const MODS=[
   {n:'ui/menus.py',t:'module',r:'MainMenu (com Créditos), SkinSelect, Pause, GameOver, WinScreen; temas de interface (4 opções)',d:'pygame, game_config, assets, sprite_manager, audio, theme_manager'},
   {n:'network/lan.py',t:'module',r:'LanServer/LanClient: TCP 50555, snapshot ~20 Hz diff RLE, resync, heartbeat 5 s, cores exclusivas',d:'socket, threading, json, game_config'},
   {n:'ui/lan_lobby.py',t:'module',r:'Lobby LAN: criar/entrar por IP ou 127.0.0.1 na mesma máquina, formatos 1v1/2v2/4v4, bots, cores exclusivas',d:'pygame, lan, game_config'},
-  {n:'systems/theme_manager.py',t:'module',r:'4 temas de interface (Padrão, Arte, Arte GIF, Natalino), Observer, persistência',d:'game_config'},
+  {n:'systems/theme_manager.py',t:'module',r:'3 temas de interface (Padrão, Arte, Arte GIF), Observer, persistência',d:'game_config'},
   {n:'ui/skin_editor.py',t:'module',r:'Editor de skin 16×16, 12 cores, pincel/balde/prévia em partida, cores dominantes do desenho (id 99)',d:'pygame, progresso, sprite_manager, autosave, ui_theme'},
   {n:'systems/territory_fill.py',t:'module',r:'Flood externo do claim: trilha + território como parede, interior vira conquista',d:'numpy, collections.deque'},
   {n:'systems/progresso.py',t:'module',r:'Memória persistente em progresso/: recorde, nível e skin, escrita atômica e migração do save antigo',d:'json, os, game_config'},
   {n:'ui/credits.py',t:'module',r:'Botão quadrado de Créditos com pulso inicial e modal da equipe',d:'pygame, game_config, ui_theme'},
   {n:'ui/autosave.py',t:'module',r:'Ícone de disquete por ~2 s a cada salvamento automático',d:'pygame'},
-  {n:'ui/ui_theme.py',t:'module',r:'Visual compartilhado dos menus/pop-ups e neve do Tema Natalino',d:'pygame, theme_manager'},
+  {n:'ui/ui_theme.py',t:'module',r:'Visual compartilhado dos menus/pop-ups: painéis e botões',d:'pygame'},
 ];
 
 // ════════════════════════════════════════════════════════════

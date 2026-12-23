@@ -14,7 +14,7 @@ from src.config.game_config import (
 )
 from src.systems.sprite_manager import sprite_manager
 from src.systems.theme_manager import theme_manager
-from src.ui.ui_theme import fit_text, draw_panel, draw_button, draw_snow
+from src.ui.ui_theme import fit_text, draw_panel, draw_button
 from src.ui.credits import (
     credits_button_rect, credits_close_rect, credits_panel_rect,
     draw_credits_button, draw_credits_modal, pulse_active,
@@ -90,7 +90,6 @@ class MainMenu:
         self._iface_selected = 0
         self._settings_selected = 0
         self.high_score = 0.0
-        self._pending_dt = 0.0
         # Engrenagem/start só existem desenhados na arte do tema Arte;
         # fora dele os rects ficam vazios (antes o _start_rect inicial
         # (0,0,380,56) era zona de clique invisível no canto do Padrão,
@@ -131,7 +130,6 @@ class MainMenu:
 
     def update(self, dt: float) -> None:
         self._last_dt = dt
-        self._pending_dt += dt  # dt real acumulado pra neve (draw é 1x/frame)
         self._pulse += dt * 2.2
         for p in self._particles:
             p["x"] = (p["x"] + p["vx"] * dt) % SCREEN_WIDTH
@@ -139,7 +137,7 @@ class MainMenu:
 
     def _arte_mode(self) -> bool:
         # Mesma condição do draw: arte de fundo com engrenagem/start nela.
-        return (not theme_manager.is_christmas() and theme_manager.show_bg
+        return (theme_manager.show_bg
                 and sprite_manager.is_real("bg.menu"))
 
     def _draw_skin_button(self, surface: pygame.Surface) -> None:
@@ -386,11 +384,7 @@ class MainMenu:
 
     def draw(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
-        if theme_manager.is_christmas() and sprite_manager.is_real("bg.menu_natal"):
-            # Tema Natalino: imagem ilustrada (com o título desenhado nela) e os botões
-            # do Pygame por cima — do mesmo jeito que era na versão antiga.
-            surface.blit(sprite_manager.get_scaled("bg.menu_natal", sw, sh), (0, 0))
-        elif theme_manager.show_bg and sprite_manager.is_real("bg.menu"):
+        if theme_manager.show_bg and sprite_manager.is_real("bg.menu"):
             # Tema Arte (GIF): a mesma arte em GIF animado; se o GIF sumir,
             # volta pro JPG parado (bg.menu) sem quebrar nada.
             menu_bg_key = "bg.menu_gif" if (
@@ -429,8 +423,6 @@ class MainMenu:
         self._start_rect = pygame.Rect(0, 0, 0, 0)
         for p in self._particles:
             surface.blit(p["surf"], (int(p["x"]), int(p["y"])))
-        draw_snow(surface, self._pending_dt)
-        self._pending_dt = 0.0
         if self.show_interface_settings:
             self._draw_interface_settings(surface)
             self._btn_rects = []
@@ -449,19 +441,15 @@ class MainMenu:
             if self._editor is not None:
                 self._editor.draw(surface)
             return
-        if not theme_manager.is_christmas():
-            t  = math.sin(self._pulse) * 0.5 + 0.5
-            tc = (int(60 + 180 * t), int(130 + 80 * (1 - t)), int(220 + 35 * t))
-            title = self.assets.font("title").render("PAPERWORLD", True, tc)
-            tr = title.get_rect(center=(SCREEN_WIDTH // 2, 148))
-            surface.blit(self._title_shadow, (tr.x + 3, tr.y + 3))
-            surface.blit(title, tr)
-            surface.blit(self._sub_surf, self._sub_surf.get_rect(center=(SCREEN_WIDTH // 2, 200)))
-            surface.blit(self._ver_surf, self._ver_surf.get_rect(center=(SCREEN_WIDTH // 2, 228)))
-            self._draw_record(surface, 258)
-
-        if theme_manager.is_christmas():
-            self._draw_record(surface, 272)
+        t  = math.sin(self._pulse) * 0.5 + 0.5
+        tc = (int(60 + 180 * t), int(130 + 80 * (1 - t)), int(220 + 35 * t))
+        title = self.assets.font("title").render("PAPERWORLD", True, tc)
+        tr = title.get_rect(center=(SCREEN_WIDTH // 2, 148))
+        surface.blit(self._title_shadow, (tr.x + 3, tr.y + 3))
+        surface.blit(title, tr)
+        surface.blit(self._sub_surf, self._sub_surf.get_rect(center=(SCREEN_WIDTH // 2, 200)))
+        surface.blit(self._ver_surf, self._ver_surf.get_rect(center=(SCREEN_WIDTH // 2, 228)))
+        self._draw_record(surface, 258)
         self._btn_rects = []
         btn_styles = {
             "Jogar":         ("ui.btn_green",  "ui.btn_green_hover",  None,            (30, 150, 70),  (50, 200, 100)),
@@ -528,7 +516,7 @@ class MainMenu:
         sub = fit_text(self.assets.font("small"), "Escolha o tema visual do jogo", YELLOW, pw - 40)
         surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 88))
         btn_w = pw - 64
-        btn_h = 56  # bem compacto: os 4 temas + Voltar têm que caber no painel de 460 px
+        btn_h = 56  # bem compacto: os 3 temas + Voltar têm que caber no painel de 460 px
         start_y = card.y + 128
         gap = 10
         keys = list(INTERFACE_THEMES)
@@ -542,7 +530,6 @@ class MainMenu:
             "padrao": "Renderização limpa, sem sprites de background.",
             "atual": "Arte do mapa do Brasil em papel (imagem estática).",
             "arte_gif": "Arte do mapa do Brasil em papel, animada (GIF).",
-            "natalino": "Backgrounds natalinos com neve caindo.",
         }
         mouse_down = pygame.mouse.get_pressed()[0]
         font_s = self.assets.font("small")
@@ -630,17 +617,6 @@ class MainMenu:
                     pygame.draw.circle(surface, WHITE, (rx, ry), 3)
                 else:
                     pygame.draw.circle(surface, (140, 155, 185), (rx, ry), 7, 2)
-            if key == "theme_natalino":
-                tx = rect.right - 24
-                ty = rect.centery + (1 if pressed else 0)
-                pygame.draw.rect(surface, (120, 75, 40), (tx - 2, ty + 7, 4, 5))
-                pygame.draw.polygon(surface, (45, 195, 95), [(tx, ty - 2), (tx - 10, ty + 8), (tx + 10, ty + 8)])
-                pygame.draw.polygon(surface, (60, 215, 110), [(tx, ty - 8), (tx - 8, ty + 1), (tx + 8, ty + 1)])
-                pygame.draw.polygon(surface, (80, 230, 125), [(tx, ty - 13), (tx - 5, ty - 5), (tx + 5, ty - 5)])
-                pygame.draw.circle(surface, YELLOW, (tx, ty - 14), 2)
-                pygame.draw.circle(surface, (235, 65, 75), (tx - 4, ty + 5), 2)
-                pygame.draw.circle(surface, YELLOW, (tx + 4, ty + 2), 2)
-
     def _draw_help(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
         pw = min(740, max(320, sw - 48))
@@ -670,6 +646,12 @@ class MainMenu:
                 ("ESCUDO — imunidade contra trilhas por 3s", False, (100, 255, 100), "powerup.shield"),
                 ("VISÃO — zoom afastado do mapa por 5s", False, (200, 150, 255), "powerup.eagle"),
                 ("ÍMÃ — atrai itens e facilita fechar trilhas por 5s", False, (255, 110, 220), "powerup.magnet"),
+                ("RETORNO — raro: fica guardado, Espaço volta fechando o rastro", False, (255, 200, 40), None),
+                ("", False, WHITE, None),
+                ("COMBOS: itens que combinam ativam efeito extra + banner", True, (255, 220, 120), None),
+                ("Expansão+Bomba=Colossal · Turbo+barreira=6x · Ímã+Expansão=480px", False, (230, 225, 200), None),
+                ("Turbo+Ímã=Vórtice · Escudo+Retorno=onda · Bomba+Ímã=Implosão", False, (230, 225, 200), None),
+                ("Visão+Turbo=zoom 0,55 · Escudo+Turbo=Aríete (atravessa escudo)", False, (230, 225, 200), None),
                 ("", False, WHITE, None),
                 ("Clique ou pressione qualquer tecla para voltar", False, (140, 140, 160), None),
             ]
@@ -707,7 +689,6 @@ class SkinSelect:
         self._play_rect: Optional[pygame.Rect]     = None
         self._back_rect: Optional[pygame.Rect]     = None
         self._pulse         = 0.0
-        self._pending_dt    = 0.0
         # desenho personalizado do card, em cache por (mtime, tamanho, diâmetro)
         self._custom_card_cache: dict = {}
 
@@ -750,7 +731,6 @@ class SkinSelect:
 
     def update(self, dt: float) -> None:
         self._pulse += dt * 2.4
-        self._pending_dt += dt
 
     def _change_level(self, delta: int) -> None:
         self.level += delta
@@ -968,12 +948,7 @@ class SkinSelect:
 
     def draw(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
-        if theme_manager.is_christmas() and sprite_manager.is_real("bg.select"):
-            surface.blit(sprite_manager.get_scaled("bg.select", sw, sh), (0, 0))
-        else:
-            surface.blit(self._bg_surf, (0, 0))
-        draw_snow(surface, self._pending_dt)
-        self._pending_dt = 0.0
+        surface.blit(self._bg_surf, (0, 0))
         surface.blit(self._title_surf, self._title_surf.get_rect(center=(SCREEN_WIDTH // 2, 44)))
 
         self._card_rects = []
@@ -1157,7 +1132,6 @@ class GameOverScreen:
         # editor inalcançável aqui e, se aberto, nem desenhado era).
         self._draw_btn_rect = pygame.Rect(SCREEN_WIDTH - 210, SCREEN_HEIGHT - 56, 184, 38)
         self._last_dt   = 0.016
-        self._pending_dt = 0.0
         self.high_score = 0.0
         self.new_record = False
         self.summary: list = []
@@ -1187,13 +1161,11 @@ class GameOverScreen:
         self._pulse     = 0.0
         self._selected  = 0
         self._editor    = None
-        self._pending_dt = 0.0
         # Rects da partida anterior não valem pra esta tela.
         self._next_rect = self._retry_rect = self._menu_rect = None
 
     def update(self, dt: float) -> None:
         self._pulse += dt * 2.0
-        self._pending_dt += dt
         if self.won:
             for c in self._confetti:
                 c["x"] += c["vx"] * dt
@@ -1278,11 +1250,7 @@ class GameOverScreen:
 
     def draw(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
-        bg_key = "bg.victory" if self.won else "bg.gameover"
-        if theme_manager.is_christmas() and sprite_manager.is_real(bg_key):
-            surface.blit(sprite_manager.get_scaled(bg_key, sw, sh), (0, 0))
-        else:
-            surface.fill((12, 6, 10) if not self.won else (6, 16, 12))
+        surface.fill((12, 6, 10) if not self.won else (6, 16, 12))
         if self.won:
             for c in self._confetti:
                 pygame.draw.rect(
@@ -1290,8 +1258,6 @@ class GameOverScreen:
                     (int(c["x"]), int(c["y"]), c["size"], c["size"]),
                 )
 
-        draw_snow(surface, self._pending_dt)
-        self._pending_dt = 0.0
         pw = min(460, max(300, sw - 48))
         extra = (36 + 20 * len(self._summary_rows())) if self.summary else 0
         ph = min((524 if self.won else 464) + extra, max(320, sh - 48))

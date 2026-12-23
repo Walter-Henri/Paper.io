@@ -65,6 +65,12 @@ class Entity:
         self.size_multiplier: float = 1.0
         self.shield_active: bool = False
         self.magnet_active: bool = False
+        # Combos: Turbo ativo (Deslize/Vórtice/Águia/Aríete), corte
+        # grátis do Aríete já usado nesta ativação do Escudo e o
+        # conjunto de combos sustentados ligados agora.
+        self.turbo_active: bool = False
+        self.ram_used: bool = False
+        self.active_combos: set = set()
         # Retorno guardado (coletável raro): fica na manga até o dono
         # ativar fora do território; morrer perde o item, igual efeito.
         self.stored_return: bool = False
@@ -197,6 +203,9 @@ class Entity:
         self.size_multiplier = 1.0
         self.shield_active   = False
         self.magnet_active   = False
+        self.turbo_active    = False
+        self.ram_used        = False
+        self.active_combos   = set()
         # power-up não sobrevive à morte: antes, o humano remoto já morto
         # continuava com bot_effects e speed dobrada, e no cliente aparecia
         # escudo/tamanho/ímã que no host já tinham sumido.

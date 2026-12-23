@@ -1,5 +1,21 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.8.0 (2026-12-23)
+
+### Combos entre itens + remoção do tema Natalino
+- **Sistema de combos:** quando duas propriedades combinam, o combo ativa com assinatura visual própria — banner rápido "COMBO: nome" (sem bloquear a partida), anel e partículas nas cores dos dois itens e os slots dos dois efeitos pulsando juntos no HUD. Banner uma vez por ativação; bots também ativam (sem banner) e, no LAN, o host decide e os clientes reproduzem partículas e o próprio banner (campo opcional `combos` no snapshot).
+- **Bomba Colossal (Expansão + Bomba):** a explosão dobra o raio (90 → 180 px) com onda de choque em duas cores.
+- **Deslize Turbo (Turbo + barreira):** deslizando colado na barreira com Turbo, o multiplicador da barreira dobra o boost — **6× a velocidade base** (Turbo solto segue 2×; barreira sem Turbo segue 1,5×), com linhas de velocidade e pós-imagens da cabeça. A predição do cliente LAN usa a mesma conta.
+- **Campo Gravitacional (Ímã + Expansão):** raio do Ímã dobra (240 → 480 px), com anéis de atração visíveis ao redor da cabeça.
+- **Vórtice (Turbo + Ímã):** em velocidade o Ímã puxa bem mais rápido (190 → 430 px/s), varrendo os itens do caminho com rastro espiral de partículas.
+- **Âncora Blindada (Escudo + Retorno):** usar o Retorno com Escudo ativo gera onda de choque na chegada que empurra inimigos próximos para longe do pouso — só posição, sem matar, sem cortar rastro alheio e respeitando os limites do mapa.
+- **Implosão (Bomba + Ímã):** coletar a Bomba com Ímã ativo puxa primeiro os coletáveis ao redor para o centro da explosão; os itens puxados continuam coletáveis normalmente depois.
+- **Visão de Águia (Visão + Turbo):** o zoom abre ainda mais (0,70 → 0,55) com vinheta de vento nas bordas da tela, com transição suave ao ligar e ao expirar qualquer um dos dois.
+- **Aríete (Escudo + Turbo), com balanceamento:** cortar o rastro de um inimigo protegido por Escudo atravessa o escudo dele. Para não virar invencibilidade ofensiva sem custo, só o primeiro corte de cada ativação do Escudo é "grátis" — e mesmo ele consome **metade do tempo restante** do Escudo de quem cortou; um segundo corte na mesma ativação consome o Escudo por completo.
+- **Tema Natalino removido:** opção no menu, neve, paleta e backgrounds exclusivos saíram do jogo (restam Tema Padrão, Arte e Arte (GIF)), sem código morto. Save antigo com o tema removido selecionado cai automaticamente no Tema Padrão, sem apagar progresso, recorde ou skin.
+- Versão 1.7.4 → **1.8.0** (feature nova: MINOR +1 e PATCH 0, pela regra de versionamento).
+- Verificação: `pytest` **314 passed** (13 novos em `tests/test_combos.py`: os 8 combos com efeito e banner, conta 6× do Deslize Turbo, limite do Aríete, banner uma vez por ativação, bot ativando sem banner e cliente LAN reproduzindo o evento; testes do tema removido saíram e a migração do save antigo é coberta), boot headless de 6 s sem crash, screenshots do menu de temas e dos combos conferidas.
+
 ## 1.7.4 (2026-12-20)
 
 ### Âncora do Retorno redesenhada, HUD corrigido e efeito de teletransporte

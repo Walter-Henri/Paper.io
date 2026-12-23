@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — TerritórIO: Edição Brasil
 
 Documentação da arquitetura modular do projeto.  
-**Versão:** `1.7.4` &nbsp;|&nbsp; [Histórico de alterações →](CHANGELOG.md)
+**Versão:** `1.8.0` &nbsp;|&nbsp; [Histórico de alterações →](CHANGELOG.md)
 
 ---
 
@@ -83,9 +83,9 @@ territorIO/
     ├── test_powerups_lan.py       ← Coletáveis no multiplayer
     ├── test_map_order.py          ← Ordem dos mapas por área
     ├── test_level_progression.py  ← Progressão 1 → 27
-    ├── test_interface_theme.py    ← Tema Padrão / Arte / Arte (GIF) / Tema Natalino
+    ├── test_interface_theme.py    ← Tema Padrão / Arte / Arte (GIF)
+    ├── test_combos.py             ← os 8 combos entre itens + Aríete
     ├── test_arte_gif_theme.py       ← Arte (GIF): registro, animação, fallback
-    ├── test_christmas_theme.py    ← Tema Natalino: registro, persistência, assets
     ├── test_lan_color_selection.py ← Seleção exclusiva de cores no lobby LAN
     ├── test_menu_defects.py       ← Defeitos visuais do Tema Padrão
     ├── test_stability_formats.py  ← Formatos 1v1/2v2/4v4
@@ -261,18 +261,17 @@ Cada jogador escolhe uma cor exclusiva antes da partida, na fileira com as 10 co
 | Partida | `start_match` leva as cores; `_init_lan_players()` cria cada entidade com a cor escolhida, com desempate final anti-duplicata; bots usam só as cores livres restantes (nunca cor de humano) |
 | Limite | 10 cores para no máximo 8 jogadores LAN (`MAX_LAN_PLAYERS = 8`), então sempre há cor livre; a skin Personalizada (id 99) não participa do lobby LAN |
 
-## Temas de interface (1.4.3)
+## Temas de interface
 
-Configurações → Configurações de Interface, com persistência em `save.json` (`interface_theme`) via `src/systems/theme_manager.py` (`INTERFACE_THEMES`, `is_christmas()`, `get_palette()`):
+Configurações → Configurações de Interface, com persistência em `save.json` (`interface_theme`) via `src/systems/theme_manager.py` (`INTERFACE_THEMES`, `get_palette()`). Valor salvo desconhecido (inclusive tema removido de versão antiga) cai no Tema Padrão:
 
 | Tema | Comportamento |
 |------|---------------|
 | `padrao` — Tema Padrão | Padrão inicial, sem sprites de background; fundo procedural com grade e partículas |
 | `atual` — Arte - mapa do Brasil em papel, arte única | Com `bg.menu` (imagem `menu_paperworlds.jpg`, estática) |
 | `arte_gif` — Arte (GIF) - mapa do Brasil em papel, arte única | A mesma arte em GIF animado (`bg.menu_gif` → `menu_paperworlds.gif`, 49 frames, único background animado do jogo), via `get_animated()`; se o GIF faltar, o menu cai no JPG estático sem crash |
-| `natalino` — Tema Natalino | Background do menu com arte PaperWorld de Natal (`bg.menu_natal` — `interface_natal.png`, substituído em 2026-12-11 mantendo o nome do arquivo) e demais backgrounds recuperados da versão antiga (`bg.select`, `bg.gameover`, `bg.victory` — `selecao_natal.jpeg`, `vitoria_natal.jpeg`, `eliminado_natal.jpeg`), neve caindo (`draw_snow`, 45 flocos) e paleta natalina; `bg.game` (`fundo_natal.jpeg`) está registrado, mas a arena continua procedural — nenhum código desenha fundo nela |
 
-O botão Background (`toggle_bg()`): de Natalino volta para Padrão; de Padrão vai para Atual. Sem o asset natalino, o menu cai no fundo procedural, sem crash. Skins natalinas não existem como arquivos (só `path: null` no `sprites.json` antigo); o tema cobre backgrounds, neve e paleta, não skins.
+O botão Background (`toggle_bg()`): de um tema com background volta para Padrão; de Padrão vai para Arte.
 
 ---
 

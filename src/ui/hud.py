@@ -16,8 +16,8 @@ from src.config.game_config import (
     WORLD_WIDTH, WORLD_HEIGHT,
 )
 from src.systems.sprite_manager import sprite_manager
-from src.systems.powerups import POWERUP_DEFS, PU_RETURN, draw_anchor
-from src.ui.ui_theme import draw_panel, draw_button, fit_text, draw_snow
+from src.systems.powerups import POWERUP_DEFS, PU_RETURN, COMBO_DEFS, draw_anchor
+from src.ui.ui_theme import draw_panel, draw_button, fit_text
 
 
 def _draw_heart(surface: pygame.Surface, cx: int, cy: int, filled: bool) -> None:
@@ -120,10 +120,10 @@ class HUD:
         self._mm_version: int = -1
         self._mm_outline_pts: list = []
         self._session_ref = None
-        self._snow_last_ts: Optional[float] = None
 
         self._notif_cache: Dict[Tuple[str, tuple], Tuple[pygame.Surface, pygame.Surface]] = {}
         self._return_popup_cache: Dict[str, pygame.Surface] = {}
+        self._combo_banner_cache: Dict[tuple, pygame.Surface] = {}
 
     # É por aqui que a HUD é desenhada
     def _reset_caches(self) -> None:
@@ -136,6 +136,7 @@ class HUD:
         self._mm_outline_pts = []
         self._notif_cache.clear()
         self._return_popup_cache.clear()
+        self._combo_banner_cache.clear()
 
     def draw(self, surface: pygame.Surface,
              session,          # a sessão do jogo (GameSession)
@@ -157,12 +158,10 @@ class HUD:
             self._draw_shield_indicator(surface, session)
         if session.notifications:
             self._draw_notifications(surface, session.notifications)
-        now = time.monotonic()
-        snow_dt = 0.016 if self._snow_last_ts is None else now - self._snow_last_ts
-        self._snow_last_ts = now
-        draw_snow(surface, snow_dt)
         if getattr(session, "return_popup", None):
             self._draw_return_popup(surface, session.return_popup)
+        if getattr(session, "combo_banner", None):
+            self._draw_combo_banner(surface, session.combo_banner)
         if paused:
             self._draw_pause_popup(surface)
 
@@ -360,9 +359,16 @@ class HUD:
         pu  = session.pu_manager
         fsm = self.assets.font("small")
         fxs = self.assets.font("tiny")
+        # Slots dos dois itens em combo pulsam juntos (mesmo relógio).
+        combo_kinds = frozenset(
+            kind
+            for combo_id in getattr(session.player, "active_combos", set())
+            for kind in COMBO_DEFS[combo_id]["kinds"])
         pu.draw_hud(surface, fsm, fxs, SCREEN_WIDTH, SCREEN_HEIGHT,
                     stored_return=bool(getattr(session.player,
-                                               "stored_return", False)))
+                                               "stored_return", False)),
+                    combo_kinds=combo_kinds,
+                    pulse_t=time.monotonic())
 
     # Painel de coleta separado por tipo (só do player)
     def _draw_collect_panel(self, surface: pygame.Surface, session) -> None:
@@ -547,6 +553,42 @@ class HUD:
             tsurf.set_alpha(alpha)
             surface.blit(bg, (x - 11, y - 5))
             surface.blit(tsurf, (x, y))
+
+    # Banner rápido de ativação de combo: painelzinho no topo
+    # central (abaixo do alerta de vulnerável), borda nas cores dos
+    # dois itens, some sozinho com fade sem bloquear a partida.
+    def _draw_combo_banner(self, surface: pygame.Surface,
+                           banner: dict) -> None:
+        key = (banner["text"], banner["colors"])
+        surf = self._combo_banner_cache.get(key)
+        if surf is None:
+            if len(self._combo_banner_cache) >= 16:
+                self._combo_banner_cache.clear()
+            font = self.assets.font("small")
+            color1, color2 = banner["colors"]
+            txt = font.render(banner["text"], True, (245, 240, 220))
+            pad_x, pad_y = 30, 9
+            w = txt.get_width() + pad_x * 2
+            h = txt.get_height() + pad_y * 2
+            surf = pygame.Surface((w, h), pygame.SRCALPHA)
+            draw_panel(surf, surf.get_rect(), bg=(14, 32, 68, 238),
+                       border=color1, radius=12, shadow_offset=0)
+            # segunda cor por dentro: assinatura dos dois itens
+            pygame.draw.rect(surf, color2, surf.get_rect().inflate(-6, -6),
+                             2, border_radius=9)
+            # bolinhas dos dois itens nas pontas
+            pygame.draw.circle(surf, color1, (16, h // 2), 6)
+            pygame.draw.circle(surf, color2, (w - 16, h // 2), 6)
+            surf.blit(txt, (w // 2 - txt.get_width() // 2,
+                            h // 2 - txt.get_height() // 2))
+            self._combo_banner_cache[key] = surf
+        life = max(0.0, banner["life"])
+        total = max(0.01, banner.get("total", life))
+        elapsed = total - life
+        alpha = int(255 * max(0.0, min(1.0, life / 0.4, elapsed / 0.12)))
+        surf.set_alpha(alpha)
+        x = SCREEN_WIDTH // 2 - surf.get_width() // 2
+        surface.blit(surf, (x, 112))
 
     # Pop-up rápido que ensina a consumir o Retorno: painelzinho
     # inferior central, acima dos slots de efeito, sem cobrir ranking,

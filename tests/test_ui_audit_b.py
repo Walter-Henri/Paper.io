@@ -19,7 +19,6 @@ import pytest
 from src.config.game_config import SKINS
 from src.systems.assets import Assets
 from src.systems.theme_manager import theme_manager, INTERFACE_THEMES
-from src.ui import ui_theme
 from src.ui.hud import HUD
 from src.ui.lan_lobby import LanLobbyScreen
 from src.ui.menus import MainMenu, SkinSelect, GameOverScreen
@@ -321,19 +320,14 @@ def test_audio_volume_moves_music_and_sfx_and_fallback():
     assert au.music_volume == 0.3 and au.volume == 0.4 and au.enabled is False
 
 
-# 9. Neve com dt real na seleção
-def test_snow_moves_with_real_dt_in_skin_select():
+# 9. Tema removido em save antigo: seleção desenha no Padrão
+def test_removed_theme_falls_back_in_skin_select():
     theme_manager.set_interface_theme("natalino")
-    ui_theme._SNOWFLAKES.clear()
+    assert theme_manager.interface_theme == "padrao"
     sel = SkinSelect(Assets())
     surf = pygame.Surface((1280, 720))
-    sel.draw(surf)                        # inicializa flocos
-    flake = ui_theme._SNOWFLAKES[0]
-    flake[1] = 100.0
-    speed = flake[2]
     sel.update(0.05)
-    sel.draw(surf)
-    assert flake[1] == pytest.approx(100.0 + speed * 0.05, abs=0.01)
+    sel.draw(surf)  # sem bg de tema removido, sem quebrar
 
 
 # 10. Timer de efeito anda no cliente LAN + nível clampado

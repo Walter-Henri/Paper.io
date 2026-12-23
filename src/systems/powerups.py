@@ -64,6 +64,47 @@ except Exception:
 
 ITEM_RADIUS = 14
 
+# Números base das mecânicas que os combos mexem
+BOMB_RADIUS = 90.0        # raio da Bomba de Tinta (dobra com Expansão)
+MAGNET_RANGE = 240.0      # alcance do Ímã (dobra no Campo Gravitacional)
+MAGNET_PULL_SPEED = 190.0  # px/s que o item anda puxado pelo Ímã
+VORTEX_PULL_SPEED = 430.0  # Turbo + Ímã: varre o caminho bem mais rápido
+IMPLOSION_RANGE = 340.0   # Bomba + Ímã puxa coletáveis desse raio
+EDGE_COMBO_KIND = "EDGE"  # "item" virtual do Deslize Turbo (a barreira)
+
+# Combos entre itens: quando as duas propriedades estão ativas juntas,
+# o combo liga com assinatura visual própria (banner + anel/partículas
+# nas cores dos dois + slots do HUD pulsando juntos). Os de evento
+# (Bomba Colossal, Implosão, Âncora Blindada) disparam no instante do
+# uso; os sustentados valem enquanto os dois efeitos durarem.
+COMBO_DEFS: Dict[str, dict] = {
+    "bomba_colossal":      {"name": "Bomba Colossal",      "kinds": (PU_SIZE_UP, PU_BOMB)},
+    "deslize_turbo":       {"name": "Deslize Turbo",       "kinds": (PU_SPEED, EDGE_COMBO_KIND)},
+    "campo_gravitacional": {"name": "Campo Gravitacional", "kinds": (PU_MAGNET, PU_SIZE_UP)},
+    "vortice":             {"name": "Vórtice",             "kinds": (PU_SPEED, PU_MAGNET)},
+    "ancora_blindada":     {"name": "Âncora Blindada",     "kinds": (PU_SHIELD, PU_RETURN)},
+    "implosao":            {"name": "Implosão",            "kinds": (PU_BOMB, PU_MAGNET)},
+    "visao_aguia":         {"name": "Visão de Águia",      "kinds": (PU_EAGLE, PU_SPEED)},
+    "ariete":              {"name": "Aríete",              "kinds": (PU_SHIELD, PU_SPEED)},
+}
+# Combos que ficam ligados enquanto os dois efeitos duram (banner uma
+# vez por ativação); os outros são de evento, no instante do uso.
+SUSTAINED_COMBOS = frozenset({
+    "deslize_turbo", "campo_gravitacional", "vortice",
+    "visao_aguia", "ariete",
+})
+
+
+def combo_colors(combo_id: str) -> tuple:
+    """As duas cores da assinatura visual do combo."""
+    colors = []
+    for kind in COMBO_DEFS[combo_id]["kinds"]:
+        if kind == EDGE_COMBO_KIND:
+            colors.append((255, 220, 0))  # amarelo do slot BORDA
+        else:
+            colors.append(POWERUP_DEFS[kind]["color"])
+    return tuple(colors)
+
 # Largura do slot do Retorno no HUD de efeitos: ícone + "RETORNO" +
 # "ESPAÇO" na mesma linha precisam de mais que os 96 px dos efeitos
 # temporários (antes os dois textos se sobrepunham).
@@ -326,6 +367,11 @@ class PowerUpManager:
         # Retorno guardado do jogador local quando quem chama não passa
         # a entidade (caminho legado/teste); no jogo vale o da entidade.
         self.stored_return: bool = False
+        # Aviso de combo de evento (Bomba Colossal/Implosão): quem
+        # monta a partida liga aqui pra banner/partículas/LAN.
+        # Assinatura: fn(combo_id, entity_ou_None, x, y, raio).
+        self.on_combo_event: Optional[Callable] = None
+        self._world = None  # arena do último update (implosão respeita)
         self._hud_panel_bg: Optional[pygame.Surface] = None
         self._hud_label_cache: Dict[tuple, pygame.Surface] = {}
         self._hud_secs_cache: Dict[str, pygame.Surface] = {}
@@ -402,7 +448,10 @@ class PowerUpManager:
         # ÍMÃ puxando item pro jogador, pros bots e pros coletores remotos.
         # Antes o ímã arrastava sem olhar a arena — o item podia
         # parar fora do contorno do estado (void), inalcançável pra sempre.
-        def _mag_pull(x: float, y: float) -> None:
+        self._world = world
+
+        def _mag_pull(x: float, y: float,
+                      mag_range: float, mag_speed: float) -> None:
             for item in self.items:
                 dx = x - item.x
                 dy = y - item.y
@@ -415,21 +464,31 @@ class PowerUpManager:
                         if not world.is_playable_point(nx, ny):
                             continue
                     item.x, item.y = nx, ny
-        mag_range = 240.0
-        mag_speed = 190.0 * dt
+
+        def _mag_params(size_on: bool, turbo_on: bool):
+            # Campo Gravitacional (Ímã+Expansão): alcance dobra.
+            # Vórtice (Turbo+Ímã): puxa bem mais rápido, varrendo o
+            # caminho em velocidade. Os dois juntos acumulam.
+            mag_range = MAGNET_RANGE * (2.0 if size_on else 1.0)
+            pull = VORTEX_PULL_SPEED if turbo_on else MAGNET_PULL_SPEED
+            return mag_range, pull * dt
+
         # Morto não atrai: sem o player_alive, o cadáver puxava item,
         # coletava e estourava bomba — território de graça até a vitória
         # por pintura com o jogador morto.
         if self.magnet_active and player_alive:
-            _mag_pull(player_x, player_y)
-        if bots:
-            for bot in bots:
-                if bot.alive and getattr(bot, "magnet_active", False):
-                    _mag_pull(bot.x, bot.y)
-        if collectors:
-            for c in collectors:
-                if c.alive and getattr(c, "magnet_active", False):
-                    _mag_pull(c.x, c.y)
+            _mag_pull(player_x, player_y,
+                      *_mag_params(self.has(PU_SIZE_UP),
+                                   self.has(PU_SPEED)))
+        for group in (bots, collectors):
+            if not group:
+                continue
+            for ent in group:
+                if ent.alive and getattr(ent, "magnet_active", False):
+                    effs = getattr(ent, "bot_effects", None) or {}
+                    _mag_pull(ent.x, ent.y,
+                              *_mag_params(PU_SIZE_UP in effs,
+                                           PU_SPEED in effs))
 
         # Coleta do jogador (só aqui conta — bot não entra no painel)
         collected_by_player = []
@@ -532,6 +591,69 @@ class PowerUpManager:
                 b["t"] += dt * 2.5
             self.bomb_anims = [b for b in self.bomb_anims if b["t"] < 1.0]
 
+    def _implode_items(self, cx: float, cy: float) -> int:
+        """Implosão (Bomba+Ímã): puxa os coletáveis ao redor pro
+        centro da explosão antes de ela estourar. Item puxado continua
+        coletável normalmente depois; nada é arrastado pra fora da
+        arena. Devolve quantos itens foram puxados."""
+        pulled = 0
+        for item in self.items:
+            dx = cx - item.x
+            dy = cy - item.y
+            d = math.hypot(dx, dy)
+            if d < 24.0 or d > IMPLOSION_RANGE:
+                continue
+            # Fecha 65% do caminho: junta tudo perto do centro sem
+            # empilhar todos no mesmo pixel.
+            nx = item.x + dx * 0.65
+            ny = item.y + dy * 0.65
+            if self._world is not None and hasattr(
+                    self._world, "is_playable_point"):
+                if not self._world.is_playable_point(nx, ny):
+                    continue
+            item.x, item.y = nx, ny
+            pulled += 1
+            # Partículas voando pro centro: a implosão se anuncia
+            # antes da explosão.
+            for _ in range(3):
+                self.particles.append(_PUParticle({
+                    "x": nx, "y": ny,
+                    "vx": (dx / d) * 260.0, "vy": (dy / d) * 260.0,
+                    "life": 0.32, "max_life": 0.32,
+                    "color": POWERUP_DEFS[PU_MAGNET]["color"],
+                    "size": 4, "gravity": 0.0,
+                }))
+        return pulled
+
+    def _fire_bomb(self, entity, px: float, py: float,
+                   size_mult: float, magnet_on: bool,
+                   claim_callback: Callable) -> None:
+        """Explosão da Bomba com os combos dela: Expansão ativa vira
+        Bomba Colossal (raio dobrado + onda de choque em duas cores)
+        e Ímã ativo vira Implosão (puxa os itens antes de explodir)."""
+        bomb_r = BOMB_RADIUS * size_mult
+        colossal = size_mult > 1.0
+        if magnet_on:
+            self._implode_items(px, py)
+        claim_callback(px, py, bomb_r)
+        anim = {
+            "cx": px, "cy": py,
+            "radius": bomb_r,
+            "color": POWERUP_DEFS[PU_BOMB]["color"],
+            "t": 0.0,
+        }
+        if colossal:
+            anim["color2"] = POWERUP_DEFS[PU_SIZE_UP]["color"]
+        if magnet_on:
+            anim["implode_color"] = POWERUP_DEFS[PU_MAGNET]["color"]
+        self.bomb_anims.append(anim)
+        if self.on_combo_event is not None:
+            if magnet_on:
+                self.on_combo_event("implosao", entity, px, py, bomb_r)
+            if colossal:
+                self.on_combo_event("bomba_colossal", entity,
+                                    px, py, bomb_r)
+
     def _apply(self, kind: str, px: float, py: float,
                claim_bomb_callback: Optional[Callable],
                entity=None) -> None:
@@ -548,16 +670,17 @@ class PowerUpManager:
                 self.active[kind].reset()   # zera o timer, não acumula tempo
             else:
                 self.active[kind] = ActiveEffect(kind, d["duration"])
+        if entity is not None:
+            if kind == PU_SPEED:
+                entity.turbo_active = True
+            elif kind == PU_SHIELD:
+                # Escudo (re)ativado: o Aríete ganha o corte grátis
+                # de novo nesta ativação.
+                entity.ram_used = False
 
         if kind == PU_BOMB and claim_bomb_callback:
-            bomb_r = 90.0 * self.size_multiplier
-            claim_bomb_callback(px, py, bomb_r)
-            self.bomb_anims.append({
-                "cx": px, "cy": py,
-                "radius": bomb_r,
-                "color": POWERUP_DEFS[PU_BOMB]["color"],
-                "t": 0.0,
-            })
+            self._fire_bomb(entity, px, py, self.size_multiplier,
+                            self.magnet_active, claim_bomb_callback)
 
     def _apply_to_entity(self, kind: str, ent,
                          bomb_callback: Optional[Callable] = None) -> None:
@@ -582,24 +705,23 @@ class PowerUpManager:
         base_speed = getattr(ent, "base_speed", ent.speed)
         if kind == PU_SPEED and d["duration"] > 0:
             ent.speed = base_speed * 2.0
+            ent.turbo_active = True
         elif kind == PU_SIZE_UP and d["duration"] > 0:
             ent.size_multiplier = 2.0
         elif kind == PU_SHIELD and d["duration"] > 0:
             ent.shield_active = True
+            ent.ram_used = False  # corte grátis do Aríete renovado
         elif kind == PU_MAGNET and d["duration"] > 0:
             ent.magnet_active = True
 
         if kind == PU_BOMB and bomb_callback:
-            # Combo Expansão+Bomba vale pra bot e remoto também, não só
-            # pro jogador local (antes o raio aqui era fixo em 90).
-            bomb_r = 90.0 * getattr(ent, "size_multiplier", 1.0)
-            bomb_callback(ent, ent.x, ent.y, bomb_r)
-            self.bomb_anims.append({
-                "cx": ent.x, "cy": ent.y,
-                "radius": bomb_r,
-                "color": POWERUP_DEFS[PU_BOMB]["color"],
-                "t": 0.0,
-            })
+            # Combos da Bomba valem pra bot e remoto também, não só
+            # pro jogador local.
+            self._fire_bomb(
+                ent, ent.x, ent.y,
+                getattr(ent, "size_multiplier", 1.0),
+                bool(getattr(ent, "magnet_active", False)),
+                lambda cx, cy, r: bomb_callback(ent, cx, cy, r))
 
     def _apply_to_bot(self, kind: str, bot,
                       bot_bomb_callback: Optional[Callable] = None) -> None:
@@ -622,10 +744,12 @@ class PowerUpManager:
                 del bot.bot_effects[k]
                 if k == PU_SPEED:
                     bot.speed = getattr(bot, "base_speed", bot.speed)
+                    bot.turbo_active = False
                 elif k == PU_SIZE_UP:
                     bot.size_multiplier = 1.0
                 elif k == PU_SHIELD:
                     bot.shield_active = False
+                    bot.ram_used = False
                 elif k == PU_MAGNET:
                     bot.magnet_active = False
 
@@ -667,22 +791,41 @@ class PowerUpManager:
     # Desenho no mundo
     def draw_world(self, surface: pygame.Surface,
                    ox: float, oy: float) -> None:
-        # Explosão da bomba (reaproveitando a scratch surface 200x200)
+        # Explosão da bomba. A scratch acompanha o raio: a Colossal
+        # (180 px) era cortada nos 98 px da surface fixa antiga.
         if self.bomb_anims:
-            if self._bomb_surf is None:
-                self._bomb_surf = pygame.Surface((200, 200), pygame.SRCALPHA)
             for b in self.bomb_anims:
                 cx    = int(b["cx"] - ox)
                 cy    = int(b["cy"] - oy)
+                full_r = int(b["radius"])
                 r     = int(b["radius"] * b["t"])
-                if r <= 0 or cx < -r or cx > SCREEN_WIDTH + r or cy < -r or cy > SCREEN_HEIGHT + r:
+                if r <= 0 or cx < -full_r or cx > SCREEN_WIDTH + full_r \
+                        or cy < -full_r or cy > SCREEN_HEIGHT + full_r:
                     continue
                 alpha = int(255 * (1.0 - b["t"]))
+                size = full_r * 2 + 8
+                if self._bomb_surf is None or \
+                        self._bomb_surf.get_width() < size:
+                    self._bomb_surf = pygame.Surface(
+                        (size, size), pygame.SRCALPHA)
                 bs = self._bomb_surf
                 bs.fill((0, 0, 0, 0))
-                pygame.draw.circle(bs, (*b["color"], alpha // 4), (100, 100), min(98, r))
-                pygame.draw.circle(bs, (*b["color"], alpha),      (100, 100), min(98, r), 4)
-                surface.blit(bs, (cx - 100, cy - 100))
+                c = bs.get_width() // 2
+                pygame.draw.circle(bs, (*b["color"], alpha // 4), (c, c), r)
+                pygame.draw.circle(bs, (*b["color"], alpha), (c, c), r, 4)
+                if b.get("color2"):
+                    # Onda de choque da Bomba Colossal: segundo anel
+                    # na cor da Expansão, um pouco atrás do primeiro.
+                    r2 = max(2, int(r * 0.82))
+                    pygame.draw.circle(bs, (*b["color2"], alpha),
+                                       (c, c), r2, 3)
+                if b.get("implode_color"):
+                    # Anel convergente da Implosão: nasce grande e
+                    # fecha pro centro, na cor do Ímã.
+                    ri = max(2, int(full_r * (1.0 - b["t"] * 0.85)))
+                    pygame.draw.circle(bs, (*b["implode_color"], alpha),
+                                       (c, c), ri, 3)
+                surface.blit(bs, (cx - c, cy - c))
 
         # Partículas soltas
         for p in self.particles:
@@ -697,7 +840,9 @@ class PowerUpManager:
                  font_sm: pygame.font.Font,
                  font_xs: pygame.font.Font,
                  screen_w: int, screen_h: int,
-                 stored_return: bool = False) -> None:
+                 stored_return: bool = False,
+                 combo_kinds: frozenset = frozenset(),
+                 pulse_t: float = 0.0) -> None:
         slots = [(k, e) for k, e in self.active.items()]
         if stored_return or self.stored_return:
             slots.insert(0, (PU_RETURN, None))
@@ -745,6 +890,16 @@ class PowerUpManager:
                 bg.fill((15, 15, 25, 195))
                 panel_bgs[bar_w] = bg
             surface.blit(bg, (x - 3, y_base - 24))
+            if kind in combo_kinds:
+                # Slot em combo: moldura pulsante na cor do item —
+                # os dois slots do combo pulsam juntos (mesmo relógio).
+                pulse = 0.5 + 0.5 * math.sin(pulse_t * 9.0)
+                frame = tuple(int(c * (0.55 + 0.45 * pulse))
+                              for c in color)
+                pygame.draw.rect(
+                    surface, frame,
+                    (x - 3, y_base - 24, bar_w + 6, 48),
+                    2, border_radius=4)
 
             lbl_x = x
             if kind == PU_RETURN:
