@@ -13,6 +13,7 @@ from src.config.game_config import (
     SCREEN_WIDTH, SCREEN_HEIGHT, WHITE, YELLOW, SKINS, GAME_VERSION,
 )
 from src.systems.sprite_manager import sprite_manager
+from src.systems.powerups import draw_return_icon
 from src.systems.theme_manager import theme_manager
 from src.ui.ui_theme import fit_text, draw_panel, draw_button
 from src.ui.credits import (
@@ -646,7 +647,7 @@ class MainMenu:
                 ("ESCUDO — imunidade contra trilhas por 3s", False, (100, 255, 100), "powerup.shield"),
                 ("VISÃO — zoom afastado do mapa por 5s", False, (200, 150, 255), "powerup.eagle"),
                 ("ÍMÃ — atrai itens e facilita fechar trilhas por 5s", False, (255, 110, 220), "powerup.magnet"),
-                ("RETORNO — raro: fica guardado, Espaço volta fechando o rastro", False, (255, 200, 40), None),
+                ("RETORNO — raro: fica guardado, Espaço volta fechando o rastro", False, (255, 200, 40), "powerup.return"),
                 ("", False, WHITE, None),
                 ("COMBOS: itens que combinam ativam efeito extra + banner", True, (255, 220, 120), None),
                 ("Expansão+Bomba=Colossal · Turbo+barreira=6x · Ímã+Expansão=480px", False, (230, 225, 200), None),
@@ -664,7 +665,11 @@ class MainMenu:
                 max_w = pw - (88 if icon_key else 48)
                 surf = fit_text(font, text, color, max_w)
                 rect = surf.get_rect(center=(pw // 2 + (12 if icon_key else 0), y))
-                if icon_key and sprite_manager.is_real(icon_key):
+                if icon_key == "powerup.return":
+                    # Retorno não tem sprite: o ícone é o desenho
+                    # exato do item no mundo, só em escala menor
+                    draw_return_icon(panel, rect.x - 16, rect.centery, 10)
+                elif icon_key and sprite_manager.is_real(icon_key):
                     icon = sprite_manager.get_scaled(icon_key, 20, 20)
                     panel.blit(icon, (rect.x - 26, rect.centery - 10))
                 panel.blit(surf, rect)

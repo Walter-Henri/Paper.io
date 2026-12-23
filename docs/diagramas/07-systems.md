@@ -10,7 +10,7 @@
 | assets | `font` |
 | audio | `play`, `toggle` |
 | sprite_manager | `get`, `get_scaled` |
-| theme_manager | `INTERFACE_THEMES` (padrao/atual/natalino), `is_christmas`, `get_palette` |
+| theme_manager | `INTERFACE_THEMES` (padrao/atual/arte_gif), `normalize_interface_theme`, `get_palette` |
 
 ```mermaid
 flowchart LR

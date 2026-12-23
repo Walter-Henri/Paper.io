@@ -147,6 +147,61 @@ def draw_anchor(surface: pygame.Surface, cx: int, cy: int, r: int,
         ])
 
 
+# Disco com gradiente+brilho da placa do Retorno, em cache por raio
+# (o minimapa e o slot do HUD desenham o ícone a cada frame).
+_return_disc_cache: Dict[int, pygame.Surface] = {}
+
+
+def _return_disc(r: int) -> pygame.Surface:
+    disc = _return_disc_cache.get(r)
+    if disc is not None:
+        return disc
+    disc = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+    c = r + 1
+    top_c = (38, 74, 138)
+    bot_c = (10, 22, 52)
+    for yy in range(r * 2 + 2):
+        t = yy / max(1, r * 2 + 1)
+        col = tuple(int(top_c[i] + (bot_c[i] - top_c[i]) * t)
+                    for i in range(3))
+        half = math.sqrt(max(0.0, r * r - (yy - c) ** 2))
+        if half >= 1:
+            pygame.draw.line(disc, col, (c - half, yy), (c + half, yy))
+    # faixa de brilho no topo, recortada pelo disco
+    gloss = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
+    pygame.draw.ellipse(gloss, (255, 255, 255, 52),
+                        (c - int(r * 0.72), c - int(r * 0.94),
+                         int(r * 1.44), int(r * 0.78)))
+    gloss.blit(disc, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+    disc.blit(gloss, (0, 0))
+    _return_disc_cache[r] = disc
+    return disc
+
+
+def draw_return_icon(surface: pygame.Surface, cx: int, cy: int, r: int,
+                     color: tuple = (255, 200, 40)) -> None:
+    """O desenho exato do item Retorno: placa azul-marinho com
+    gradiente e brilho, moldura dourada em camadas e âncora dourada
+    com sombrinha. É a MESMA função que desenha o item no mundo —
+    HUD, COLETADOS, pop-up, minimapa e Como Jogar só mudam escala e
+    posição, sem versão simplificada do ícone."""
+    disc = _return_disc(r)
+    surface.blit(disc, (cx - r - 1, cy - r - 1))
+    # moldura dourada em camadas: anel grosso + filete interno
+    pygame.draw.circle(surface, (120, 84, 10), (cx, cy), r + 2,
+                       max(1, round(r * 0.2)))
+    pygame.draw.circle(surface, color, (cx, cy), r + 1,
+                       max(1, round(r * 0.13)))
+    pygame.draw.circle(surface, (255, 226, 130), (cx, cy),
+                       max(2, r - 3), 1)
+    # âncora dourada com sombrinha
+    draw_anchor(surface, cx + max(1, round(r * 0.07)),
+                cy + max(1, round(r * 0.13)), int(r * 0.92),
+                color=(6, 12, 30))
+    draw_anchor(surface, cx, cy + max(1, round(r * 0.07)),
+                int(r * 0.92), color=color)
+
+
 # O item que dá pra coletar
 class PowerUpItem:
     _halo_cache: Dict[tuple, pygame.Surface] = {}
@@ -184,40 +239,12 @@ class PowerUpItem:
         """Retorno no mundo: placa azul-marinho com moldura dourada e
         âncora dourada — mesma família visual do pop-up e do botão de
         Créditos, reconhecível como o item raro entre os orbes comuns."""
-        gold = self.color
         # sombra no chão (separa do fundo e vende a flutuação)
         shadow = pygame.Surface((r * 2 + 8, 10), pygame.SRCALPHA)
         pygame.draw.ellipse(shadow, (0, 0, 0, 90), shadow.get_rect())
         surface.blit(shadow, (sx - r - 4, sy + r - 2))
-        # disco com gradiente vertical (claro em cima, fundo embaixo)
-        disc = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
-        c = r + 1
-        top_c = (38, 74, 138)
-        bot_c = (10, 22, 52)
-        for yy in range(r * 2 + 2):
-            t = yy / max(1, r * 2 + 1)
-            col = tuple(int(top_c[i] + (bot_c[i] - top_c[i]) * t)
-                        for i in range(3))
-            half = math.sqrt(max(0.0, r * r - (yy - c) ** 2))
-            if half >= 1:
-                pygame.draw.line(disc, col, (c - half, yy), (c + half, yy))
-        # faixa de brilho no topo, recortada pelo disco
-        gloss = pygame.Surface((r * 2 + 2, r * 2 + 2), pygame.SRCALPHA)
-        pygame.draw.ellipse(gloss, (255, 255, 255, 52),
-                            (c - int(r * 0.72), c - int(r * 0.94),
-                             int(r * 1.44), int(r * 0.78)))
-        gloss.blit(disc, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-        disc.blit(gloss, (0, 0))
-        surface.blit(disc, (sx - c, sy - c))
-        # moldura dourada em camadas: anel grosso + filete interno
-        pygame.draw.circle(surface, (120, 84, 10), (sx, sy), r + 2, 3)
-        pygame.draw.circle(surface, gold, (sx, sy), r + 1, 2)
-        pygame.draw.circle(surface, (255, 226, 130), (sx, sy),
-                           max(4, r - 3), 1)
-        # âncora dourada com sombrinha, igual ao acabamento dos ícones
-        draw_anchor(surface, sx + 1, sy + 2, int(r * 0.92),
-                    color=(6, 12, 30))
-        draw_anchor(surface, sx, sy + 1, int(r * 0.92), color=gold)
+        # placa+moldura+âncora: o mesmo desenho de todos os ícones
+        draw_return_icon(surface, sx, sy, r, color=self.color)
         # faíscas orbitando devagar: sinal de item raro
         for i in range(3):
             ang = self._pulse * 0.55 + i * math.tau / 3.0
@@ -903,13 +930,9 @@ class PowerUpManager:
 
             lbl_x = x
             if kind == PU_RETURN:
-                # mini-placa azul-marinho com a âncora dourada, igual
-                # ao item no mundo e ao pop-up
-                pygame.draw.circle(surface, (14, 32, 68),
-                                   (x + 8, y_base - 12), 9)
-                pygame.draw.circle(surface, color,
-                                   (x + 8, y_base - 12), 9, 1)
-                draw_anchor(surface, x + 8, y_base - 11, 7, color=color)
+                # ícone exato do item no mundo, só em escala menor
+                draw_return_icon(surface, x + 8, y_base - 12, 9,
+                                 color=color)
                 lbl_x = x + 21
             elif icon_key and sprite_manager.is_real(icon_key):
                 icon = sprite_manager.get_scaled(icon_key, 14, 14)

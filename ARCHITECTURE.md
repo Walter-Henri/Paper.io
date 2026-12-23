@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — TerritórIO: Edição Brasil
 
 Documentação da arquitetura modular do projeto.  
-**Versão:** `1.8.0` &nbsp;|&nbsp; [Histórico de alterações →](CHANGELOG.md)
+**Versão:** `1.8.2` &nbsp;|&nbsp; [Histórico de alterações →](CHANGELOG.md)
 
 ---
 

@@ -241,54 +241,6 @@
     "loop": false,
     "categoria": "background"
   },
-  "skin.papai_noel": {
-    "descricao": "Sprite da skin Papai Noel",
-    "path": null,
-    "scale": 1.0,
-    "width": 32,
-    "height": 32,
-    "opacity": 255,
-    "frames": 1,
-    "fps": 0,
-    "loop": false,
-    "categoria": "skin"
-  },
-  "skin.elfo": {
-    "descricao": "Sprite da skin Elfo",
-    "path": null,
-    "scale": 1.0,
-    "width": 32,
-    "height": 32,
-    "opacity": 255,
-    "frames": 1,
-    "fps": 0,
-    "loop": false,
-    "categoria": "skin"
-  },
-  "skin.rena": {
-    "descricao": "Sprite da skin Rena",
-    "path": null,
-    "scale": 1.0,
-    "width": 32,
-    "height": 32,
-    "opacity": 255,
-    "frames": 1,
-    "fps": 0,
-    "loop": false,
-    "categoria": "skin"
-  },
-  "skin.boneco_neve": {
-    "descricao": "Sprite da skin Boneco de Neve",
-    "path": null,
-    "scale": 1.0,
-    "width": 32,
-    "height": 32,
-    "opacity": 255,
-    "frames": 1,
-    "fps": 0,
-    "loop": false,
-    "categoria": "skin"
-  },
   "audio.click": {
     "descricao": "Efeito sonoro de clique principal",
     "path": "assets/audio/click-a.ogg",

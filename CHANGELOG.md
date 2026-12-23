@@ -1,5 +1,14 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.8.2 (2026-12-23)
+
+### Limpeza final de Natal + ícone exato do Retorno
+- **Ícone do Retorno igual ao item:** slot do HUD, painel COLETADOS, pop-up de ensino, minimapa e tela Como Jogar agora desenham o Retorno com a mesma função do item no mundo (`draw_return_icon`: placa azul-marinho com gradiente e brilho, moldura dourada em camadas e âncora dourada) — só muda escala e posição, sem versão simplificada. A linha do Retorno no Como Jogar ganhou o ícone (antes era a única sem).
+- **Skins natalinas removidas:** as entradas órfãs `skin.papai_noel`, `skin.elfo`, `skin.rena` e `skin.boneco_neve` saíram de `assets/data/sprites.json` (não existiam na lista de skins jogáveis — só as 10 cores Azure–Lime e a Personalizada id 99 — nem eram referenciadas pelo código). Varredura completa em código, dados, README, site de arquitetura, docs e testes: nenhum resíduo do tema de Natal restou, exceto o histórico deste CHANGELOG e a migração que faz save antigo com o tema removido cair no Tema Padrão sem crash.
+- **Ícones dos coletáveis no README:** a tabela de Itens Coletáveis mostra o ícone exato de cada item do jogo (`docs/images/coletaveis/`, 128×128 com fundo transparente; os seis itens comuns rasterizados dos mesmos SVGs que o jogo carrega e o Retorno desenhado pela mesma `draw_return_icon` do item no mundo), substituindo o emoji ⚓ da linha do Retorno.
+- Versão 1.8.0 → **1.8.2** (limpeza/correção: PATCH +2, pela regra de versionamento).
+- Verificação: `pytest` **318 passed** (4 novos em `tests/test_return_icon.py`: item no mundo, slot, COLETADOS, minimapa, pop-up e Como Jogar usando a mesma função de desenho), boot headless de 6 s sem crash, screenshots da seleção de skins, do HUD/COLETADOS/pop-up e do Como Jogar conferidas.
+
 ## 1.8.0 (2026-12-23)
 
 ### Combos entre itens + remoção do tema Natalino

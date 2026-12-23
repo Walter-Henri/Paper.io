@@ -16,7 +16,7 @@ from src.config.game_config import (
     WORLD_WIDTH, WORLD_HEIGHT,
 )
 from src.systems.sprite_manager import sprite_manager
-from src.systems.powerups import POWERUP_DEFS, PU_RETURN, COMBO_DEFS, draw_anchor
+from src.systems.powerups import POWERUP_DEFS, PU_RETURN, COMBO_DEFS, draw_return_icon
 from src.ui.ui_theme import draw_panel, draw_button, fit_text
 
 
@@ -401,10 +401,8 @@ class HUD:
                 skey = d.get("sprite", "")
                 n = int(counts.get(kind, 0))
                 if kind == PU_RETURN:
-                    # mini-placa com a âncora, igual ao item e ao slot
-                    pygame.draw.circle(panel, (14, 32, 68), (14, y + 7), 7)
-                    pygame.draw.circle(panel, color, (14, y + 7), 7, 1)
-                    draw_anchor(panel, 14, y + 8, 6, color=color)
+                    # ícone exato do item no mundo, só em escala menor
+                    draw_return_icon(panel, 14, y + 7, 7, color=color)
                 elif skey and sprite_manager.is_real(skey):
                     icon = sprite_manager.get_scaled(skey, 14, 14)
                     panel.blit(icon, (7, y))
@@ -470,10 +468,9 @@ class HUD:
             if mm_x <= mx <= mm_x + mm and mm_y <= my <= mm_y + mm:
                 skey = POWERUP_DEFS.get(item.kind, {}).get("sprite")
                 if item.kind == PU_RETURN:
-                    # item raro se destaca no minimapa: placa + âncora
-                    pygame.draw.circle(surface, (14, 32, 68), (mx, my), 7)
-                    pygame.draw.circle(surface, item.color, (mx, my), 7, 1)
-                    draw_anchor(surface, mx, my + 1, 5, color=item.color)
+                    # item raro se destaca no minimapa: o ícone exato
+                    # do item no mundo, só em escala menor
+                    draw_return_icon(surface, mx, my, 7, color=item.color)
                 elif skey and sprite_manager.is_real(skey):
                     icon = sprite_manager.get_scaled(skey, 12, 12)
                     surface.blit(icon, (mx - 6, my - 6))
@@ -626,11 +623,8 @@ class HUD:
             surf = pygame.Surface((w, h), pygame.SRCALPHA)
             draw_panel(surf, surf.get_rect(), bg=(14, 32, 68, 238),
                        border=color, radius=12, shadow_offset=0)
-            # mini-placa com a âncora, igual ao item no mundo
-            pygame.draw.circle(surf, (10, 22, 52),
-                               (pad_x + 12, h // 2), 15)
-            pygame.draw.circle(surf, color, (pad_x + 12, h // 2), 15, 2)
-            draw_anchor(surf, pad_x + 12, h // 2 + 1, 11, color=color)
+            # ícone exato do item no mundo, no tamanho do item
+            draw_return_icon(surf, pad_x + 12, h // 2, 15, color=color)
             ty = (h - line_h * len(line_surfs)) // 2
             for ls in line_surfs:
                 surf.blit(ls, (pad_x + icon_w, ty))

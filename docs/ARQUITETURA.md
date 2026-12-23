@@ -100,7 +100,7 @@ Host autoritativo (`src/network/lan.py`, `src/ui/lan_lobby.py`): formatos FFA se
 
 ## Temas de interface
 
-Configurações → Configurações de Interface: **Tema Padrão** (padrão inicial, sem sprites de background), **Arte - mapa do Brasil em papel, arte única** (com `bg.menu`, JPG estático), **Arte (GIF) - mapa do Brasil em papel, arte única** (a mesma arte em GIF animado, `bg.menu_gif`, 49 frames) e **Tema Natalino** (backgrounds natalinos no menu, seleção de skin, vitória e game over, com neve caindo e paleta natalina). Escolha salva em `save.json` (`interface_theme`).
+Configurações → Configurações de Interface: **Tema Padrão** (padrão inicial, sem sprites de background), **Arte - mapa do Brasil em papel, arte única** (com `bg.menu`, JPG estático), **Arte (GIF) - mapa do Brasil em papel, arte única** (a mesma arte em GIF animado, `bg.menu_gif`, 49 frames). Escolha salva em `save.json` (`interface_theme`).
 
 ## Arquivos por responsabilidade
 
