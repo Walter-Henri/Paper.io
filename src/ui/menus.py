@@ -84,6 +84,11 @@ class MainMenu:
         self._last_dt   = 0.016
         self._options   = ["Jogar", "Multijogador (LAN)", "Configurações", "Como Jogar", "Sair"]
         self.fullscreen = False
+        # Modo GPU (efeitos na placa de vídeo): main.py mantém estes
+        # três campos em sincronia com a camada de efeitos.
+        self.gpu_enabled = False
+        self.gpu_available = True
+        self.gpu_unavailable_reason = ""
         self.show_settings = False
         self.show_interface_settings = False
         self._settings_btn_rects: Dict[str, pygame.Rect] = {}
@@ -265,7 +270,7 @@ class MainMenu:
                             return ""
             return ""
         if self.show_settings:
-            actions = ["interface", "toggle_bg", "fullscreen", "help", "back"]
+            actions = ["interface", "toggle_bg", "fullscreen", "gpu", "help", "back"]
             if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                 self.show_settings = False
                 if self.audio:
@@ -355,6 +360,15 @@ class MainMenu:
             if self.audio:
                 self.audio.play("click")
             return "fullscreen"
+        elif action == "gpu":
+            # Mesmo "Indisponível" o clique tenta de novo: a falha
+            # pode ter sido transitória (driver/perfil) e travar a
+            # opção pela sessão inteira era o bug. O main chama
+            # enable() de novo e o motivo é atualizado na tela.
+            if self.audio:
+                self.audio.play("click" if self.gpu_available
+                                else "click2")
+            return "toggle_gpu"
         elif action == "help":
             self.show_settings = False
             self.show_help = True
@@ -560,8 +574,8 @@ class MainMenu:
 
     def _draw_settings(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
-        pw = min(440, max(300, sw - 48))
-        ph = min(440, max(300, sh - 48))
+        pw = min(480, max(300, sw - 48))
+        ph = min(530, max(300, sh - 48))
         px = (sw - pw) // 2
         py = (sh - ph) // 2
         card = pygame.Rect(px, py, pw, ph)
@@ -579,15 +593,16 @@ class MainMenu:
         surface.blit(sub, (card.centerx - sub.get_width() // 2, card.y + 88))
 
         btn_w = pw - 64
-        btn_h = 46
-        start_y = card.y + 128
-        gap = 12
+        btn_h = 44
+        start_y = card.y + 122
+        gap = 10
         self._settings_btn_rects = {
             "interface":  pygame.Rect(card.x + 32, start_y, btn_w, btn_h),
             "toggle_bg":  pygame.Rect(card.x + 32, start_y + (btn_h + gap), btn_w, btn_h),
             "fullscreen": pygame.Rect(card.x + 32, start_y + 2 * (btn_h + gap), btn_w, btn_h),
-            "help":       pygame.Rect(card.x + 32, start_y + 3 * (btn_h + gap), btn_w, btn_h),
-            "back":       pygame.Rect(card.x + 32, start_y + 4 * (btn_h + gap), btn_w, btn_h),
+            "gpu":        pygame.Rect(card.x + 32, start_y + 3 * (btn_h + gap), btn_w, btn_h),
+            "help":       pygame.Rect(card.x + 32, start_y + 4 * (btn_h + gap), btn_w, btn_h),
+            "back":       pygame.Rect(card.x + 32, start_y + 5 * (btn_h + gap), btn_w, btn_h),
         }
 
         mouse_down = pygame.mouse.get_pressed()[0]
@@ -595,10 +610,19 @@ class MainMenu:
 
         bg_txt = "Background: Ativado" if theme_manager.show_bg else "Background: Desativado"
         fs_txt = "Tela Cheia: Ativada" if self.fullscreen else "Tela Cheia: Desativada"
+        if not self.gpu_available:
+            gpu_txt = "Efeitos na GPU (placa de vídeo): Indisponível"
+        elif self.gpu_enabled:
+            gpu_txt = "Efeitos na GPU (placa de vídeo): Ativado"
+        else:
+            gpu_txt = "Efeitos na GPU (placa de vídeo): Desativado"
         items = [
             ("interface",  "Configurações de Interface", (34, 68, 128), (245, 200, 75), None),
             ("toggle_bg",  bg_txt,       (34, 68, 128), (245, 200, 75), theme_manager.show_bg),
             ("fullscreen", fs_txt,       (34, 68, 128), (245, 200, 75), self.fullscreen),
+            ("gpu",        gpu_txt,      (34, 68, 128) if self.gpu_available else (45, 50, 66),
+             (245, 200, 75) if self.gpu_available else (100, 110, 135),
+             self.gpu_enabled if self.gpu_available else None),
             ("help",       "Como Jogar", (34, 68, 128), (245, 200, 75), None),
             ("back",       "Voltar",     (55, 62, 84),  (150, 165, 200), None),
         ]
@@ -609,6 +633,9 @@ class MainMenu:
             draw_button(
                 surface, rect, text, font_s,
                 bg=bg, border=border, hovered=hov, pressed=pressed, radius=10,
+                # guarda o espaço do círculo de rádio (o texto longo
+                # da opção GPU encavalava nele)
+                text_pad_left=36 if active is not None else 0,
             )
             if active is not None:
                 rx = rect.x + 22
@@ -618,10 +645,46 @@ class MainMenu:
                     pygame.draw.circle(surface, WHITE, (rx, ry), 3)
                 else:
                     pygame.draw.circle(surface, (140, 155, 185), (rx, ry), 7, 2)
+        # Rodapé do painel: o que a opção GPU faz (ou por que não dá).
+        if not self.gpu_available:
+            # O motivo exato, não um genérico: é ele que diz se
+            # faltou instalar o moderngl ou se o driver recusou.
+            reason = (self.gpu_unavailable_reason or "").strip()
+            note = (f"Indisponível: {reason} — clique para tentar "
+                    f"de novo." if reason else
+                    "GPU indisponível neste computador; o jogo "
+                    "segue normal. Clique para tentar de novo.")
+        elif self.gpu_enabled:
+            note = "Efeitos aprimorados desenhados na placa de vídeo."
+        else:
+            note = "Ligue para partículas e combos mais bonitos (GPU)."
+        # Quebra em linhas legíveis: espremer o motivo inteiro numa
+        # linha só (fit_text) deixava a fonte minúscula e ilegível —
+        # justamente o texto que o jogador precisa ler.
+        note_font = self.assets.font("tiny")
+        lines, current = [], ""
+        for word in note.split():
+            trial = f"{current} {word}".strip()
+            if note_font.size(trial)[0] <= pw - 56 or not current:
+                current = trial
+            else:
+                lines.append(current)
+                current = word
+        if current:
+            lines.append(current)
+        line_h = note_font.get_height() + 2
+        note_y = card.bottom - 18 - line_h * len(lines)
+        for line in lines[:4]:
+            note_surf = fit_text(note_font, line,
+                                 (170, 190, 220), pw - 56)
+            surface.blit(note_surf,
+                         (card.centerx - note_surf.get_width() // 2,
+                          note_y))
+            note_y += line_h
     def _draw_help(self, surface: pygame.Surface) -> None:
         sw, sh = surface.get_size()
         pw = min(740, max(320, sw - 48))
-        ph = min(580, max(320, sh - 48))
+        ph = min(664, max(320, sh - 48))
         px = sw // 2 - pw // 2
         py = sh // 2 - ph // 2
         if self._help_panel is None or self._help_panel.get_size() != (pw, ph):
@@ -653,6 +716,11 @@ class MainMenu:
                 ("Expansão+Bomba=Colossal · Turbo+barreira=6x · Ímã+Expansão=480px", False, (230, 225, 200), None),
                 ("Turbo+Ímã=Vórtice · Escudo+Retorno=onda · Bomba+Ímã=Implosão", False, (230, 225, 200), None),
                 ("Visão+Turbo=zoom 0,55 · Escudo+Turbo=Aríete (atravessa escudo)", False, (230, 225, 200), None),
+                ("", False, WHITE, None),
+                ("EFEITOS NA GPU (PLACA DE VÍDEO)", True, (140, 220, 255), None),
+                ("Opcional em Configurações (desligado por padrão): partículas", False, (200, 225, 245), None),
+                ("com brilho, combos com onda de choque e visual aprimorado.", False, (200, 225, 245), None),
+                ("Sem placa de vídeo compatível, o jogo segue exatamente igual.", False, (200, 225, 245), None),
                 ("", False, WHITE, None),
                 ("Clique ou pressione qualquer tecla para voltar", False, (140, 140, 160), None),
             ]

@@ -218,6 +218,16 @@ call "%SCRIPT_DIR%\iniciar.bat" %* & exit /b !errorlevel!
 :atualizacao_fim
 
 REM ── 3. Criar / reutilizar ambiente virtual ──────────────────────────────────
+REM .venv criada com Python fora da faixa (ex.: 3.14 de uma instalação
+REM antiga) não tem wheels de pygame/moderngl: detecta e recria, senão
+REM o modo GPU fica "Indisponível" sem explicação nenhuma.
+if exist "%VENV_PYTHON%" (
+    "%VENV_PYTHON%" -c "import sys; exit(0 if (3, 9) <= sys.version_info[:2] <= (3, 13) else 1)" >nul 2>&1
+    if !errorlevel! neq 0 (
+        echo   [AVISO] A .venv existente usa um Python incompativel ^(fora de 3.9 a 3.13^); recriando...
+        rd /s /q "%VENV_DIR%" 2>nul
+    )
+)
 if not exist "%VENV_PYTHON%" (
     echo   [-] Criando ambiente virtual em .venv\ ...
     %PYTHON_CMD% -m venv "%VENV_DIR%"
@@ -238,17 +248,50 @@ echo   [-] Verificando pip e dependências...
 if exist "%SCRIPT_DIR%\requirements.txt" (
     "%VENV_PIP%" install -r "%SCRIPT_DIR%\requirements.txt" --quiet
 ) else (
-    "%VENV_PIP%" install "pygame>=2.5.0" "numpy>=1.24.0" --quiet
+    "%VENV_PIP%" install "pygame>=2.5.0" "numpy>=1.24.0" "Pillow>=10.0.0" --quiet
 )
 
 if !errorlevel! neq 0 (
-    echo   [ERRO] Falha ao instalar dependências.
-    pause
-    exit /b 1
+    REM A lista completa inclui o moderngl (GPU): se ele falhar (sem
+    REM rede, sem wheel), o essencial ainda entra e o jogo abre.
+    echo   [AVISO] A instalacao completa falhou; instalando o essencial...
+    "%VENV_PIP%" install "pygame>=2.5.0" "numpy>=1.24.0" "Pillow>=10.0.0" --quiet
+    if !errorlevel! neq 0 (
+        echo   [ERRO] Falha ao instalar dependências.
+        pause
+        exit /b 1
+    )
+)
+
+REM moderngl (efeitos na placa de vídeo/GPU): instala SEM esconder o
+REM erro e REVERIFICA o import depois — pip dizendo "ok" nao garante
+REM que o import funciona (DLL/wheel incompativel), e era assim que o
+REM modo GPU aparecia "Indisponivel" sem motivo. O Python que importa
+REM aqui e o mesmo .venv que roda o jogo logo abaixo.
+"%VENV_PYTHON%" -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')" > "%TEMP%\paperworlds_venv_pyver.txt" 2>nul
+set /p VENV_PY_VER=<"%TEMP%\paperworlds_venv_pyver.txt"
+del "%TEMP%\paperworlds_venv_pyver.txt" >nul 2>&1
+"%VENV_PYTHON%" -c "import moderngl" >nul 2>&1
+if !errorlevel! neq 0 (
+    echo   [-] Instalando moderngl ^(efeitos na GPU^) no Python !VENV_PY_VER! da .venv...
+    "%VENV_PIP%" install "moderngl>=5.8"
+    "%VENV_PYTHON%" -c "import moderngl" >nul 2>&1
+    if !errorlevel! neq 0 (
+        echo   [AVISO] moderngl NAO importou no Python !VENV_PY_VER! ^(%VENV_PYTHON%^).
+        echo   [AVISO] O modo GPU fica indisponivel; o erro exato e este:
+        "%VENV_PYTHON%" -c "import moderngl"
+        echo   [AVISO] O jogo segue normalmente sem o modo GPU.
+    ) else (
+        echo   [OK] moderngl instalado e importando ^(modo GPU disponivel^).
+    )
+) else (
+    echo   [OK] moderngl ja instalado e importando ^(modo GPU disponivel^).
 )
 
 REM ── 5. Verificação final ────────────────────────────────────────────────────
 "%VENV_PYTHON%" -c "import pygame, numpy; print(f'  [OK] pygame {pygame.version.ver} | numpy {numpy.__version__}')"
+"%VENV_PYTHON%" -c "import moderngl; print(f'  [OK] moderngl {moderngl.__version__} (modo GPU disponivel)')" 2>nul
+if !errorlevel! neq 0 echo   [AVISO] moderngl ausente neste Python; modo GPU indisponivel ^(o jogo abre normal^).
 if !errorlevel! neq 0 (
     echo   [ERRO] Falha na verificação dos módulos.
     pause

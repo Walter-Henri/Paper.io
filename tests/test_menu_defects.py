@@ -42,9 +42,10 @@ def test_title_subtitle_do_not_overlap():
     menu.show_settings = True
     menu.draw(surf)
     # subtítulo (small, ~18px) começa em card.y+88; o título (56px) acaba por volta de y+76
-    # botões só começam em y+128, longe do subtítulo, sem encavalar
+    # botões só começam em card.y+122 (painel de 530px com 6 opções,
+    # incl. Efeitos na GPU: card.y=95), longe do subtítulo, sem encavalar
     first = menu._settings_btn_rects["interface"]
-    assert first.y >= 128 + 140  # card.y fica por volta de 140, mais os 128
+    assert first.y >= 95 + 122
     menu.show_settings = False
     menu.show_interface_settings = True
     menu.draw(surf)

@@ -1,9 +1,9 @@
 # PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.8.2-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.9.0-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
-[![Tests](https://img.shields.io/badge/Tests-318%20passed-brightgreen)](tests/)
+[![Tests](https://img.shields.io/badge/Tests-336%20passed-brightgreen)](tests/)
 
 **PAPERWORLDS** é um jogo de ação e estratégia de captura de território desenvolvido em Python e Pygame. Inspirado em clássicos do gênero, o jogo se destaca por utilizar os contornos geográficos reais dos **27 estados brasileiros** como arenas. O objetivo é traçar trilhas, fechar polígonos e pintar o mapa, eliminando adversários e sobrevivendo até dominar a área jogável.
 
@@ -66,6 +66,7 @@
 - 🌐 **Multiplayer (LAN):** até **8 jogadores simultâneos** em rede local, formatos **1v1 (2), 2v2 (4) e 4v4 (8)**, todos contra todos (FFA, sem times), com host autoritativo e sincronização da grade de território em tempo real.
 - 🗺️ **Campanha solo em 27 níveis:** mapas dos estados em ordem crescente de área geográfica real (1 Distrito Federal → 27 Amazonas), com tela de vitória e "Próximo Nível".
 - 🎨 **Temas de Interface:** Tema Padrão (padrão inicial, sem sprites de fundo), Arte (mapa do Brasil em papel) e Arte (GIF) (a mesma arte animada), em Configurações → Configurações de Interface.
+- ✨ **Efeitos na GPU (opcional):** com a placa de vídeo ligada em Configurações, partículas com brilho, combos com onda de choque que distorce a tela, teletransporte com feixe de luz, bloom e vinheta — visual aprimorado sem mudar a jogabilidade. Desligado por padrão; sem GPU compatível, o jogo roda exatamente igual.
 
 ---
 
@@ -235,6 +236,16 @@ Quando duas propriedades combinam, o combo ativa com assinatura visual própria:
 | **Implosão** | Bomba + Ímã | Ao coletar a Bomba com Ímã ativo, os coletáveis ao redor são puxados para o centro antes da explosão — e continuam coletáveis depois. |
 | **Visão de Águia** | Visão + Turbo | O zoom abre ainda mais (0,70 → 0,55) com vinheta de vento nas bordas da tela; volta suave ao expirar qualquer um dos dois. |
 | **Aríete** | Escudo + Turbo | Cortar o rastro de um inimigo protegido por Escudo **atravessa** o escudo dele. **Balanceamento:** só o primeiro corte de cada ativação do Escudo é "grátis" — e mesmo ele consome **metade do tempo restante** do seu Escudo; um segundo corte na mesma ativação consome o Escudo por completo. |
+
+### Efeitos na GPU (placa de vídeo) — opcional
+
+Em **Configurações → "Efeitos na GPU (placa de vídeo)"** dá pra ligar uma camada de efeitos desenhada pela placa de vídeo (OpenGL via `moderngl`, dependência opcional que os scripts de inicialização tentam instalar sem travar o jogo). **Desligado por padrão** e sem efeito nenhum na jogabilidade ou no multiplayer — é só visual local:
+
+- **Partículas aprimoradas:** milhares de partículas com brilho aditivo (o modo normal usa no máximo 800 na CPU), em coleta, conquista, morte e teletransporte do Retorno (feixe de luz + partículas ascendentes nos dois pontos).
+- **Combos impressionantes:** Bomba Colossal com bola de fogo e onda de choque distorcendo a tela; Deslize Turbo com linhas de velocidade; Campo Gravitacional e Vórtice com anéis/espirais luminosos; Âncora Blindada com onda dourada; Implosão com sucção visual; Visão de Águia com vento nas bordas; Aríete com faíscas intensas.
+- **Upgrade visual geral:** bloom nos efeitos brilhantes, brilho suave sob as cabeças, vinheta, cores um pouco mais vivas e escala da tela com filtro linear.
+- **Pergunta aos 10 minutos:** depois de 10 minutos de partida acumulados, o jogo pergunta uma única vez (no menu ou na pausa, nunca no meio da partida) se você quer **"Ativa o uso da GPU agora"** ou **"Não mostrar mais essa mensagem"**. ESC adia a decisão. Quem já ligou nas Configurações não é perguntado.
+- **Fallback total:** sem `moderngl`, sem placa de vídeo ou com driver incompatível, a opção aparece como indisponível **com o motivo exato** (e clicar nela tenta de novo) e o jogo roda exatamente como no modo normal — inclusive se o contexto gráfico cair no meio, ele volta sozinho sem crash. Rode sempre pelo `iniciar.bat`/`iniciar.sh`: eles instalam e verificam o `moderngl` no mesmo ambiente que executa o jogo.
 
 ---
 

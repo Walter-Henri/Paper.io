@@ -111,7 +111,7 @@ class GameSession:
 
     def __init__(self, skin: dict, level: int, audio=None, lan_server=None, lan_client=None,
                  match_format: str = DEFAULT_MATCH_FORMAT, bots_enabled: bool = True,
-                 num_bots: Optional[int] = None):
+                 num_bots: Optional[int] = None, gpu=None):
         self.skin  = skin
         self.level = level
         self.audio = audio
@@ -163,7 +163,8 @@ class GameSession:
         # Os sistemas da partida
         self.world     = World()
         self.world.apply_arena_polygon(state_arena_polygon(self.state_name))
-        self.particles = ParticleSystem()
+        self.gpu = gpu
+        self.particles = ParticleSystem(gpu=gpu)
         self.camera    = Camera()
         self.pu_manager = PowerUpManager(WORLD_WIDTH, WORLD_HEIGHT)
         self.pu_manager.on_combo_event = self._on_combo_event
@@ -930,6 +931,17 @@ class GameSession:
 
     def _on_player_collect_pu(self, kind: str) -> None:
         self._play_sfx("bomb" if kind == PU_BOMB else "powerup")
+        # Coleta com clarão/partículas aprimorados só no modo GPU
+        # (no CPU quem anuncia a coleta são as partículas do item).
+        if self.gpu is not None and getattr(self.gpu, "enabled", False):
+            self.particles.emit_burst(
+                self.player.x, self.player.y,
+                POWERUP_DEFS[kind]["color"], count=26, speed=190,
+                life=0.7)
+            self.particles.emit_ring(
+                self.player.x, self.player.y,
+                POWERUP_DEFS[kind]["color"], max_radius=64.0,
+                life=0.45)
         if kind == PU_RETURN:
             # Guardou sem ativar: ensina a consumir na hora, toda vez
             # que coletar (item raro, não vira spam).
@@ -1385,7 +1397,8 @@ class GameSession:
         dois itens, banner se for o jogador local e evento pro LAN
         (host decide; cliente reproduz, cliente velho ignora)."""
         color1, color2 = combo_colors(combo_id)
-        self.particles.emit_combo(x, y, color1, color2, radius=radius)
+        self.particles.emit_combo(x, y, color1, color2, radius=radius,
+                                  combo_id=combo_id)
         if e is self.player:
             self._show_combo_banner(combo_id)
         if self.lan_server is not None:
@@ -1442,7 +1455,8 @@ class GameSession:
             for combo_id in sorted(now - before):
                 if local_only:
                     color1, color2 = combo_colors(combo_id)
-                    self.particles.emit_combo(e.x, e.y, color1, color2)
+                    self.particles.emit_combo(e.x, e.y, color1, color2,
+                                              combo_id=combo_id)
                     if e is self.player:
                         self._show_combo_banner(combo_id)
                 else:
@@ -2058,7 +2072,8 @@ class GameSession:
                     color1, color2 = combo_colors(combo_id)
                     self.particles.emit_combo(
                         float(cb["x"]), float(cb["y"]), color1, color2,
-                        radius=float(cb.get("r", 56.0)))
+                        radius=float(cb.get("r", 56.0)),
+                        combo_id=combo_id)
                     if is_self:
                         self._show_combo_banner(combo_id)
                 # Placar local batendo com a grade que chegou
@@ -2124,6 +2139,7 @@ class GameSession:
         self._join_pending_claim(allow_combat=False)
         self._sync_render_caches()
         ox, oy = self.camera.offset()
+        self._sync_gpu_frame_state(ox, oy)
 
         if self.pu_manager.eagle_active:
             self._draw_eagle_view(surface, assets)
@@ -2145,6 +2161,32 @@ class GameSession:
 
         if self.pu_manager.shield_active and not self.pu_manager.eagle_active:
             self._draw_shield_vfx(surface, ox, oy)
+
+    def _sync_gpu_frame_state(self, ox: float, oy: float) -> None:
+        """Alimenta a camada GPU com câmera/brilhos/vento do frame.
+        Sem GPU ligada é um no-op barato (um getattr)."""
+        gpu = self.gpu
+        if gpu is None or not getattr(gpu, "enabled", False):
+            return
+        if self.pu_manager.eagle_active:
+            scale, off_x, off_y = self._eagle_camera()
+            gpu.set_camera((off_x, off_y), scale)
+            # Vento forte só no combo Visão de Águia (zoom < 0,685);
+            # Visão sozinha ganha uma vinheta leve.
+            gpu.eagle_strength = (
+                min(1.0, (0.70 - scale) / 0.15) if scale < 0.685
+                else 0.25)
+        else:
+            gpu.set_camera((-ox, -oy), 1.0)
+            gpu.eagle_strength = 0.0
+        gpu.set_head_glows([
+            (e.x, e.y, e.color, e.radius)
+            for e in self.entities if e.alive
+        ])
+        deslize = "deslize_turbo" in getattr(
+            self.player, "active_combos", set())
+        gpu.speed_lines = 1.0 if deslize else max(
+            0.0, gpu.speed_lines - 0.08)
 
     # Pedaços do draw
     def _draw_grid(self, surface: pygame.Surface,

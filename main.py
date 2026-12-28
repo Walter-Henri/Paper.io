@@ -31,6 +31,10 @@ from src.ui.menus               import MainMenu, SkinSelect, GameOverScreen
 from src.ui.lan_lobby           import LanLobbyScreen
 from src.ui.autosave            import draw_autosave_icon, notify_autosave
 from src.ui.skin_editor         import ensure_custom_skin_migrated
+from src.systems.gpu_effects    import (
+    GpuEffects, should_prompt_gpu, log_gpu_diagnostic,
+)
+from src.ui.gpu_prompt          import GpuPrompt
 
 
 # estados da tela principal
@@ -90,6 +94,12 @@ def _validate_save(raw) -> dict:
     if "muted" in data:
         v = data["muted"]
         data["muted"] = v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "sim")
+    for key in ("gpu_effects", "gpu_prompt_dismissed"):
+        if key in data:
+            v = data[key]
+            data[key] = v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "sim")
+    if "play_seconds" in data:
+        data["play_seconds"] = max(0.0, _coerce_float(data["play_seconds"], 0.0))
     return data
 
 
@@ -202,6 +212,34 @@ def main() -> None:
     gameover_scr = GameOverScreen(assets, audio)
     hud          = HUD(assets)
 
+    # Modo GPU opcional (efeitos na placa de vídeo): desligado por
+    # padrão; só liga se o save disser que o jogador ativou. O frame
+    # do jogo é desenhado numa superfície e a GPU apresenta com
+    # pós-processamento + partículas. Qualquer falha volta pro
+    # caminho normal sem crash.
+    log_gpu_diagnostic()
+    gpu = GpuEffects()
+    gpu_pref = bool(save_data.get("gpu_effects", False))
+    gpu_prompt_dismissed = bool(save_data.get("gpu_prompt_dismissed", False))
+    play_seconds = float(save_data.get("play_seconds", 0.0))
+    gpu_prompt = GpuPrompt(assets, audio)
+    gpu_prompt_open = False
+    gpu_prompt_snoozed = False
+    _play_save_acc = 0.0
+    frame = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+    if gpu_pref and gpu.enable(fullscreen):
+        screen = pygame.display.get_surface() or screen
+    elif gpu_pref:
+        gpu_pref = False  # GPU caiu na abertura: segue no modo normal
+        screen = pygame.display.get_surface() or screen
+
+    def _sync_gpu_menu() -> None:
+        main_menu.gpu_enabled = gpu.enabled
+        main_menu.gpu_available = gpu.probe()
+        main_menu.gpu_unavailable_reason = gpu.unavailable_reason
+
+    _sync_gpu_menu()
+
     # contagem regressiva já renderizada e guardada em cache
     countdown_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
     countdown_overlay.fill((0, 0, 0, 110))
@@ -269,6 +307,9 @@ def main() -> None:
             "music_volume": audio.music_volume,
             "volume": audio.volume,
             "muted": not audio.enabled,
+            "gpu_effects": gpu_pref,
+            "gpu_prompt_dismissed": gpu_prompt_dismissed,
+            "play_seconds": round(play_seconds, 1),
         }
 
     # onde a máquina de telas está agora
@@ -295,9 +336,16 @@ def main() -> None:
     _sim_acc = 0.0
 
     def _toggle_fullscreen() -> pygame.Surface:
-        nonlocal fullscreen
+        nonlocal fullscreen, gpu_pref
         fullscreen = not fullscreen
         main_menu.fullscreen = fullscreen
+        if gpu.enabled:
+            if not gpu.set_fullscreen(fullscreen):
+                gpu_pref = False
+                _sync_gpu_menu()
+                _write_save(_save_dict())
+            pygame.display.set_caption(WINDOW_TITLE)
+            return pygame.display.get_surface() or screen
         try:
             pygame.display.toggle_fullscreen()
             pygame.display.set_caption(WINDOW_TITLE)
@@ -316,7 +364,7 @@ def main() -> None:
     def _safe_session(skin, lvl, **kw):
         """Tenta criar a GameSession sem derrubar o loop: se der erro, vira log e volta pro lobby/menu."""
         try:
-            return GameSession(skin, lvl, audio=audio, **kw)
+            return GameSession(skin, lvl, audio=audio, gpu=gpu, **kw)
         except Exception as exc:  # noqa: BLE001 — melhor logar e seguir vivo do que propagar e derrubar tudo
             logger.exception("Falha ao iniciar partida (nível %s): %s", lvl, exc)
             lan_lobby.error_msg = f"Não foi possível iniciar a partida: {exc}"
@@ -331,6 +379,13 @@ def main() -> None:
 
             # fila de eventos
             for event in pygame.event.get():
+                if gpu.enabled and event.type in (
+                        pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN,
+                        pygame.MOUSEBUTTONUP) and hasattr(event, "pos"):
+                    event = pygame.event.Event(
+                        event.type,
+                        {**event.dict,
+                         "pos": gpu.window_to_frame(event.pos)})
                 if event.type == pygame.QUIT:
                     _write_save(_save_dict())
                     _quit(session)
@@ -360,6 +415,24 @@ def main() -> None:
                         _write_save(_save_dict())
                         _quit(session)
 
+                # pergunta da GPU aberta: modal bloqueante, consome tudo
+                if gpu_prompt_open:
+                    choice = gpu_prompt.handle_event(event)
+                    if choice == "activate":
+                        gpu_prompt_open = False
+                        gpu_pref = gpu.enable(fullscreen)
+                        screen = pygame.display.get_surface() or screen
+                        _sync_gpu_menu()
+                        _write_save(_save_dict())
+                    elif choice == "dismiss":
+                        gpu_prompt_open = False
+                        gpu_prompt_dismissed = True
+                        _write_save(_save_dict())
+                    elif choice == "defer":
+                        gpu_prompt_open = False
+                        gpu_prompt_snoozed = True
+                    continue
+
                 # menu principal
                 if state == STATE_MENU:
                     action = main_menu.handle_event(event)
@@ -376,6 +449,15 @@ def main() -> None:
                     elif action == "fullscreen":
                         audio.play("click")
                         screen = _toggle_fullscreen()
+                    elif action == "toggle_gpu":
+                        if gpu.enabled:
+                            gpu.disable(fullscreen)
+                            gpu_pref = False
+                        else:
+                            gpu_pref = gpu.enable(fullscreen)
+                        screen = pygame.display.get_surface() or screen
+                        _sync_gpu_menu()
+                        _write_save(_save_dict())
                     elif action == "save_theme":
                         save_data["interface_theme"] = theme_manager.interface_theme
                         _write_save(_save_dict())
@@ -573,6 +655,11 @@ def main() -> None:
                                 _last_cd_n = n_now
                                 audio.play("tap2")
                         else:
+                            play_seconds += dt
+                            _play_save_acc += dt
+                            if _play_save_acc >= 30.0:
+                                _play_save_acc = 0.0
+                                _write_save(_save_dict())
                             keys = pygame.key.get_pressed()
                             try:
                                 session.update(dt, keys)
@@ -647,20 +734,41 @@ def main() -> None:
                 elif state == STATE_GAMEOVER:
                     gameover_scr.update(dt)
 
-            # desenho: uma vez por frame, depois de simular
+            # Pergunta dos 10 minutos: só no menu ou na pausa, uma
+            # única vez (ESC adia até a próxima volta ao menu/pausa).
+            if state == STATE_PLAYING and not paused:
+                gpu_prompt_snoozed = False
+            if not gpu_prompt_open and not gpu_prompt_snoozed:
+                _menu_livre = (
+                    state == STATE_MENU
+                    and not main_menu.show_settings
+                    and not main_menu.show_interface_settings
+                    and not main_menu.show_help
+                    and main_menu._editor is None
+                    and not main_menu._credits_open)
+                _pausa = state == STATE_PLAYING and paused
+                if (_menu_livre or _pausa) and should_prompt_gpu(
+                        play_seconds, gpu.enabled,
+                        gpu_prompt_dismissed, gpu.probe()):
+                    gpu_prompt_open = True
+
+            # desenho: uma vez por frame, depois de simular.
+            # Com GPU ligada desenha no frame (a GPU apresenta);
+            # desligada, direto na tela como sempre.
+            target = frame if gpu.enabled else screen
             if state == STATE_MENU:
-                main_menu.draw(screen)
+                main_menu.draw(target)
 
             elif state == STATE_SELECT:
-                skin_select.draw(screen)
+                skin_select.draw(target)
 
             elif state == STATE_LAN_LOBBY:
-                lan_lobby.draw(screen)
+                lan_lobby.draw(target)
 
             elif state == STATE_PLAYING and session is not None:
                 try:
-                    session.draw(screen, assets, paused)
-                    hud.draw(screen, session, paused)
+                    session.draw(target, assets, paused)
+                    hud.draw(target, session, paused)
                 except Exception as exc:  # noqa: BLE001 — erro desenhando a partida vira log e volta pro menu
                     logger.exception("Erro no draw da partida: %s", exc)
                     session.cleanup()
@@ -669,13 +777,13 @@ def main() -> None:
                     state = STATE_MENU
                 if countdown > 0.0:
                     n = min(3, max(1, math.ceil(countdown)))
-                    screen.blit(countdown_overlay, (0, 0))
+                    target.blit(countdown_overlay, (0, 0))
                     num = countdown_nums[n]
-                    screen.blit(num, num.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 10)))
-                    screen.blit(countdown_cap, countdown_cap.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 48)))
+                    target.blit(num, num.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 - 10)))
+                    target.blit(countdown_cap, countdown_cap.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2 + 48)))
 
             elif state == STATE_GAMEOVER:
-                gameover_scr.draw(screen)
+                gameover_scr.draw(target)
 
             if _audio_flash_timer > 0.0:
                 _audio_flash_timer = max(0.0, _audio_flash_timer - frame_dt)
@@ -687,13 +795,33 @@ def main() -> None:
                     or _audio_flash_timer > 0.0):
                 # Menu/game over têm Desenhar Skin no canto do hint:
                 # ali ele só aparece no flash de mute/volume.
-                _draw_audio_hint(screen)
+                _draw_audio_hint(target)
 
             # ícone de autosave (disquete) por cima, sem roubar foco
-            draw_autosave_icon(screen)
+            draw_autosave_icon(target)
 
-            # flip: manda o frame pronto pro display
-            pygame.display.flip()
+            # pergunta da GPU por cima de tudo
+            if gpu_prompt_open:
+                gpu_prompt.draw(target)
+
+            # apresentação: GPU (pós + partículas) ou flip normal.
+            # Se o contexto cair, volta pra janela normal e mostra o
+            # frame já desenhado — sem perder o frame nem crashar.
+            if gpu.enabled:
+                if state != STATE_PLAYING:
+                    gpu.eagle_strength = 0.0
+                    gpu.speed_lines = 0.0
+                    gpu.set_head_glows([])
+                if not gpu.present(frame):
+                    gpu_pref = False
+                    gpu.fallback_to_normal(fullscreen)
+                    screen = pygame.display.get_surface() or screen
+                    _sync_gpu_menu()
+                    _write_save(_save_dict())
+                    screen.blit(frame, (0, 0))
+                    pygame.display.flip()
+            else:
+                pygame.display.flip()
 
             # FPS no título, só de 1 em 1s pra não pesar
             _fps_timer += frame_dt

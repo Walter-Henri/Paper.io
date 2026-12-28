@@ -376,6 +376,15 @@ if [ "$SDL_MISSING" = true ]; then
 fi
 
 # ── 5. Criar / reutilizar ambiente virtual ────────────────────────────────────
+# .venv criada com Python fora da faixa (ex.: 3.14) não tem wheels de
+# pygame/moderngl: detecta e recria, senão o modo GPU fica
+# "Indisponível" sem explicação nenhuma.
+if [ -x "$VENV_DIR/bin/python" ]; then
+    if ! "$VENV_DIR/bin/python" -c "import sys; exit(0 if ($PYTHON_MIN_MAJOR, $PYTHON_MIN_MINOR) <= sys.version_info[:2] <= ($PYTHON_MAX_MAJOR, $PYTHON_MAX_MINOR) else 1)" &>/dev/null; then
+        echo -e "  ${YELLOW}⚠ A .venv existente usa um Python incompatível (fora de $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR a $PYTHON_MAX_MAJOR.$PYTHON_MAX_MINOR); recriando...${NC}"
+        rm -rf "$VENV_DIR"
+    fi
+fi
 if [ ! -d "$VENV_DIR" ]; then
     echo -e "  ${CYAN}→ Criando ambiente virtual em .venv/ ...${NC}"
     "$PYTHON" -m venv "$VENV_DIR"
@@ -402,8 +411,16 @@ install_if_missing() {
     local import_name="${2:-$1}"
     if ! "$VENV_PYTHON" -c "import $import_name" &>/dev/null; then
         echo -e "  ${CYAN}→ Instalando ${BOLD}$pkg${NC}${CYAN}...${NC}"
-        "$VENV_PIP" install "$pkg" --quiet
-        echo -e "  ${GREEN}✔${NC} $pkg instalado."
+        # Sem --quiet escondendo o erro, e REVERIFICA o import: pip
+        # dizendo "ok" não garante import funcionando (wheel/DLL).
+        if "$VENV_PIP" install "$pkg" && \
+           "$VENV_PYTHON" -c "import $import_name" &>/dev/null; then
+            echo -e "  ${GREEN}✔${NC} $pkg instalado e importando."
+        else
+            echo -e "  ${YELLOW}⚠ $pkg NÃO importou neste Python ($("$VENV_PYTHON" -c 'import sys; print(sys.version.split()[0])' 2>/dev/null)); erro exato:${NC}"
+            "$VENV_PYTHON" -c "import $import_name" || true
+            return 1
+        fi
     else
         local ver
         ver=$("$VENV_PYTHON" -c "import $import_name; print(getattr($import_name, '__version__', 'ok'))" 2>/dev/null)
@@ -426,13 +443,42 @@ if [ -f "$REQUIREMENTS" ]; then
         case "$pkg_name" in
             pygame*)   import_name="pygame" ;;
             numpy*)    import_name="numpy"  ;;
+            Pillow*)   import_name="PIL"    ;;
+            moderngl*) import_name="moderngl" ;;
         esac
-        install_if_missing "$line" "$import_name"
+        # moderngl é o único que pode faltar sem travar o jogo
+        # (modo GPU indisponível, resto igual); os demais, a
+        # verificação final abaixo acusa se faltarem.
+        if [ "$pkg_name" = "moderngl" ]; then
+            install_if_missing "$line" "$import_name" || \
+                echo -e "  ${YELLOW}⚠ Seguindo sem o modo GPU.${NC}"
+        else
+            install_if_missing "$line" "$import_name" || true
+        fi
     done < "$REQUIREMENTS"
 else
     # Fallback: instala direto
     install_if_missing "pygame>=2.5.0" "pygame"
     install_if_missing "numpy>=1.24.0" "numpy"
+fi
+
+# moderngl (efeitos na placa de vídeo/GPU): se a instalação falhar
+# (sem rede, sem wheel pra versão do Python), o jogo abre normalmente
+# sem o modo GPU — nunca trava a inicialização. Mas o erro aparece e
+# o import é reverificado no MESMO .venv que roda o jogo: era o erro
+# escondido que fazia o modo GPU surgir "Indisponível" sem motivo.
+if ! "$VENV_PYTHON" -c "import moderngl" &>/dev/null; then
+    echo -e "  ${CYAN}→ Instalando ${BOLD}moderngl${NC}${CYAN} (efeitos na GPU)...${NC}"
+    "$VENV_PIP" install "moderngl>=5.8" || true
+    if "$VENV_PYTHON" -c "import moderngl" &>/dev/null; then
+        echo -e "  ${GREEN}✔${NC} moderngl instalado e importando (modo GPU disponível)."
+    else
+        echo -e "  ${YELLOW}⚠ moderngl NÃO importou neste Python ($("$VENV_PYTHON" -c 'import sys; print(sys.version.split()[0])' 2>/dev/null) em $VENV_PYTHON); erro exato:${NC}"
+        "$VENV_PYTHON" -c "import moderngl" || true
+        echo -e "  ${YELLOW}⚠ O jogo segue sem o modo GPU.${NC}"
+    fi
+else
+    echo -e "  ${GREEN}✔${NC} moderngl já instalado e importando (modo GPU disponível)."
 fi
 
 # ── 8. Verificação final ──────────────────────────────────────────────────────
@@ -442,6 +488,11 @@ echo -e "  ${CYAN}→ Verificando imports...${NC}"
 if ! "$VENV_PYTHON" - << 'PYCHECK'
 import pygame, numpy
 print(f"    pygame {pygame.version.ver} | numpy {numpy.__version__}")
+try:
+    import moderngl
+    print(f"    moderngl {moderngl.__version__} (modo GPU disponível)")
+except Exception as exc:
+    print(f"    moderngl ausente ({exc}); modo GPU indisponível")
 PYCHECK
 then
     echo -e "${RED}  ✗ Falha na verificação. Tente rodar novamente.${NC}"

@@ -1,5 +1,18 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.9.0 (2026-12-28)
+
+### Modo GPU opcional com efeitos aprimorados
+- **Camada OpenGL opcional (`src/systems/gpu_effects.py`, via `moderngl`):** o jogo continua desenhando no Pygame; com o modo GPU ligado, o frame vira textura e a placa de vídeo aplica pós-processamento (bloom, vinheta, ondas de choque que distorcem a tela, vento da Visão de Águia, linhas de velocidade do Deslize Turbo, escala com filtro linear) e desenha até 8.192 partículas com brilho aditivo. Brilho suave sob as cabeças e cores um pouco mais vivas completam o upgrade visual.
+- **Efeitos aprimorados só no modo GPU:** os 8 combos ganham assinatura própria (Bomba Colossal com bola de fogo + shockwave, Implosão com sucção, Âncora Blindada com onda dourada, Aríete com faíscas intensas, Campo Gravitacional/Vórtice luminosos), teletransporte do Retorno com feixe de luz e partículas ascendentes, coleta/conquista/morte com clarões. No modo normal, tudo exatamente como antes; LAN intacto (efeito é só visual local).
+- **Configuração:** "Efeitos na GPU (placa de vídeo)" em Configurações, **desativada por padrão**, persistida no save, liga/desliga sem reiniciar. Sem `moderngl`/GPU/driver compatível, a opção aparece indisponível e o jogo roda igual — inclusive com fallback automático se o contexto cair no meio.
+- **Pergunta aos 10 minutos:** após 10 min de partida acumulados (persistido entre sessões), o jogo pergunta uma única vez, no menu ou na pausa, com as opções "Ativa o uso da GPU agora" e "Não mostrar mais essa mensagem" (ESC adia). Quem já ativou nas Configurações, ou não tem GPU, não é perguntado. Pra testar rápido: `PAPERWORLDS_GPU_PROMPT_SECONDS=20`.
+- **Dependência opcional:** `moderngl>=5.8` no `requirements.txt`; `iniciar.bat`/`iniciar.sh` instalam sem esconder o erro, reverificam o import no mesmo `.venv` que roda o jogo e recriam `.venv` criada com Python incompatível — sem impedir o jogo de abrir em caso de falha.
+- **Correção da detecção (relato em notebook com GPU boa mostrando "Indisponível"):** Configurações agora mostra o motivo exato da indisponibilidade (biblioteca ausente neste Python × driver recusou o contexto), clicar na opção tenta de novo em vez de travar a sessão, a criação do contexto tenta perfil core → compatibility → driver decide (notebook híbrido), e a inicialização registra no log Python, executável e presença do `moderngl`.
+- Versão 1.8.2 → **1.9.0** (feature nova: MINOR +1, PATCH 0, pela regra de versionamento).
+- **Correção do piscar de tela no modo GPU (relato em notebook):** a janela OpenGL agora pede vsync (swap interval 1 via SDL2) a cada recriação — sem ele o swap dessincronizava do refresh do painel — e o frame sobe pra GPU em duas texturas alternadas (ping-pong), nunca escrevendo na textura que o frame anterior ainda exibe. Um único swap por frame, como já era.
+- Verificação: `pytest` **336 passed** (18 em `tests/test_gpu_effects.py`, incluindo motivo/retry/perfis/scripts/vsync/apresentação), boot headless nos dois modos e render OpenGL software (llvmpipe) conferido em screenshot; visual final em GPU real fica pra conferência na máquina do jogador.
+
 ## 1.8.2 (2026-12-23)
 
 ### Limpeza final de Natal + ícone exato do Retorno

@@ -48,8 +48,13 @@ class Particle:
 
 
 class ParticleSystem:
-    def __init__(self, max_particles: int = 800):
+    def __init__(self, max_particles: int = 800, gpu=None):
         self.max_particles = max_particles
+        # Camada GPU opcional (src/systems/gpu_effects.py): ligada,
+        # os emit_* delegam pra ela (milhares de partículas com glow
+        # + pós-processamento); desligada, tudo é exatamente o CPU
+        # de sempre. A troca pode acontecer no meio da partida.
+        self.gpu = gpu
         self.particles: Deque[Particle] = deque(maxlen=max_particles)
         self.rings: Deque[dict] = deque(maxlen=24)
         # Feixes temporários (teletransporte do Retorno): linha de luz
@@ -57,15 +62,28 @@ class ParticleSystem:
         self.beams: Deque[dict] = deque(maxlen=12)
         self._beam_surf: pygame.Surface | None = None
 
+    def attach_gpu(self, gpu) -> None:
+        self.gpu = gpu
+
+    @property
+    def _gpu_on(self) -> bool:
+        return self.gpu is not None and getattr(self.gpu, "enabled", False)
+
     def clear(self) -> None:
         self.particles.clear()
         self.rings.clear()
         self.beams.clear()
+        if self.gpu is not None:
+            self.gpu.clear()
 
     def emit_ring(self, x: float, y: float,
                   color: Tuple[int, int, int],
                   max_radius: float = 48.0,
                   life: float = 0.35) -> None:
+        if self._gpu_on:
+            self.gpu.emit_ring(x, y, color, max_radius=max_radius,
+                               life=life)
+            return
         self.rings.append({
             "x": x, "y": y, "color": color,
             "max_r": max_radius, "life": life, "max_life": life,
@@ -79,6 +97,10 @@ class ParticleSystem:
                    count: int = 20,
                    speed: float = 120.0,
                    life: float = 0.6) -> None:
+        if self._gpu_on:
+            self.gpu.emit_burst(x, y, color, count=count,
+                                speed=speed, life=life)
+            return
         for _ in range(count):
             angle = random.uniform(0, math.tau)
             sp    = random.uniform(speed * 0.3, speed)
@@ -97,6 +119,9 @@ class ParticleSystem:
         """Faísca espalhada pelos pontos do polígono que acabou de ser capturado."""
         if not points:
             return
+        if self._gpu_on:
+            self.gpu.emit_claim(points, color)
+            return
         step = max(1, len(points) // 25)
         for i in range(0, len(points), step):
             px, py = points[i]
@@ -104,6 +129,9 @@ class ParticleSystem:
 
     def emit_death(self, x: float, y: float,
                    color: Tuple[int, int, int]) -> None:
+        if self._gpu_on:
+            self.gpu.emit_death(x, y, color)
+            return
         self.emit_burst(x, y, color,           count=35, speed=180, life=0.85)
         self.emit_burst(x, y, (255, 255, 255), count=12, speed=100, life=0.5)
 
@@ -113,6 +141,9 @@ class ParticleSystem:
         """Efeito completo do Retorno: explosão e anel onde a cabeça
         estava, feixe de partículas ligando saída e chegada e clarão
         com anel onde pousa. Curto (~0,5 s), sem bloquear o jogo."""
+        if self._gpu_on:
+            self.gpu.emit_teleport(x1, y1, x2, y2, color)
+            return
         white = (255, 246, 214)
         # Saída: a cabeça some num clarão dourado.
         self.emit_burst(x1, y1, color, count=26, speed=175, life=0.55)
@@ -151,10 +182,15 @@ class ParticleSystem:
     def emit_combo(self, x: float, y: float,
                    color1: Tuple[int, int, int],
                    color2: Tuple[int, int, int],
-                   radius: float = 56.0) -> None:
+                   radius: float = 56.0,
+                   combo_id=None) -> None:
         """Assinatura visual de ativação de combo: explosão de
         partículas nas cores dos dois itens + dois anéis, um de
         cada cor, expandindo juntos."""
+        if self._gpu_on:
+            self.gpu.emit_combo(x, y, color1, color2, radius=radius,
+                                combo_id=combo_id)
+            return
         self.emit_burst(x, y, color1, count=18, speed=170, life=0.55)
         self.emit_burst(x, y, color2, count=18, speed=140, life=0.55)
         self.emit_ring(x, y, color1, max_radius=radius, life=0.45)
@@ -166,6 +202,9 @@ class ParticleSystem:
                     color2: Tuple[int, int, int]) -> None:
         """Espiral do Vórtice (Turbo+Ímã): partículas orbitando a
         cabeça e fechando pro centro, nas cores dos dois itens."""
+        if self._gpu_on:
+            self.gpu.emit_vortex(x, y, color1, color2)
+            return
         for i in range(4):
             ang = random.uniform(0, math.tau)
             r = random.uniform(34.0, 52.0)
@@ -181,6 +220,8 @@ class ParticleSystem:
             ))
 
     def update(self, dt: float) -> None:
+        if self._gpu_on:
+            self.gpu.update(dt)
         if self.particles:
             for _ in range(len(self.particles)):
                 p = self.particles.popleft()
