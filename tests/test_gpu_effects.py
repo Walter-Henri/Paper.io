@@ -1,6 +1,6 @@
-"""Modo GPU opcional (1.9.0): padrão desligado, persistência,
-pergunta dos 10 minutos, fallback sem moderngl/GPU e delegação das
-partículas pra camada GPU quando ligada."""
+"""Modo GPU opcional (1.9.2): padrão desligado, persistência,
+escolha GPU/CPU no início da partida e no lobby, fallback sem
+moderngl/GPU e delegação das partículas pra camada GPU."""
 import os, sys
 os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
@@ -10,13 +10,11 @@ pygame.init()
 pygame.display.set_mode((1280, 720))
 
 import main as main_mod
-from src.systems.gpu_effects import (
-    GpuEffects, should_prompt_gpu, gpu_prompt_threshold,
-    GPU_PROMPT_DEFAULT_SECONDS,
-)
+from src.systems.gpu_effects import GpuEffects, should_ask_gpu_choice
 from src.systems.particles import ParticleSystem
 from src.ui.gpu_prompt import (
-    GpuPrompt, GPU_PROMPT_ACTIVATE, GPU_PROMPT_DISMISS,
+    GpuChoicePrompt, GPU_CHOICE_GPU, GPU_CHOICE_CPU,
+    GPU_CHOICE_DONT_SHOW,
 )
 from src.systems.assets import Assets
 
@@ -40,72 +38,121 @@ def test_gpu_desligado_por_padrao():
     # Save sem as chaves novas: nada liga sozinho.
     data = main_mod._validate_save({})
     assert "gpu_effects" not in data
-    assert should_prompt_gpu(0, False, False, True) is False
+    # Primeira partida solo com GPU disponível: pergunta.
+    assert should_ask_gpu_choice(False, False, False, True) is True
 
 
-def test_save_persiste_opcao_e_tempo():
+def test_save_persiste_opcao_e_escolha():
     data = main_mod._validate_save({
         "gpu_effects": True,
         "gpu_prompt_dismissed": True,
-        "play_seconds": 612.5,
+        "gpu_prompt_repeat": False,
         "interface_theme": "padrao",
         "music_volume": 0.4,
     })
     assert data["gpu_effects"] is True
     assert data["gpu_prompt_dismissed"] is True
-    assert data["play_seconds"] == 612.5
+    assert data["gpu_prompt_repeat"] is False
     # Campos antigos intactos.
     assert data["interface_theme"] == "padrao"
     assert data["music_volume"] == 0.4
+    # Save antigo da pergunta dos 10 minutos não quebra (a chave
+    # play_seconds é só ignorada/descartada na próxima gravação).
+    old = main_mod._validate_save({
+        "gpu_effects": False, "gpu_prompt_dismissed": True,
+        "play_seconds": 612.5})
+    assert old["gpu_prompt_dismissed"] is True
     # Tipos errados não derrubam nem ligam nada.
     bad = main_mod._validate_save({
-        "gpu_effects": "não", "play_seconds": "abc"})
+        "gpu_effects": "não", "gpu_prompt_repeat": "não"})
     assert bad["gpu_effects"] is False
-    assert bad["play_seconds"] == 0.0
+    assert bad["gpu_prompt_repeat"] is False
 
 
-def test_pergunta_aos_10_minutos_regras():
-    t = GPU_PROMPT_DEFAULT_SECONDS
-    assert t == 600.0
-    assert should_prompt_gpu(t - 1, False, False, True) is False
-    assert should_prompt_gpu(t, False, False, True) is True
-    assert should_prompt_gpu(t + 5000, False, False, True) is True
-    # Já ativou nas Configurações: nunca pergunta.
-    assert should_prompt_gpu(t + 1, True, False, True) is False
-    # "Não mostrar mais essa mensagem": nunca mais.
-    assert should_prompt_gpu(t + 1, False, True, True) is False
-    # Sem GPU/moderngl: não pergunta.
-    assert should_prompt_gpu(t + 1, False, False, False) is False
+def test_pergunta_no_inicio_da_partida_regras():
+    ask = should_ask_gpu_choice
+    # Primeira vez, GPU disponível: pergunta antes da contagem.
+    assert ask(False, False, False, True) is True
+    # Sem GPU/moderngl: nunca pergunta, começa direto em CPU.
+    assert ask(False, False, False, False) is False
+    # "Não mostrar aviso novamente" (incl. save antigo): nunca mais.
+    assert ask(False, True, False, True) is False
+    assert ask(True, True, True, True) is False
+    # Já ativou nas Configurações (save antigo): não pergunta.
+    assert ask(True, False, False, True) is False
+    # Desmarcou a caixinha: pergunta na próxima, mesmo com GPU on.
+    assert ask(True, False, True, True) is True
+    assert ask(False, False, True, True) is True
 
 
-def test_pergunta_prazo_encurtavel_pra_teste(monkeypatch):
-    monkeypatch.setenv("PAPERWORLDS_GPU_PROMPT_SECONDS", "20")
-    assert gpu_prompt_threshold() == 20.0
-    assert should_prompt_gpu(19, False, False, True) is False
-    assert should_prompt_gpu(20, False, False, True) is True
-    monkeypatch.setenv("PAPERWORLDS_GPU_PROMPT_SECONDS", "lixo")
-    assert gpu_prompt_threshold() == GPU_PROMPT_DEFAULT_SECONDS
-
-
-def test_modal_textos_exatos_e_escolhas():
-    assert GPU_PROMPT_ACTIVATE == "Ativa o uso da GPU agora"
-    assert GPU_PROMPT_DISMISS == "Não mostrar mais essa mensagem"
-    prompt = GpuPrompt(Assets())
+def test_modal_gpu_cpu_caixinha_preselecionada():
+    assert GPU_CHOICE_GPU == "GPU"
+    assert GPU_CHOICE_CPU == "CPU"
+    assert GPU_CHOICE_DONT_SHOW == "Não mostrar aviso novamente"
+    prompt = GpuChoicePrompt(Assets())
+    prompt.reset()
+    # Caixinha vem pré-selecionada a cada abertura.
+    assert prompt.dont_show is True
     surf = pygame.Surface((1280, 720))
     prompt.draw(surf)  # desenha sem crash e monta os rects
-    assert set(prompt._rects) == {"activate", "dismiss"}
-    # ESC adia (não escolhe por ninguém).
+    assert set(prompt._rects) == {"gpu", "cpu", "checkbox"}
+    # ESC cancela sem iniciar a partida.
     esc = pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_ESCAPE})
-    assert prompt.handle_event(esc) == "defer"
-    # Enter na primeira opção ativa.
-    prompt._selected = 0
+    assert prompt.handle_event(esc) == "cancel"
+    # Enter escolhe GPU com a caixinha marcada (não pergunta mais).
     enter = pygame.event.Event(pygame.KEYDOWN, {"key": pygame.K_RETURN})
-    assert prompt.handle_event(enter) == "activate"
-    # Clique na segunda dispensa pra sempre.
-    rect = prompt._rects["dismiss"]
+    assert prompt.handle_event(enter) == ("gpu", True)
+    # Desmarcar a caixinha: pergunta de novo na próxima partida.
+    rect = prompt._rects["checkbox"]
     click = pygame.event.Event(
         pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": rect.center})
-    assert prompt.handle_event(click) == "dismiss"
+    assert prompt.handle_event(click) is None
+    assert prompt.dont_show is False
+    rect = prompt._rects["cpu"]
+    click = pygame.event.Event(
+        pygame.MOUSEBUTTONDOWN, {"button": 1, "pos": rect.center})
+    assert prompt.handle_event(click) == ("cpu", False)
+    # Reabrir pré-seleciona a caixinha outra vez.
+    prompt.reset()
+    assert prompt.dont_show is True
+
+
+def test_lobby_cpu_padrao_e_botao_discreto():
+    from src.ui.lan_lobby import LanLobbyScreen
+    lobby = LanLobbyScreen(Assets())
+    # Entrar no multiplayer: CPU pré-selecionado.
+    lobby.gpu_choice = True
+    lobby.reset(skin_idx=0)
+    assert lobby.gpu_choice is False
+    lobby.draw(pygame.Surface((1280, 720)))
+    # Botão GPU troca a escolha da sessão (ação pro main aplicar).
+    click = pygame.event.Event(
+        pygame.MOUSEBUTTONDOWN,
+        {"button": 1, "pos": lobby._btn_gpu.center})
+    assert lobby.handle_event(click) == "gpu_on"
+    assert lobby.gpu_choice is True
+    click = pygame.event.Event(
+        pygame.MOUSEBUTTONDOWN,
+        {"button": 1, "pos": lobby._btn_cpu.center})
+    assert lobby.handle_event(click) == "gpu_off"
+    assert lobby.gpu_choice is False
+    # Indisponível: não bloqueia o lobby, mostra o motivo.
+    lobby.gpu_available = False
+    lobby.gpu_unavailable_reason = "biblioteca moderngl não instalada"
+    click = pygame.event.Event(
+        pygame.MOUSEBUTTONDOWN,
+        {"button": 1, "pos": lobby._btn_gpu.center})
+    assert lobby.handle_event(click) == "gpu_unavailable"
+    assert lobby.gpu_choice is False
+    assert "moderngl" in lobby.error_msg
+    # Host e cliente desenham com o botão sem crash.
+    lobby.gpu_available = True
+    lobby.mode = "host"
+    lobby.server = None
+    lobby.draw(pygame.Surface((1280, 720)))
+    lobby.mode = "client_wait"
+    lobby.client = None
+    lobby.draw(pygame.Surface((1280, 720)))
 
 
 def test_fallback_sem_moderngl(monkeypatch):

@@ -1,5 +1,14 @@
 # CHANGELOG — PAPERWORLDS
 
+## 1.9.2 (2026-12-29)
+
+### Escolha GPU/CPU no início da partida e no lobby
+- **Pergunta no início da partida solo:** a pergunta dos 10 minutos foi substituída — ao iniciar a partida, antes da contagem de 3 segundos, o jogo pergunta quem desenha os efeitos: **GPU** (placa de vídeo, divide o trabalho com o processador e libera os efeitos aprimorados) ou **CPU** (processador, efeitos clássicos), com explicação breve. A caixinha **"Não mostrar aviso novamente"** vem pré-selecionada: escolhendo sem desmarcar, nunca pergunta de novo; desmarcando, pergunta na próxima partida. ESC volta sem iniciar. A escolha vale já para aquela partida, fica salva e é refletida nas Configurações.
+- **Migração:** save antigo não quebra — quem já respondeu "não mostrar mais" ou já ativou a GPU nas Configurações não é perguntado de novo; o campo `play_seconds` da pergunta antiga é descartado. Sem GPU/`moderngl`, a pergunta nem aparece e a partida começa direto em CPU; se o enable falhar, fallback pra CPU e a partida segue.
+- **Multiplayer:** **CPU é o padrão** ao entrar no lobby, independente da preferência solo. Nas telas de anfitrião/cliente há um botão discreto **CPU/GPU** no canto do painel (tecla G também alterna) pra trocar naquela sessão — visual local de cada jogador, sem mudar snapshot/protocolo nem atrasar os outros. GPU indisponível mostra o motivo sem bloquear o lobby. Ao sair do multiplayer, volta a preferência solo salva; revanche mantém a escolha da sessão.
+- Versão 1.9.0 → **1.9.2** (correção/ajuste de UX: PATCH +2, pela regra de versionamento).
+- Verificação: `pytest` **336 passed** (regras da pergunta, caixinha pré-selecionada, migração do save antigo, lobby com CPU pré-selecionado/troca/indisponível), boot headless e screenshots da tela de escolha e do lobby conferidas.
+
 ## 1.9.0 (2026-12-28)
 
 ### Modo GPU opcional com efeitos aprimorados

@@ -41,6 +41,13 @@ class LanLobbyScreen:
         # Formato FFA (todo mundo contra todo mundo, sem time) e como os slots se montam.
         self.format_key: str = DEFAULT_MATCH_FORMAT
         self.bots_enabled: bool = True
+        # Efeitos CPU/GPU desta sessão multiplayer: CPU é o padrão
+        # ao entrar, independente da preferência solo. main.py
+        # mantém disponibilidade/motivo em sincronia e aplica a
+        # escolha na camada de efeitos (visual local, sem rede).
+        self.gpu_choice: bool = False
+        self.gpu_available: bool = True
+        self.gpu_unavailable_reason: str = ""
 
         self._choice_name_box = pygame.Rect(SCREEN_WIDTH // 2 - 190, 195, 380, 44)
         self._btn_create = pygame.Rect(SCREEN_WIDTH // 2 - 190, 270, 380, 56)
@@ -53,6 +60,10 @@ class LanLobbyScreen:
         self._btn_prev_map = pygame.Rect(SCREEN_WIDTH // 2 - 190, 440, 44, 40)
         self._btn_next_map = pygame.Rect(SCREEN_WIDTH // 2 + 146, 440, 44, 40)
 
+        # Controle discreto CPU/GPU no canto superior direito do
+        # painel, igual nas telas de escolha/host/cliente.
+        self._btn_cpu = pygame.Rect(SCREEN_WIDTH // 2 + 148, 78, 52, 24)
+        self._btn_gpu = pygame.Rect(SCREEN_WIDTH // 2 + 204, 78, 52, 24)
         self._ip_box = pygame.Rect(SCREEN_WIDTH // 2 - 190, 250, 380, 46)
         self._name_box = pygame.Rect(SCREEN_WIDTH // 2 - 190, 338, 380, 46)
         self._btn_connect = pygame.Rect(SCREEN_WIDTH // 2 - 150, 420, 300, 52)
@@ -119,6 +130,9 @@ class LanLobbyScreen:
         self.error_msg = ""
         self.skin_idx = skin_idx
         self._color_rects = []
+        # Entrar no multiplayer sempre começa em CPU (a preferência
+        # solo volta ao sair); revanche mantém a escolha da sessão.
+        self.gpu_choice = False
 
     def reuse_for_rematch(self) -> bool:
         """Volta pro lobby na mesma sala. Devolve False se não tiver conexão viva."""
@@ -376,6 +390,9 @@ class LanLobbyScreen:
                         self.player_name += event.unicode
                 return ""
 
+            if self.mode in ("host", "client_wait") \
+                    and event.key == pygame.K_g:
+                return self._toggle_gpu_choice()
             if self.mode == "host" and self.server is not None:
                 if event.key == pygame.K_f:
                     self._cycle_format()
@@ -409,6 +426,10 @@ class LanLobbyScreen:
 
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             pos = event.pos
+            if self._btn_cpu.collidepoint(pos) \
+                    or self._btn_gpu.collidepoint(pos):
+                return self._set_gpu_choice(
+                    self._btn_gpu.collidepoint(pos))
             if self._btn_back.collidepoint(pos):
                 self._play_click()
                 if self.mode == "choice":
@@ -481,6 +502,47 @@ class LanLobbyScreen:
                         self._request_color(idx)
                         return ""
         return ""
+
+    def _set_gpu_choice(self, use_gpu: bool) -> str:
+        """Escolha local CPU/GPU da sessão. Devolve a ação pro
+        main.py aplicar na camada de efeitos; indisponível não
+        bloqueia o lobby, só mostra o motivo."""
+        self._play_click()
+        if use_gpu and not self.gpu_available:
+            self.error_msg = (
+                self.gpu_unavailable_reason
+                or "GPU indisponível neste computador.")
+            return "gpu_unavailable"
+        self.gpu_choice = use_gpu
+        return "gpu_on" if use_gpu else "gpu_off"
+
+    def _toggle_gpu_choice(self) -> str:
+        return self._set_gpu_choice(not self.gpu_choice)
+
+    def _draw_gpu_toggle(self, surface: pygame.Surface) -> None:
+        """Segmentado discreto [CPU][GPU] no canto do painel, com o
+        selecionado em destaque. GPU indisponível fica apagada."""
+        f_tiny = self.assets.font("tiny")
+        label = f_tiny.render("Efeitos:", True, (150, 165, 195))
+        surface.blit(label, (self._btn_cpu.x - label.get_width() - 8,
+                             self._btn_cpu.y + 4))
+        mouse = pygame.mouse.get_pos()
+        for rect, text, selected, enabled in (
+                (self._btn_cpu, "CPU", not self.gpu_choice, True),
+                (self._btn_gpu, "GPU", self.gpu_choice,
+                 self.gpu_available)):
+            if selected and enabled:
+                bg, border = (30, 110, 60), (245, 200, 75)
+            elif enabled:
+                bg, border = (34, 42, 64), (80, 100, 140)
+            else:
+                bg, border = (40, 44, 56), (70, 76, 92)
+            draw_button(
+                surface, rect, text, f_tiny, bg=bg, border=border,
+                hovered=enabled and rect.collidepoint(mouse),
+                radius=6,
+                text_color=(245, 248, 255) if enabled
+                else (120, 128, 145))
 
     def _draw_player_list(self, surface: pygame.Surface, players: list,
                             top_y: int) -> None:
@@ -611,6 +673,8 @@ class LanLobbyScreen:
             surface.blit(f_small.render(f"Mapa: {st_name}", True, (255, 230, 120)), (SCREEN_WIDTH // 2 - 180, 420))
             cfg = f"Formato: {MATCH_FORMATS.get(self.format_key, {}).get('label', self.format_key)}  •  {'Com Bots' if self.bots_enabled else 'Só PvP'}  •  FFA"
             surface.blit(f_tiny.render(cfg, True, (255, 210, 90)), (SCREEN_WIDTH // 2 - 180, 448))
+
+        self._draw_gpu_toggle(surface)
 
         if self.error_msg:
             err_s = fit_text(f_tiny, self.error_msg, (255, 110, 110), 460)

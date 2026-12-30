@@ -1,6 +1,6 @@
 # PAPERWORLDS
 
-[![Version](https://img.shields.io/badge/Version-1.9.0-blue)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/Version-1.9.2-blue)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/Python-≥3.9-green)](https://www.python.org/)
 [![Pygame](https://img.shields.io/badge/Pygame-≥2.5.0-red)](https://www.pygame.org/)
 [![Tests](https://img.shields.io/badge/Tests-336%20passed-brightgreen)](tests/)
@@ -244,7 +244,8 @@ Em **Configurações → "Efeitos na GPU (placa de vídeo)"** dá pra ligar uma 
 - **Partículas aprimoradas:** milhares de partículas com brilho aditivo (o modo normal usa no máximo 800 na CPU), em coleta, conquista, morte e teletransporte do Retorno (feixe de luz + partículas ascendentes nos dois pontos).
 - **Combos impressionantes:** Bomba Colossal com bola de fogo e onda de choque distorcendo a tela; Deslize Turbo com linhas de velocidade; Campo Gravitacional e Vórtice com anéis/espirais luminosos; Âncora Blindada com onda dourada; Implosão com sucção visual; Visão de Águia com vento nas bordas; Aríete com faíscas intensas.
 - **Upgrade visual geral:** bloom nos efeitos brilhantes, brilho suave sob as cabeças, vinheta, cores um pouco mais vivas e escala da tela com filtro linear.
-- **Pergunta aos 10 minutos:** depois de 10 minutos de partida acumulados, o jogo pergunta uma única vez (no menu ou na pausa, nunca no meio da partida) se você quer **"Ativa o uso da GPU agora"** ou **"Não mostrar mais essa mensagem"**. ESC adia a decisão. Quem já ligou nas Configurações não é perguntado.
+- **Escolha no início da partida:** ao iniciar uma partida solo, antes da contagem de 3 segundos, o jogo pergunta quem desenha os efeitos — **GPU** (placa de vídeo: divide o trabalho com o processador e libera os efeitos aprimorados) ou **CPU** (processador: efeitos clássicos). A caixinha **"Não mostrar aviso novamente"** vem pré-selecionada: escolhendo sem desmarcar, nunca pergunta de novo; desmarcando, pergunta na próxima partida. Quem já ligou nas Configurações, ou já tinha respondido "não mostrar mais" na versão anterior, não é perguntado. Sem GPU/moderngl, a pergunta nem aparece e a partida começa em CPU.
+- **Multiplayer:** o padrão é **CPU**. Nas telas de anfitrião/cliente do lobby há um botão discreto **CPU/GPU** no canto do painel pra trocar naquela sessão (visual local de cada jogador, sem mudar a sincronização). Ao sair do multiplayer, volta a preferência solo salva.
 - **Fallback total:** sem `moderngl`, sem placa de vídeo ou com driver incompatível, a opção aparece como indisponível **com o motivo exato** (e clicar nela tenta de novo) e o jogo roda exatamente como no modo normal — inclusive se o contexto gráfico cair no meio, ele volta sozinho sem crash. Rode sempre pelo `iniciar.bat`/`iniciar.sh`: eles instalam e verificam o `moderngl` no mesmo ambiente que executa o jogo.
 
 ---

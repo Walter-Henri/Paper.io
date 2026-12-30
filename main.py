@@ -32,9 +32,9 @@ from src.ui.lan_lobby           import LanLobbyScreen
 from src.ui.autosave            import draw_autosave_icon, notify_autosave
 from src.ui.skin_editor         import ensure_custom_skin_migrated
 from src.systems.gpu_effects    import (
-    GpuEffects, should_prompt_gpu, log_gpu_diagnostic,
+    GpuEffects, should_ask_gpu_choice, log_gpu_diagnostic,
 )
-from src.ui.gpu_prompt          import GpuPrompt
+from src.ui.gpu_prompt          import GpuChoicePrompt
 
 
 # estados da tela principal
@@ -94,12 +94,15 @@ def _validate_save(raw) -> dict:
     if "muted" in data:
         v = data["muted"]
         data["muted"] = v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "sim")
-    for key in ("gpu_effects", "gpu_prompt_dismissed"):
+    for key in ("gpu_effects", "gpu_prompt_dismissed",
+                "gpu_prompt_repeat"):
         if key in data:
             v = data[key]
             data[key] = v if isinstance(v, bool) else str(v).strip().lower() in ("1", "true", "sim")
-    if "play_seconds" in data:
-        data["play_seconds"] = max(0.0, _coerce_float(data["play_seconds"], 0.0))
+    # Save antigo trazia "play_seconds" (pergunta dos 10 minutos,
+    # removida): a chave é descartada na próxima gravação, sem
+    # quebrar nada. "gpu_prompt_dismissed" continua valendo como
+    # "não mostrar aviso novamente".
     return data
 
 
@@ -221,11 +224,13 @@ def main() -> None:
     gpu = GpuEffects()
     gpu_pref = bool(save_data.get("gpu_effects", False))
     gpu_prompt_dismissed = bool(save_data.get("gpu_prompt_dismissed", False))
-    play_seconds = float(save_data.get("play_seconds", 0.0))
-    gpu_prompt = GpuPrompt(assets, audio)
+    # Desmarcou a caixinha na pergunta: pergunta de novo na próxima
+    # partida solo, mesmo com a GPU ligada.
+    gpu_prompt_repeat = bool(save_data.get("gpu_prompt_repeat", False))
+    gpu_prompt = GpuChoicePrompt(assets, audio)
     gpu_prompt_open = False
-    gpu_prompt_snoozed = False
-    _play_save_acc = 0.0
+    _pending_solo = None  # (skin, level) aguardando a escolha GPU/CPU
+    in_multiplayer = False  # escolha do lobby não mexe na solo
     frame = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
     if gpu_pref and gpu.enable(fullscreen):
         screen = pygame.display.get_surface() or screen
@@ -238,7 +243,12 @@ def main() -> None:
         main_menu.gpu_available = gpu.probe()
         main_menu.gpu_unavailable_reason = gpu.unavailable_reason
 
+    def _sync_gpu_lobby() -> None:
+        lan_lobby.gpu_available = gpu.probe()
+        lan_lobby.gpu_unavailable_reason = gpu.unavailable_reason
+
     _sync_gpu_menu()
+    _sync_gpu_lobby()
 
     # contagem regressiva já renderizada e guardada em cache
     countdown_overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT), pygame.SRCALPHA)
@@ -309,7 +319,7 @@ def main() -> None:
             "muted": not audio.enabled,
             "gpu_effects": gpu_pref,
             "gpu_prompt_dismissed": gpu_prompt_dismissed,
-            "play_seconds": round(play_seconds, 1),
+            "gpu_prompt_repeat": gpu_prompt_repeat,
         }
 
     # onde a máquina de telas está agora
@@ -341,9 +351,13 @@ def main() -> None:
         main_menu.fullscreen = fullscreen
         if gpu.enabled:
             if not gpu.set_fullscreen(fullscreen):
-                gpu_pref = False
+                if in_multiplayer:
+                    lan_lobby.gpu_choice = False
+                    _sync_gpu_lobby()
+                else:
+                    gpu_pref = False
+                    _write_save(_save_dict())
                 _sync_gpu_menu()
-                _write_save(_save_dict())
             pygame.display.set_caption(WINDOW_TITLE)
             return pygame.display.get_surface() or screen
         try:
@@ -369,6 +383,80 @@ def main() -> None:
             logger.exception("Falha ao iniciar partida (nível %s): %s", lvl, exc)
             lan_lobby.error_msg = f"Não foi possível iniciar a partida: {exc}"
             return None
+
+    def _apply_gpu(on: bool) -> bool:
+        """Liga/desliga a camada GPU agora; devolve o estado real.
+        Falha ao ligar = fallback CPU, sem crash."""
+        nonlocal screen
+        if on and not gpu.enabled:
+            ok = gpu.enable(fullscreen)
+            screen = pygame.display.get_surface() or screen
+            _sync_gpu_menu()
+            _sync_gpu_lobby()
+            return ok
+        if not on and gpu.enabled:
+            gpu.disable(fullscreen)
+            screen = pygame.display.get_surface() or screen
+            _sync_gpu_menu()
+            _sync_gpu_lobby()
+        return gpu.enabled
+
+    def _begin_solo(skin, lvl) -> None:
+        """Cria a sessão solo e larga a contagem de 3 segundos."""
+        nonlocal session, paused, countdown, _last_cd_n, state, level
+        level = lvl
+        if session is not None:
+            session.cleanup()
+        session = _safe_session(skin, lvl)
+        if session is None:
+            return
+        paused = False
+        countdown = 3.0
+        _last_cd_n = 3
+        audio.play("tap2")
+        audio.play_track("music_jogo.ogg")
+        state = STATE_PLAYING
+
+    def _request_solo_start(skin, lvl) -> None:
+        """Iniciar partida solo: se couber a pergunta GPU/CPU, ela
+        aparece ANTES da contagem; indisponível ou já respondida,
+        a partida começa direto com a preferência salva."""
+        nonlocal gpu_prompt_open, _pending_solo, gpu_pref
+        if should_ask_gpu_choice(gpu_pref, gpu_prompt_dismissed,
+                                 gpu_prompt_repeat, gpu.probe()):
+            _pending_solo = (skin, lvl)
+            gpu_prompt.reset()
+            gpu_prompt_open = True
+            return
+        if gpu_pref and not gpu.enabled:
+            if not _apply_gpu(True):
+                gpu_pref = False
+                _write_save(_save_dict())
+        elif not gpu_pref and gpu.enabled:
+            _apply_gpu(False)
+        _begin_solo(skin, lvl)
+
+    def _enter_multiplayer(skin_idx_value) -> None:
+        """Entra no lobby: CPU é o padrão da sessão, independente
+        da preferência solo (que volta ao sair)."""
+        nonlocal state, in_multiplayer
+        in_multiplayer = True
+        lan_lobby.reset(skin_idx=skin_idx_value)
+        _apply_gpu(False)
+        _sync_gpu_lobby()
+        state = STATE_LAN_LOBBY
+
+    def _leave_multiplayer() -> None:
+        """Sai do multiplayer: restaura a preferência solo salva."""
+        nonlocal in_multiplayer, gpu_pref
+        in_multiplayer = False
+        if gpu_pref and not gpu.enabled:
+            if not _apply_gpu(True):
+                gpu_pref = False
+                _write_save(_save_dict())
+        elif not gpu_pref and gpu.enabled:
+            _apply_gpu(False)
+        _sync_gpu_menu()
 
     try:
         running = True
@@ -415,22 +503,31 @@ def main() -> None:
                         _write_save(_save_dict())
                         _quit(session)
 
-                # pergunta da GPU aberta: modal bloqueante, consome tudo
+                # escolha GPU/CPU aberta: modal bloqueante, consome
+                # tudo; a partida só começa (contagem) depois dela.
                 if gpu_prompt_open:
                     choice = gpu_prompt.handle_event(event)
-                    if choice == "activate":
+                    if choice == "cancel":
                         gpu_prompt_open = False
-                        gpu_pref = gpu.enable(fullscreen)
-                        screen = pygame.display.get_surface() or screen
+                        _pending_solo = None
+                    elif choice is not None:
+                        action, dont_show = choice
+                        gpu_prompt_open = False
+                        gpu_prompt_dismissed = dont_show
+                        gpu_prompt_repeat = not dont_show
+                        gpu_pref = action == "gpu"
+                        if gpu_pref and not _apply_gpu(True):
+                            # Enable falhou: fallback CPU, partida
+                            # segue (motivo em Configurações/log).
+                            gpu_pref = False
+                        elif not gpu_pref:
+                            _apply_gpu(False)
                         _sync_gpu_menu()
                         _write_save(_save_dict())
-                    elif choice == "dismiss":
-                        gpu_prompt_open = False
-                        gpu_prompt_dismissed = True
-                        _write_save(_save_dict())
-                    elif choice == "defer":
-                        gpu_prompt_open = False
-                        gpu_prompt_snoozed = True
+                        if _pending_solo is not None:
+                            _skin, _lvl = _pending_solo
+                            _pending_solo = None
+                            _begin_solo(_skin, _lvl)
                     continue
 
                 # menu principal
@@ -444,18 +541,12 @@ def main() -> None:
                         state = STATE_SELECT
                     elif action == "multiplayer":
                         audio.play("click")
-                        lan_lobby.reset(skin_idx=skin_select.selected)
-                        state = STATE_LAN_LOBBY
+                        _enter_multiplayer(skin_select.selected)
                     elif action == "fullscreen":
                         audio.play("click")
                         screen = _toggle_fullscreen()
                     elif action == "toggle_gpu":
-                        if gpu.enabled:
-                            gpu.disable(fullscreen)
-                            gpu_pref = False
-                        else:
-                            gpu_pref = gpu.enable(fullscreen)
-                        screen = pygame.display.get_surface() or screen
+                        gpu_pref = _apply_gpu(not gpu.enabled)
                         _sync_gpu_menu()
                         _write_save(_save_dict())
                     elif action == "save_theme":
@@ -470,7 +561,20 @@ def main() -> None:
                     action = lan_lobby.handle_event(event)
                     if action == "back":
                         audio.play("click2")
+                        _leave_multiplayer()
                         state = STATE_MENU
+                    elif action == "gpu_on":
+                        if not _apply_gpu(True):
+                            lan_lobby.gpu_choice = False
+                            lan_lobby.error_msg = (
+                                gpu.unavailable_reason
+                                or "GPU indisponível neste computador.")
+                        _sync_gpu_lobby()
+                    elif action == "gpu_off":
+                        _apply_gpu(False)
+                        _sync_gpu_lobby()
+                    elif action == "gpu_unavailable":
+                        _sync_gpu_lobby()
                     elif action == "start_host":
                         if session is not None:
                             session.cleanup()
@@ -499,22 +603,12 @@ def main() -> None:
                         level = skin_select.level
                         if progresso.save_nivel(level):
                             notify_autosave()
-                        if session is not None:
-                            session.cleanup()
-                        session = _safe_session(skin_select.get_skin(), level)
-                        if session is None:
-                            break
-                        paused  = False
-                        countdown = 3.0
-                        _last_cd_n = 3
-                        audio.play("tap2")
-                        audio.play_track("music_jogo.ogg")
-                        state   = STATE_PLAYING
+                        _request_solo_start(
+                            skin_select.get_skin(), level)
                     elif action == "multiplayer":
                         audio.play("click")
-                        lan_lobby.reset(skin_idx=skin_select.selected)
+                        _enter_multiplayer(skin_select.selected)
                         lan_lobby.level_idx = (skin_select.level - 1)
-                        state = STATE_LAN_LOBBY
                     elif action == "back":
                         audio.play("click2")
                         state = STATE_MENU
@@ -534,6 +628,8 @@ def main() -> None:
                             session.cleanup()
                             session = None
                         paused = False
+                        if in_multiplayer:
+                            _leave_multiplayer()
                         audio.play_track("music_menu.ogg")
                         state = STATE_MENU
                     elif hud_action == "quit":
@@ -554,14 +650,20 @@ def main() -> None:
                         if not gameover_is_lan:
                             skin_select.level = level  # volta pro mesmo nível que acabou de jogar
                         if gameover_is_lan and lan_lobby.reuse_for_rematch():
-                            # revanche LAN: mesma sala, lobby aberto de novo.
+                            # revanche LAN: mesma sala e mesma escolha
+                            # CPU/GPU da sessão, lobby aberto de novo.
+                            _sync_gpu_lobby()
                             audio.play_track("music_menu.ogg")
                             state = STATE_LAN_LOBBY
                         else:
+                            if in_multiplayer:
+                                _leave_multiplayer()
                             audio.play_track("music_menu.ogg")
                             state = STATE_SELECT
                     elif action == "menu":
                         audio.play("click2")
+                        if in_multiplayer:
+                            _leave_multiplayer()
                         audio.play_track("music_menu.ogg")
                         state = STATE_MENU
                     elif action == "next_level":
@@ -571,17 +673,8 @@ def main() -> None:
                         skin_select.level = level
                         if progresso.save_nivel(level, ultimo_nivel_conquistado=level - 1):
                             notify_autosave()
-                        if session is not None:
-                            session.cleanup()
-                        session = _safe_session(skin_select.get_skin(), level)
-                        if session is None:
-                            break
-                        paused  = False
-                        countdown = 3.0
-                        _last_cd_n = 3
-                        audio.play("tap2")
-                        audio.play_track("music_jogo.ogg")
-                        state   = STATE_PLAYING
+                        _request_solo_start(
+                            skin_select.get_skin(), level)
 
             # tema mudou, grava na hora (navegar pelas telas e jogar partidas
             # não resetam a escolha: theme_manager é singleton).
@@ -655,11 +748,6 @@ def main() -> None:
                                 _last_cd_n = n_now
                                 audio.play("tap2")
                         else:
-                            play_seconds += dt
-                            _play_save_acc += dt
-                            if _play_save_acc >= 30.0:
-                                _play_save_acc = 0.0
-                                _write_save(_save_dict())
                             keys = pygame.key.get_pressed()
                             try:
                                 session.update(dt, keys)
@@ -734,24 +822,6 @@ def main() -> None:
                 elif state == STATE_GAMEOVER:
                     gameover_scr.update(dt)
 
-            # Pergunta dos 10 minutos: só no menu ou na pausa, uma
-            # única vez (ESC adia até a próxima volta ao menu/pausa).
-            if state == STATE_PLAYING and not paused:
-                gpu_prompt_snoozed = False
-            if not gpu_prompt_open and not gpu_prompt_snoozed:
-                _menu_livre = (
-                    state == STATE_MENU
-                    and not main_menu.show_settings
-                    and not main_menu.show_interface_settings
-                    and not main_menu.show_help
-                    and main_menu._editor is None
-                    and not main_menu._credits_open)
-                _pausa = state == STATE_PLAYING and paused
-                if (_menu_livre or _pausa) and should_prompt_gpu(
-                        play_seconds, gpu.enabled,
-                        gpu_prompt_dismissed, gpu.probe()):
-                    gpu_prompt_open = True
-
             # desenho: uma vez por frame, depois de simular.
             # Com GPU ligada desenha no frame (a GPU apresenta);
             # desligada, direto na tela como sempre.
@@ -800,7 +870,7 @@ def main() -> None:
             # ícone de autosave (disquete) por cima, sem roubar foco
             draw_autosave_icon(target)
 
-            # pergunta da GPU por cima de tudo
+            # escolha GPU/CPU por cima de tudo (antes da contagem)
             if gpu_prompt_open:
                 gpu_prompt.draw(target)
 
@@ -813,11 +883,15 @@ def main() -> None:
                     gpu.speed_lines = 0.0
                     gpu.set_head_glows([])
                 if not gpu.present(frame):
-                    gpu_pref = False
                     gpu.fallback_to_normal(fullscreen)
                     screen = pygame.display.get_surface() or screen
+                    if in_multiplayer:
+                        lan_lobby.gpu_choice = False
+                        _sync_gpu_lobby()
+                    else:
+                        gpu_pref = False
+                        _write_save(_save_dict())
                     _sync_gpu_menu()
-                    _write_save(_save_dict())
                     screen.blit(frame, (0, 0))
                     pygame.display.flip()
             else:

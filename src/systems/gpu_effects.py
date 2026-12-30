@@ -33,21 +33,6 @@ GPU_MAX_PARTICLES = 8192
 # Ondas de choque simultâneas no shader de pós-processamento.
 GPU_MAX_WAVES = 8
 
-# Pergunta dos 10 minutos: tempo de partida acumulado até perguntar.
-# A variável de ambiente encurta o prazo pra testar a pergunta rápido
-# (ex.: PAPERWORLDS_GPU_PROMPT_SECONDS=20) sem esperar 10 minutos.
-GPU_PROMPT_DEFAULT_SECONDS = 600.0
-
-
-def gpu_prompt_threshold() -> float:
-    raw = os.environ.get("PAPERWORLDS_GPU_PROMPT_SECONDS", "")
-    try:
-        value = float(raw)
-    except (TypeError, ValueError):
-        return GPU_PROMPT_DEFAULT_SECONDS
-    return value if value > 0 else GPU_PROMPT_DEFAULT_SECONDS
-
-
 def request_vsync() -> bool:
     """Pede vsync (swap interval 1) pra janela OpenGL atual.
 
@@ -92,15 +77,23 @@ def request_vsync() -> bool:
     return False
 
 
-def should_prompt_gpu(play_seconds: float, enabled: bool,
-                      dismissed: bool, available: bool,
-                      threshold: Optional[float] = None) -> bool:
-    """A pergunta dos 10 minutos só aparece uma vez na vida: nunca se
-    já ativou, nunca se escolheu "não mostrar mais", nunca sem GPU."""
-    if enabled or dismissed or not available:
+def should_ask_gpu_choice(gpu_pref: bool, dismissed: bool,
+                          repeat: bool, available: bool) -> bool:
+    """Pergunta GPU/CPU no início da partida solo (antes da contagem).
+
+    - Sem GPU/moderngl: nunca pergunta, a partida começa em CPU.
+    - "Não mostrar aviso novamente" marcado (save antigo incluso):
+      nunca mais pergunta.
+    - Quem já ativou a GPU nas Configurações (save antigo, sem o
+      campo de repetir) não é perguntado: a escolha já foi feita.
+    - Quem desmarcou a caixinha na pergunta quer ser perguntado na
+      próxima partida, mesmo com a GPU ligada (repeat=True).
+    """
+    if dismissed or not available:
         return False
-    limit = gpu_prompt_threshold() if threshold is None else threshold
-    return play_seconds >= limit
+    if gpu_pref and not repeat:
+        return False
+    return True
 
 
 def moderngl_import_error() -> Optional[str]:
